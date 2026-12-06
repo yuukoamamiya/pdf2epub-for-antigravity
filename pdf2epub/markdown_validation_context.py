@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -44,6 +44,7 @@ class MarkdownAuditOptions:
     expected_endnote_keys: frozenset[str]
     require_footnote_semantic_review: bool
     embedded_endnote_files: frozenset[str] = frozenset()
+    expected_endnote_keys_by_file: Mapping[str, frozenset[str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -144,9 +145,11 @@ def load_markdown_validation_context(
         if str(role).strip() and str(role).strip().lower() not in TRANSLATION_SPECIAL_ROLES
     }
     expected: set[str] = set()
+    expected_by_file: dict[str, frozenset[str]] = {}
     embedded_files: frozenset[str] = frozenset()
     if task == "polish":
         source_texts_by_name: dict[str, str] = {}
+        notes_keys_by_file: dict[str, set[str]] = {}
         for source in sources:
             try:
                 text = source.read_text(encoding="utf-8")
@@ -154,7 +157,9 @@ def load_markdown_validation_context(
                 text = ""
             source_texts_by_name[source.name] = text
             if roles.get(source.name) == "notes":
-                expected.update(endnote_definition_keys(text, file_role="notes"))
+                keys = set(endnote_definition_keys(text, file_role="notes"))
+                notes_keys_by_file[source.name] = keys
+                expected.update(keys)
         if expected:
             import re
             from .footnote_normalization import _NOTE_HEADING_RE, _MARKDOWN_DEF_RE
@@ -185,6 +190,50 @@ def load_markdown_validation_context(
                 if roles.get(fn) not in {"notes", "bibliography", "index"}
                 and re.sub(r"\.part\d+$", "", fn.rsplit("/", 1)[-1].rsplit(".", 1)[0]) in embedded_chapters
             )
+            toc_path = output_dir / "toc_tree.json"
+            progress_path = output_dir / "ocr_markdown" / "tree_progress.json"
+            if toc_path.is_file() and progress_path.is_file():
+                try:
+                    from .refine.endnote_scopes import build_endnote_scope_directory
+
+                    toc_data = json.loads(toc_path.read_text(encoding="utf-8"))
+                    progress_data = json.loads(progress_path.read_text(encoding="utf-8"))
+                    scope_dir = build_endnote_scope_directory(toc_data, progress_data, all_texts)
+                    scopes_map = scope_dir.get("scopes") or {}
+                    global_keys: set[str] = set()
+                    file_scoped_keys: dict[str, set[str]] = {}
+                    assigned_notes: set[str] = set()
+                    for scope_info in scopes_map.values():
+                        if str(scope_info.get("unit_type") or "").strip().lower() != "notes":
+                            continue
+                        note_idx = tuple(scope_info.get("index_path") or ())
+                        if len(note_idx) < 2:
+                            continue
+                        parent_prefix = note_idx[:-1]
+                        sibling_bodies = {
+                            str(f)
+                            for cand in scopes_map.values()
+                            for f in (cand.get("body_files") or [])
+                            if len(tuple(cand.get("index_path") or ())) >= len(parent_prefix)
+                            and tuple(cand.get("index_path") or ())[: len(parent_prefix)] == parent_prefix
+                        }
+                        if not sibling_bodies:
+                            continue
+                        for nf in (scope_info.get("unit_files") or scope_info.get("notes_files") or []):
+                            nf_str = str(nf)
+                            if nf_str in notes_keys_by_file:
+                                assigned_notes.add(nf_str)
+                                for bf in sibling_bodies:
+                                    file_scoped_keys.setdefault(bf, set()).update(notes_keys_by_file[nf_str])
+                    for nf_str, keys in notes_keys_by_file.items():
+                        if nf_str not in assigned_notes:
+                            global_keys.update(keys)
+                    if assigned_notes:
+                        expected = global_keys
+                        for bf, skeys in file_scoped_keys.items():
+                            expected_by_file[bf] = frozenset(global_keys | skeys)
+                except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
+                    pass
     titles = tuple(dict.fromkeys(str(t).strip() for t in protected_toc_titles if str(t).strip()))
     continuation = {
         str(name): frozenset(str(t).strip() for t in values if str(t).strip())
@@ -200,6 +249,7 @@ def load_markdown_validation_context(
         validate_footnote_normalization, fix_reference_headings, target_language,
         titles, continuation, frozenset(expected), require_footnote_semantic_review,
         embedded_endnote_files=embedded_files,
+        expected_endnote_keys_by_file=expected_by_file,
     )
     return MarkdownValidationContext(
         paths, sources, selected is not None, create_validated_copy,

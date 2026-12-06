@@ -515,7 +515,7 @@ def audit_markdown_file(
                     file_expected_endnote_keys = (
                         set()
                         if file.name in options.embedded_endnote_files
-                        else expected_endnote_keys
+                        else set(options.expected_endnote_keys_by_file.get(file.name, expected_endnote_keys))
                     )
                     footnote_errors = (
                         validate_polish_footnote_normalization(
