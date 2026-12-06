@@ -1005,15 +1005,43 @@ def _apply_scoped_normalization(
         raise EndnoteNormalizationError("; ".join(ref_errors))
 
     excluded = excluded_body_files or set()
-    plain_definition_keys = {
+    scopes_map = scopes.get("scopes") or {}
+    unscoped_plain_keys = {
         occurrence["output_key"]
         for occurrence in occurrences
-        if occurrence["key"] not in scoped_keys
+        if occurrence["key"] not in scoped_keys and not occurrence.get("scope_key")
     }
+    scoped_plain_keys_by_file: dict[str, set[str]] = defaultdict(set)
+    inherited_ref_scopes_by_def: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for item in inherited_scopes:
+        def_scope = item.get("definition_scope")
+        ref_scope = item.get("reference_scope")
+        key = item.get("key")
+        if def_scope and ref_scope and key:
+            inherited_ref_scopes_by_def[(str(def_scope), str(key))].add(str(ref_scope))
+    for occurrence in occurrences:
+        if occurrence["key"] in scoped_keys:
+            continue
+        scope_key = occurrence.get("scope_key")
+        if not scope_key:
+            continue
+        target_scopes = {str(scope_key)} | inherited_ref_scopes_by_def.get(
+            (str(scope_key), str(occurrence["key"])), set()
+        )
+        matched_any_file = False
+        for target_scope in target_scopes:
+            for body_file in (scopes_map.get(target_scope) or {}).get("body_files") or []:
+                scoped_plain_keys_by_file[str(body_file)].add(occurrence["output_key"])
+                matched_any_file = True
+        if not matched_any_file:
+            unscoped_plain_keys.add(occurrence["output_key"])
     for name, text in list(transformed.items()):
         if name in note_files or name in excluded:
             continue
-        updated, converted = _replace_body_markers(text, plain_definition_keys)
+        allowed_plain_keys = unscoped_plain_keys | scoped_plain_keys_by_file.get(name, set())
+        if not allowed_plain_keys:
+            continue
+        updated, converted = _replace_body_markers(text, allowed_plain_keys)
         transformed[name] = updated
         converted_reference_count += converted
 

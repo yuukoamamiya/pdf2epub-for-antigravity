@@ -529,3 +529,41 @@ def test_build_gate_scopes_nested_chapter_notes_to_owning_chapter(tmp_path) -> N
     report = validate_centralized_endnotes_for_build(structure)
 
     assert report == {"valid": True, "definition_keys": ["30"], "errors": []}
+
+
+def test_scoped_plain_endnote_keys_do_not_leak_across_chapters() -> None:
+    from pdf2epub.refine.endnote_scopes import build_endnote_scope_directory
+
+    toc = {
+        "chapters": [
+            {"title": "Intro", "type": "", "start_page": 1, "end_page": 2},
+            {
+                "title": "Chapter 2",
+                "type": "",
+                "start_page": 3,
+                "end_page": 6,
+                "children": [
+                    {"title": "Notes", "type": "notes", "start_page": 5, "end_page": 6}
+                ],
+            },
+        ]
+    }
+    progress = {
+        "units": [
+            {"unit_id": "chapter_1", "index_path": [1], "title": "Intro", "file": "chapter_1.md"},
+            {"unit_id": "chapter_2", "index_path": [2], "title": "Chapter 2", "file": "chapter_2.part1.md"},
+            {"unit_id": "chapter_2_notes", "index_path": [2, 1], "title": "Notes", "type": "notes", "file": "chapter_2.part2.md"},
+        ]
+    }
+    texts = {
+        "chapter_1.md": "# Intro\n\nEdition MEGA<sup>2</sup> in intro.\n",
+        "chapter_2.part1.md": "# Chapter 2\n\nChapter two body[^2].\n",
+        "chapter_2.part2.md": "## Notes\n\n[^2]: Chapter two note two.\n",
+    }
+    roles = {"chapter_1.md": "", "chapter_2.part1.md": "", "chapter_2.part2.md": "notes"}
+    directory = build_endnote_scope_directory(toc, progress, texts)
+
+    normalized, _ = normalize_endnotes(texts, roles, scopes=directory)
+
+    assert normalized["chapter_1.md"] == "# Intro\n\nEdition MEGA<sup>2</sup> in intro.\n"
+    assert normalized["chapter_2.part1.md"] == "# Chapter 2\n\nChapter two body[^2].\n"

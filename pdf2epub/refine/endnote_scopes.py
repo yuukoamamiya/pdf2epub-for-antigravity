@@ -337,12 +337,25 @@ def _build_notes_spans(
         for key in scope_order
         if scopes[key].get("unit_type") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
     ]
-    current: Optional[str] = (
+    default_scope: Optional[str] = (
         str(candidates[0]["scope_key"]) if len(candidates) == 1 else None
     )
+    scope_by_index_path = {
+        tuple(scope.get("index_path") or ()): str(scope["scope_key"])
+        for scope in candidates
+        if scope.get("index_path")
+    }
     for unit in units:
         if _unit_type(unit) != "notes":
             continue
+        unit_index_path = tuple(unit.get("index_path") or ())
+        current: Optional[str] = default_scope
+        if current is None and len(unit_index_path) > 1:
+            for prefix_len in range(len(unit_index_path) - 1, 0, -1):
+                matched_parent = scope_by_index_path.get(unit_index_path[:prefix_len])
+                if matched_parent is not None:
+                    current = matched_parent
+                    break
         for name in _unit_files(unit):
             if name not in source_texts:
                 continue
