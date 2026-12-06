@@ -1020,7 +1020,7 @@ def _apply_scoped_normalization(
             if len(cand_idx) >= len(parent_prefix) and cand_idx[: len(parent_prefix)] == parent_prefix:
                 sibling_bodies.update(str(f) for f in (candidate_scope.get("body_files") or []))
         if sibling_bodies:
-            for nf in scope_info.get("notes_files") or []:
+            for nf in (scope_info.get("unit_files") or scope_info.get("notes_files") or []):
                 note_file_parent_body_files.setdefault(str(nf), set()).update(sibling_bodies)
     unscoped_plain_keys = {
         occurrence["output_key"]

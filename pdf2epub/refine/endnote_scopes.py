@@ -536,6 +536,7 @@ def build_endnote_scope_directory(
             "kind": "unit",
             "body_files": [],
             "notes_files": [],
+            "unit_files": _unit_files(unit),
             "definition_count": 0,
             "reference_count": 0,
         }
