@@ -512,12 +512,17 @@ def audit_markdown_file(
                 invalid.extend(structure_errors)
                 structural_warnings.extend(structure_warnings)
                 if structure_valid:
+                    file_expected_endnote_keys = (
+                        set()
+                        if file.name in options.embedded_endnote_files
+                        else expected_endnote_keys
+                    )
                     footnote_errors = (
                         validate_polish_footnote_normalization(
                             source_text,
                             target_text,
                             file_role=role,
-                            expected_endnote_keys=expected_endnote_keys,
+                            expected_endnote_keys=file_expected_endnote_keys,
                         )
                         if validate_footnote_normalization
                         else []

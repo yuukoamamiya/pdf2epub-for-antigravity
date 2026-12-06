@@ -43,6 +43,7 @@ class MarkdownAuditOptions:
     continuation_toc_titles: Mapping[str, frozenset[str]]
     expected_endnote_keys: frozenset[str]
     require_footnote_semantic_review: bool
+    embedded_endnote_files: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -143,13 +144,47 @@ def load_markdown_validation_context(
         if str(role).strip() and str(role).strip().lower() not in TRANSLATION_SPECIAL_ROLES
     }
     expected: set[str] = set()
+    embedded_files: frozenset[str] = frozenset()
     if task == "polish":
+        source_texts_by_name: dict[str, str] = {}
         for source in sources:
+            try:
+                text = source.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                text = ""
+            source_texts_by_name[source.name] = text
             if roles.get(source.name) == "notes":
-                try:
-                    expected.update(endnote_definition_keys(source.read_text(encoding="utf-8"), file_role="notes"))
-                except (OSError, UnicodeError):
-                    pass
+                expected.update(endnote_definition_keys(text, file_role="notes"))
+        if expected:
+            import re
+            from .footnote_normalization import _NOTE_HEADING_RE, _MARKDOWN_DEF_RE
+            from .refine.endnote_normalization import _scan_embedded_note_segments
+
+            all_texts = dict(source_texts_by_name)
+            for p in all_sources:
+                if p.name not in all_texts:
+                    try:
+                        all_texts[p.name] = p.read_text(encoding="utf-8")
+                    except (OSError, UnicodeError):
+                        continue
+            _, _, embedded_set, _ = _scan_embedded_note_segments(all_texts, roles)
+            embedded_chapters = {
+                re.sub(r"\.part\d+$", "", fn.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+                for fn in embedded_set
+            }
+            for fn, txt in all_texts.items():
+                if roles.get(fn) in {"notes", "bibliography", "index"}:
+                    continue
+                if any(_NOTE_HEADING_RE.match(ln.strip()) for ln in txt.splitlines()) and _MARKDOWN_DEF_RE.search(txt):
+                    embedded_chapters.add(
+                        re.sub(r"\.part\d+$", "", fn.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+                    )
+            embedded_files = frozenset(
+                fn
+                for fn in all_texts
+                if roles.get(fn) not in {"notes", "bibliography", "index"}
+                and re.sub(r"\.part\d+$", "", fn.rsplit("/", 1)[-1].rsplit(".", 1)[0]) in embedded_chapters
+            )
     titles = tuple(dict.fromkeys(str(t).strip() for t in protected_toc_titles if str(t).strip()))
     continuation = {
         str(name): frozenset(str(t).strip() for t in values if str(t).strip())
@@ -164,6 +199,7 @@ def load_markdown_validation_context(
         task, tuple(structural_patterns), roles, role_sources, invalid_roles,
         validate_footnote_normalization, fix_reference_headings, target_language,
         titles, continuation, frozenset(expected), require_footnote_semantic_review,
+        embedded_endnote_files=embedded_files,
     )
     return MarkdownValidationContext(
         paths, sources, selected is not None, create_validated_copy,
