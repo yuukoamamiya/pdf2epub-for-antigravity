@@ -582,10 +582,124 @@ def validate_centralized_endnotes_for_build(
                     reviewed_continuations = []
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError):
             reviewed_continuations = []
-    return validate_normalized_endnotes(
-        source_texts, file_roles,
-        reviewed_inline_continuations=reviewed_continuations,
+    return _validate_endnotes_by_scope(
+        structure,
+        source_texts,
+        file_roles,
+        reviewed_continuations,
+        inventory,
+        markdown_text,
+        validate_normalized_endnotes,
     )
+
+
+def _validate_endnotes_by_scope(
+    structure: List[Dict],
+    source_texts: Dict[str, str],
+    file_roles: Dict[str, str],
+    reviewed_continuations: List[Dict],
+    inventory: Dict[str, Path],
+    markdown_text_fn,
+    validate_fn,
+) -> dict:
+    """Validate global notes against the whole book and nested notes within their owning chapter."""
+    def entry_file_names(entry: Dict) -> List[str]:
+        names: List[str] = []
+        part_files = entry.get("part_files") or (
+            [entry["file_path"]] if entry.get("file_path") else []
+        )
+        for part_file in part_files:
+            path = Path(part_file)
+            if markdown_text_fn(path, inventory) is not None or path.name in source_texts:
+                names.append(path.name)
+        return names
+
+    def subtree_file_names(entry: Dict) -> set[str]:
+        names = set(entry_file_names(entry))
+        for child in entry.get("children") or []:
+            names.update(subtree_file_names(child))
+        return names
+
+    global_note_files: set[str] = set()
+    scoped_groups: List[tuple[set[str], set[str]]] = []
+
+    def collect_scopes(entries: List[Dict], parent: Optional[Dict] = None) -> None:
+        direct_note_files: set[str] = set()
+        for entry in entries:
+            role = str(entry.get("type") or "").strip().lower()
+            if role == "notes":
+                direct_note_files.update(entry_file_names(entry))
+            collect_scopes(entry.get("children") or [], parent=entry)
+        if direct_note_files:
+            if parent is None:
+                global_note_files.update(direct_note_files)
+            else:
+                scoped_groups.append((subtree_file_names(parent), direct_note_files))
+
+    collect_scopes(structure)
+
+    if not scoped_groups:
+        return validate_fn(
+            source_texts,
+            file_roles,
+            reviewed_inline_continuations=reviewed_continuations,
+        )
+
+    all_definition_keys: set[str] = set()
+    all_errors: List[str] = []
+    seen_errors: set[str] = set()
+
+    def merge_result(result: dict) -> None:
+        all_definition_keys.update(result.get("definition_keys") or [])
+        for err in result.get("errors") or []:
+            if err not in seen_errors:
+                seen_errors.add(err)
+                all_errors.append(err)
+
+    if global_note_files:
+        global_roles = {
+            name: ("notes" if name in global_note_files else "")
+            for name in source_texts
+        }
+        global_conts = [
+            item for item in reviewed_continuations
+            if str(item.get("file") or "") in global_note_files
+        ]
+        merge_result(
+            validate_fn(
+                source_texts,
+                global_roles,
+                reviewed_inline_continuations=global_conts,
+            )
+        )
+
+    for scope_files, note_files in scoped_groups:
+        scope_texts = {
+            name: source_texts[name]
+            for name in sorted(scope_files)
+            if name in source_texts
+        }
+        scope_roles = {
+            name: ("notes" if name in note_files else "")
+            for name in scope_texts
+        }
+        scope_conts = [
+            item for item in reviewed_continuations
+            if str(item.get("file") or "") in note_files
+        ]
+        merge_result(
+            validate_fn(
+                scope_texts,
+                scope_roles,
+                reviewed_inline_continuations=scope_conts,
+            )
+        )
+
+    return {
+        "valid": not all_errors,
+        "definition_keys": sorted(all_definition_keys),
+        "errors": all_errors,
+    }
 
 
 def flatten_toc_tree(

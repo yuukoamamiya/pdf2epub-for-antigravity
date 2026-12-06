@@ -506,3 +506,26 @@ def test_embedded_preexisting_markdown_defs_link_idempotently_without_swallowing
     # Second pass must be completely idempotent.
     second, _ = normalize_endnotes(normalized, roles)
     assert second == normalized
+
+
+def test_build_gate_scopes_nested_chapter_notes_to_owning_chapter(tmp_path) -> None:
+    ch1_body = tmp_path / "chapter_1.md"
+    ch2_body = tmp_path / "chapter_2.part1.md"
+    ch2_notes = tmp_path / "chapter_2.part2.md"
+    ch1_body.write_text("Other chapter with unrelated superscript<sup>30</sup>.\n", encoding="utf-8")
+    ch2_body.write_text("Chapter two body[^30].\n", encoding="utf-8")
+    ch2_notes.write_text("[^30]: Chapter two note thirty.\n", encoding="utf-8")
+    structure = [
+        {"file_path": ch1_body, "part_files": [ch1_body], "type": ""},
+        {
+            "type": "",
+            "children": [
+                {"file_path": ch2_body, "part_files": [ch2_body], "type": ""},
+                {"file_path": ch2_notes, "part_files": [ch2_notes], "type": "notes"},
+            ],
+        },
+    ]
+
+    report = validate_centralized_endnotes_for_build(structure)
+
+    assert report == {"valid": True, "definition_keys": ["30"], "errors": []}
