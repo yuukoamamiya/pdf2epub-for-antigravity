@@ -25,7 +25,7 @@ from ..footnote_keys import (
 
 
 _MARKDOWN_REF_RE = re.compile(r"\[\^(?P<key>[A-Za-z0-9_-]+)\]")
-_HTML_SUP_RE_TEMPLATE = r"<sup\b[^>]*>[\s<«»\"'>]*{key}[\s<«»\"'>]*</sup>"
+_HTML_SUP_RE_TEMPLATE = r"<sup\b[^>]*>[\s<«»\"'>]*(?:\[\s*{key}\s*\]|{key})[\s<«»\"'>]*</sup>"
 _HTML_SUP_BLOCK_RE = re.compile(
     r"<sup\b[^>]*>.*?</sup>", re.IGNORECASE | re.DOTALL
 )
@@ -548,6 +548,7 @@ def block_text_variants(
                 start_match = re.search(r"\bstart\s*=\s*['\"]?(\d+)", list_open.group(2), re.I)
                 declared_start = int(start_match.group(1)) if start_match else None
                 rendered: list[str] = []
+                rendered_raw: list[str] = []
                 explicit_numbers: list[int | None] = []
                 item_texts: list[str] = []
                 for item in list_items:
@@ -561,6 +562,7 @@ def block_text_variants(
                         explicit_numbers.append(int(explicit.group(1)) if explicit else None)
                         item_texts.append(item_text)
                     else:
+                        rendered_raw.append(f"- {item_text}")
                         item_text = re.sub(r"^[-*+]\s+", "", item_text)
                         rendered.append(f"- {item_text}")
                 if tag == "ol" and list_items:
@@ -588,6 +590,8 @@ def block_text_variants(
                 if list_items and rendered:
                     prefix = _ORDERED_LIST_VARIANT if tag == "ol" else _UNORDERED_LIST_VARIANT
                     variants.append(prefix + "\n".join(rendered))
+                    if tag == "ul" and rendered_raw != rendered:
+                        variants.append(prefix + "\n".join(rendered_raw))
                     if tag == "ol":
                         parenthesized = [
                             re.sub(r"^(\d+)\. ", r"\1) ", item)

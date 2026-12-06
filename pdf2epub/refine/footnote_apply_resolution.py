@@ -286,35 +286,53 @@ def resolve_page_decisions(
         if not is_valid_footnote_key(key):
             errors.append(f"moved footnote at {page}:{block_index} has no valid key")
             continue
+        fallback_block_text: Optional[str] = None
         if source == "primary":
             try:
                 block = _load_sidecar_block(output_dir, page, block_index, sidecar_cache)
                 block_texts = _block_text_variants(output_dir, page, block)
                 if not block_texts:
                     raise ValueError("OCR block is empty")
-                record, block_span = _locate_block(
-                    source_texts,
-                    records,
-                    page,
-                    block_texts,
-                    claimed_spans=claimed_primary_spans,
-                    pages_dir=output_dir / "pages",
-                    allow_segment_container=bool(decision.get("segment_text")),
-                )
-                segment_text = str(decision.get("segment_text") or "")
-                if segment_text:
-                    segment_spans = _find_exact_signature_spans(
-                        source_texts[record["name"]][block_span[0]:block_span[1]],
-                        segment_text,
+                try:
+                    record, block_span = _locate_block(
+                        source_texts,
+                        records,
+                        page,
+                        block_texts,
+                        claimed_spans=claimed_primary_spans,
+                        pages_dir=output_dir / "pages",
+                        allow_segment_container=bool(decision.get("segment_text")),
                     )
-                    if len(segment_spans) != 1:
-                        raise ValueError("reviewed segment does not uniquely match its located OCR block in refined source")
-                    relative_start, relative_end = segment_spans[0]
-                    span = (block_span[0] + relative_start, block_span[0] + relative_end)
+                except ValueError:
+                    if (
+                        str(block.get("label") or "").strip().casefold() == "page-footer"
+                        and not decision.get("segment_text")
+                    ):
+                        page_records = _records_for_page(records, page)
+                        chapter_ids = {str(item.get("chapter_id") or "") for item in page_records if str(item.get("chapter_id") or "")}
+                        if page_records and (len(page_records) == 1 or len(chapter_ids) == 1):
+                            record = page_records[0]
+                            source_page_text = source_texts[record["name"]]
+                            span = (len(source_page_text), len(source_page_text))
+                            fallback_block_text = block_texts[0]
+                        else:
+                            raise
+                    else:
+                        raise
                 else:
-                    span = block_span
+                    segment_text = str(decision.get("segment_text") or "")
+                    if segment_text:
+                        segment_spans = _find_exact_signature_spans(
+                            source_texts[record["name"]][block_span[0]:block_span[1]],
+                            segment_text,
+                        )
+                        if len(segment_spans) != 1:
+                            raise ValueError("reviewed segment does not uniquely match its located OCR block in refined source")
+                        relative_start, relative_end = segment_spans[0]
+                        span = (block_span[0] + relative_start, block_span[0] + relative_end)
+                    else:
+                        span = block_span
                     claimed_primary_spans.add((record["name"], span[0], span[1]))
-                claimed_primary_spans.add((record["name"], span[0], span[1]))
             except ValueError as exc:
                 errors.append(f"{page}:{block_index}: {exc}")
                 continue
@@ -469,8 +487,13 @@ def resolve_page_decisions(
                 marker_label if role != "footnote_continuation" else None,
             )
         else:
+            raw_note_text = (
+                str(fallback_block_text)
+                if fallback_block_text is not None
+                else source_texts[record["name"]][span[0] : span[1]]
+            )
             note_text = _strip_note_key(
-                source_texts[record["name"]][span[0] : span[1]],
+                raw_note_text,
                 key if role != "footnote_continuation" else None,
                 marker_label if role != "footnote_continuation" else None,
             )
@@ -480,7 +503,7 @@ def resolve_page_decisions(
         note["parts"].append(note_text)
         if role == "footnote_continuation":
             note.setdefault("continuation_pages", []).append(page)
-        if source == "primary":
+        if source == "primary" and fallback_block_text is None:
             edits_by_file[record["name"]].append((span[0], span[1], ""))
         resolved.append(
             {

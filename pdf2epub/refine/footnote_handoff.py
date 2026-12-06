@@ -806,6 +806,38 @@ def _attach_polish_semantic_tasks(
             rows = page_row.setdefault(field, [])
             if not any(isinstance(row, Mapping) and int(row.get("block", -1)) == candidate["block"] and str(row.get("source") or "primary") == candidate["source"] for row in rows):
                 rows.append(candidate)
+            if (task.get("polish_issue") or {}).get("code") == "truncated_footnote_definition" and page > 0:
+                next_page = page + 1
+                next_entry = exact_sidecars.get(next_page, {}).get("primary")
+                next_row = next((row for row in report.get("pages", []) or [] if int(row.get("page", -1)) == next_page), None)
+                if isinstance(next_entry, Mapping) and isinstance(next_row, dict):
+                    try:
+                        next_sidecar = json.loads((output_dir / str(next_entry["path"])).read_text(encoding="utf-8"))
+                    except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
+                        next_sidecar = {}
+                    for blk_idx, blk in enumerate(next_sidecar.get("blocks", []) if isinstance(next_sidecar, Mapping) else []):
+                        if not isinstance(blk, Mapping) or str(blk.get("label") or "").strip().casefold() != "page-footer":
+                            continue
+                        cand_text = (block_text_variants(output_dir, next_page, blk) or [""])[0].strip()
+                        if len(cand_text) < 40 or cand_text.isdigit():
+                            continue
+                        next_rows = next_row.setdefault("candidates", [])
+                        if not any(isinstance(row, Mapping) and int(row.get("block", -1)) == blk_idx and str(row.get("source") or "primary") == "primary" for row in next_rows):
+                            next_rows.append({
+                                "page": next_page,
+                                "source": "primary",
+                                "block": blk_idx,
+                                "order": blk.get("order", blk_idx),
+                                "label": str(blk.get("label") or "Page-Footer"),
+                                "bbox": normalized_bbox(blk, next_sidecar) or blk.get("bbox"),
+                                "key": "",
+                                "confidence": "review",
+                                "disposition": "review_required",
+                                "text": cand_text,
+                                "result_audit_admitted": True,
+                                "review_reason": "polish_semantic_issue_requires_visual_ownership_review",
+                            })
+                            next_row["has_review_candidates"] = True
         audit["findings"].extend(polish_tasks)
         audit["polish_semantic_diagnostics"] = polish_diagnostics
 
@@ -863,6 +895,28 @@ def _restore_admitted_candidates(
         dropped_review_ids = set()
         decisions_changed = False
         for reviewed in audit["reviewed_candidate_tasks"]:
+            if reviewed.get("evidence_origin") == "normalized_target":
+                from .footnote_result_review import resolve_audit_target_dir
+
+                owner = str(reviewed.get("file") or "")
+                expected_target_sha = str(reviewed.get("evidence_target_sha256") or "")
+                target_root = (
+                    resolve_audit_target_dir(
+                        output_dir,
+                        file_name=owner,
+                        expected_file_sha256=expected_target_sha,
+                    )
+                    if owner and Path(owner).name == owner and expected_target_sha
+                    else None
+                )
+                target_path = (target_root / owner) if target_root is not None else None
+                if (
+                    target_path is None
+                    or not target_path.is_file()
+                    or sha256_file(target_path) != expected_target_sha
+                ):
+                    dropped_review_ids.add(str(reviewed.get("task_id") or ""))
+                    continue
             address = reviewed.get("source_address")
             expected_hash = str(reviewed.get("block_content_sha256") or "")
             if not isinstance(address, Mapping) or not expected_hash:
@@ -2111,6 +2165,133 @@ def _annotate_review_attempts(
     )
 
 
+_EXCERPT_PAGE_LOCATABLE_CODES = frozenset({
+    "unexplained_numeric_superscript",
+    "unexplained_unicode_superscript",
+    "possible_body_note_boundary_contamination",
+    "normalized_note_truncated",
+    "suspected_numbered_note_definition",
+    "cross_page_body_note_boundary",
+})
+
+
+def _locate_pages_from_excerpt(
+    output_dir: Path,
+    exact_sidecars: Mapping[Any, Any],
+    *,
+    start: int,
+    end: int,
+    evidence_excerpt: str,
+    key: str = "",
+    code: str = "",
+) -> list[int]:
+    """Locate source page numbers in [start, end] matching a finding excerpt."""
+    if start <= 0 or end < start:
+        return []
+    if start == end:
+        return [start]
+
+    page_texts: list[tuple[int, str]] = []
+    for p_num in range(start, end + 1):
+        sidecar_primary = (exact_sidecars.get(p_num) or {}).get("primary")
+        if isinstance(sidecar_primary, Mapping) and sidecar_primary.get("path"):
+            page_md = (output_dir / str(sidecar_primary["path"])).parent / f"page_{p_num:03d}.md"
+        else:
+            page_md = output_dir / "pages" / f"page_{p_num:03d}.md"
+        if not page_md.is_file():
+            continue
+        try:
+            page_texts.append((p_num, page_md.read_text(encoding="utf-8")))
+        except (OSError, UnicodeError):
+            continue
+    if not page_texts:
+        return []
+
+    excerpt_compact = re.sub(r"\s+", "", str(evidence_excerpt or ""))
+    key_text = str(key or "").strip()
+    sup_token = f"<sup>{key_text}</sup>" if key_text else ""
+    if code in {"unexplained_numeric_superscript", "unexplained_unicode_superscript"}:
+        anchor_snippets: list[str] = []
+        if sup_token and sup_token in excerpt_compact:
+            idx = excerpt_compact.index(sup_token)
+            anchor_snippets.append(excerpt_compact[max(0, idx - 12): idx + len(sup_token) + 12])
+        elif excerpt_compact:
+            anchor_snippets.append(excerpt_compact[:28])
+        matched: list[int] = []
+        for p_num, raw_text in page_texts:
+            page_compact = re.sub(r"\s+", "", raw_text)
+            if anchor_snippets and any(snippet in page_compact for snippet in anchor_snippets):
+                matched.append(p_num)
+            elif not anchor_snippets and sup_token and sup_token in page_compact:
+                matched.append(p_num)
+        if matched:
+            return matched
+
+    nonempty_lines = [
+        re.sub(r"^\[\^[^\]]+\]:?\s*", "", ln.strip())
+        for ln in str(evidence_excerpt or "").splitlines()
+        if ln.strip()
+    ]
+    nonempty_lines = [ln for ln in nonempty_lines if ln]
+    cleaned = nonempty_lines[0] if nonempty_lines else ""
+    if len(cleaned) < 12 and len(nonempty_lines) > 1:
+        cleaned = " ".join(nonempty_lines[:2])
+    if not cleaned:
+        return []
+
+    # Tier 1: exact whitespace-collapsed match.
+    compact_t1 = re.sub(r"\s+", "", cleaned)
+    anchors_t1: list[str] = [compact_t1[:40]] if compact_t1 else []
+    if len(compact_t1) > 48:
+        anchors_t1.append(compact_t1[12:52])
+    if anchors_t1:
+        matched_t1 = [
+            p_num
+            for p_num, raw_text in page_texts
+            for page_compact in (re.sub(r"\s+", "", raw_text),)
+            if any(anchor in page_compact for anchor in anchors_t1)
+        ]
+        if matched_t1:
+            return matched_t1
+
+    # Tier 2: strip <sup> and [^...] tags before whitespace-collapsed match.
+    def _strip_tags_compact(value: str) -> str:
+        stripped = re.sub(r"<sup\b[^>]*>.*?</sup>", "", value, flags=re.IGNORECASE)
+        stripped = re.sub(r"\[\^[^\]]+\]:?", "", stripped)
+        return re.sub(r"\s+", "", stripped)
+
+    compact_t2 = _strip_tags_compact(cleaned)
+    if len(compact_t2) >= 4:
+        anchors_t2 = [compact_t2[:40]]
+        if len(compact_t2) > 48:
+            anchors_t2.append(compact_t2[12:52])
+        matched_t2 = [
+            p_num
+            for p_num, raw_text in page_texts
+            for page_compact in (_strip_tags_compact(raw_text),)
+            if any(anchor in page_compact for anchor in anchors_t2)
+        ]
+        if matched_t2:
+            return matched_t2
+
+    # Tier 3: alphanumeric-only fallback (handles hyphenated line breaks & emphasis).
+    def _alnum_compact(value: str) -> str:
+        stripped = re.sub(r"<sup\b[^>]*>.*?</sup>|\[\^[^\]]+\]:?", "", value, flags=re.IGNORECASE)
+        return re.sub(r"[^0-9A-Za-zÀ-ÖØ-öø-ÿ\u4e00-\u9fff]+", "", stripped)
+
+    alnum_t3 = _alnum_compact(cleaned)[:40]
+    if len(alnum_t3) >= 12:
+        matched_t3 = [
+            p_num
+            for p_num, raw_text in page_texts
+            if alnum_t3 in _alnum_compact(raw_text)
+        ]
+        if matched_t3:
+            return matched_t3
+
+    return []
+
+
 def _populate_visual_context(
     audit: dict[str, Any],
     report: dict[str, Any],
@@ -2125,6 +2306,7 @@ def _populate_visual_context(
         first_by_file = {str(record["name"]): record for record in records}
         for audit_task in audit["findings"]:
             record = first_by_file.get(str(audit_task.get("file")), {})
+            start, end = int(record.get("start_page") or 0), int(record.get("end_page") or 0)
             refs = audit_task.get("candidate_refs")
             if not isinstance(refs, list) or not refs:
                 neighbor_keys = audit_task.get("neighbor_keys")
@@ -2136,7 +2318,6 @@ def _populate_visual_context(
                     if m:
                         keys.add(m.group(1))
                 keys.discard("")
-                start, end = int(record.get("start_page") or 0), int(record.get("end_page") or 0)
                 refs = []
                 for page_row in report.get("pages", []) or []:
                     page_number = int(page_row.get("page", 0))
@@ -2153,6 +2334,16 @@ def _populate_visual_context(
             pages_for_task = sorted({int(ref["page"]) for ref in refs if isinstance(ref, Mapping) and ref.get("page")})
             if not pages_for_task and (audit_task.get("source_address") or {}).get("page"):
                 pages_for_task = [int(audit_task["source_address"]["page"])]
+            if not pages_for_task and audit_task.get("code") in _EXCERPT_PAGE_LOCATABLE_CODES and start > 0 and end >= start:
+                pages_for_task = _locate_pages_from_excerpt(
+                    output_dir,
+                    exact_sidecars,
+                    start=start,
+                    end=end,
+                    evidence_excerpt=str(audit_task.get("evidence_excerpt") or ""),
+                    key=str(audit_task.get("key") or ""),
+                    code=str(audit_task.get("code") or ""),
+                )
             if audit_task.get("code") == "normalized_note_truncated" and pages_for_task:
                 owner_pages = list(pages_for_task)
                 for owner_page in owner_pages:

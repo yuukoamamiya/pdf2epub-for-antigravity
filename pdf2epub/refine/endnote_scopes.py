@@ -63,6 +63,7 @@ class EndnoteScopeError(ValueError):
 
 def _normalize_text(value: Any) -> str:
     text = re.sub(r"\s+", " ", str(value or "").strip())
+    text = text.replace("\u2019", "'").replace("\u2018", "'")
     text = _MARKDOWN_TOP_RE.sub("", text).strip()
     text = re.sub(r"(?<=\w)[ \t]+-[ \t]*(?=\w)", "-", text)
     while len(text) >= 2 and (text[0], text[-1]) in _TITLE_OUTER_MARK_PAIRS:
@@ -111,6 +112,14 @@ def scope_title_variants(value: Any) -> tuple[str, ...]:
         before, after = raw.split(":", 1)
         add(before.strip())
         add(after.strip())
+
+    dash_match = re.search(r"\s+(?:---|--|—|–)\s+", raw)
+    if dash_match:
+        add(re.sub(r"\s+(?:---|--|—|–)\s+", " ", raw))
+        before = raw[: dash_match.start()].strip()
+        after = raw[dash_match.end() :].strip()
+        add(before)
+        add(after)
 
     return tuple(sorted(variants))
 
@@ -166,11 +175,12 @@ def _add_descendant_scopes(
         if not isinstance(child, Mapping):
             continue
         title = str(child.get("title") or "").strip()
+        child_type = str(child.get("type") or "").strip().lower() or unit_type
         scope_key = f"{parent_key}c{index}"
         scopes[scope_key] = {
             "scope_key": scope_key,
             "unit_order": unit_order,
-            "unit_type": unit_type,
+            "unit_type": child_type,
             "title": title,
             "title_variants": scope_title_variants(title),
             "kind": "descendant",
@@ -186,7 +196,7 @@ def _add_descendant_scopes(
             child,
             scope_key,
             unit_order=unit_order,
-            unit_type=unit_type,
+            unit_type=child_type,
         )
 
 

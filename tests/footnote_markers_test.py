@@ -155,6 +155,16 @@ def test_exact_marker_context_selects_one_of_short_repeated_references():
     assert not marker_context_matches(source, spans[1], "<sup>1</sup>")
 
 
+def test_bracketed_html_sup_marker_matches_numeric_key():
+    source = "哲学史研究<sup>[1]</sup>与另一处<sup>[2]</sup>。"
+    assert marker_spans(source, "1") == [
+        (source.index("<sup>[1]</sup>"), source.index("<sup>[1]</sup>") + len("<sup>[1]</sup>"), "sup")
+    ]
+    assert marker_spans(source, "2") == [
+        (source.index("<sup>[2]</sup>"), source.index("<sup>[2]</sup>") + len("<sup>[2]</sup>"), "sup")
+    ]
+
+
 def test_explicit_special_marker_normalizes_in_typed_endnotes():
     normalized, report = normalize_endnotes(
         {
@@ -489,6 +499,13 @@ def test_edition_superscripts_ignored_during_polish_validation():
     text = "Werke (1847), Königsberg 1856<sup>2</sup>, p. 444 and <sup>2</sup>1961."
     assert _is_math_or_formula_superscript(text, text.index("1856<sup>2</sup>") + 4) is True
     assert _is_math_or_formula_superscript(text, text.index("<sup>2</sup>1961")) is True
+    author_ed = "Marx<sup>2</sup> 1981, 69ff. and [Tschizewskij]<sup>2</sup>, 1961, 145ff."
+    assert _is_math_or_formula_superscript(author_ed, author_ed.index("<sup>2</sup> 1981")) is True
+    assert _is_math_or_formula_superscript(author_ed, author_ed.index("<sup>2</sup>, 1961")) is True
+    pre_year = "Goethe (<sup>11</sup>1994); Marx <sup>2</sup>1981, 90; Fink<sup>2</sup>2007 und Heidegger 1950, 93 f."
+    assert _is_math_or_formula_superscript(pre_year, pre_year.index("<sup>11</sup>1994")) is True
+    assert _is_math_or_formula_superscript(pre_year, pre_year.index("<sup>2</sup>1981")) is True
+    assert _is_math_or_formula_superscript(pre_year, pre_year.index("<sup>2</sup>2007")) is True
 
     source = (
         "Text with footnote[^1].\n\n"

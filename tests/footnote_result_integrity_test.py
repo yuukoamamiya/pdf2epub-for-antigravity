@@ -515,3 +515,20 @@ def test_heading_source_span_review_uses_the_snapshot_projection_for_crlf_and_mu
     normalized, errors = validate_result_audit_reviews(tmp_path, [task], [review])
     assert errors == []
     assert normalized[0]["source_task_id"] == task["source_task_id"]
+
+
+def test_applied_note_content_integrity_preserves_inline_math():
+    from pdf2epub.refine.footnote_result_audit import audit_footnote_result
+
+    report = audit_footnote_result(
+        {"ch.md": "Body cites <sup>1</sup>.\n"},
+        records=[{"name": "ch.md", "chapter_id": "ch1", "part_index": 1, "part_count": 1}],
+        target_texts={"ch.md": "Body cites [^1].\n\n[^1]: Note states $p$ and $t_1$ clearly.\n"},
+        expected_notes=[{
+            "target_file": "ch.md",
+            "output_key": "1",
+            "parts": ["Note states $p$ and $t_1$ clearly."],
+            "candidate_refs": [{"page": 1, "source": "primary", "block": 1}],
+        }],
+    )
+    assert [f for f in report["findings"] if f["code"] == "applied_note_content_integrity"] == []

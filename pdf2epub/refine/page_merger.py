@@ -394,7 +394,7 @@ class PageMerger:
                 break
             output.append(source_lines[line_no - 1])
             line_no += 1
-        boundary_positions[len(source_lines) + 1] = len(output)
+        boundary_positions.setdefault(len(source_lines) + 1, len(output))
         return output, line_positions, boundary_positions
 
     @staticmethod

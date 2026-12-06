@@ -1084,3 +1084,44 @@ def test_ambiguous_ancestor_note_pools_fail_closed() -> None:
             {"chapter_1.md": "", "chapter_2.md": "", "chapter_3.md": "notes"},
             scopes=scopes,
         )
+
+
+def test_descendant_notes_children_keep_notes_type_and_avoid_ambiguous_headings() -> None:
+    toc = {
+        "chapters": [
+            {
+                "title": "Chapter 1",
+                "start_page": 1,
+                "end_page": 10,
+                "children": [
+                    {"title": "Anmerkungen", "start_page": 9, "end_page": 10, "type": "notes"},
+                ],
+            },
+            {
+                "title": "Chapter 2",
+                "start_page": 11,
+                "end_page": 20,
+                "children": [
+                    {"title": "Section 2.1", "start_page": 11, "end_page": 18},
+                    {"title": "Anmerkungen", "start_page": 19, "end_page": 20, "type": "notes"},
+                ],
+            },
+        ]
+    }
+    progress = {
+        "units": [
+            {"unit_id": "chapter_1", "index_path": [1], "title": "Chapter 1", "file": "chapter_1.md", "page_range": [1, 10]},
+            {"unit_id": "chapter_2.1", "index_path": [2, 1], "title": "Section 2.1", "file": "chapter_2.1.md", "page_range": [11, 18]},
+            {"unit_id": "chapter_2.2", "index_path": [2, 2], "title": "Anmerkungen", "file": "chapter_2.2.md", "type": "notes", "page_range": [19, 20]},
+        ]
+    }
+    texts = {
+        "chapter_1.md": "# Chapter 1\n\nText<sup>1</sup>.\n\n## Anmerkungen\n\n1. Embedded.\n",
+        "chapter_2.1.md": "## Section 2.1\n\nBody<sup>1</sup>.\n",
+        "chapter_2.2.md": "## Anmerkungen\n\n1. Centralized.\n",
+    }
+
+    directory = build_endnote_scope_directory(toc, progress, texts)
+
+    assert directory["scopes"]["u1c1"]["unit_type"] == "notes"
+    assert directory["ambiguous_headings"] == []

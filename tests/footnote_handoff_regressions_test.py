@@ -364,6 +364,52 @@ def test_restore_admitted_candidates_drops_stale_source_markdown_review(tmp_path
     assert prior_review_data["result_audit_reviews"] == []
 
 
+def test_restore_admitted_candidates_drops_stale_normalized_target_review(tmp_path):
+    from pdf2epub.refine.footnote_handoff import _restore_admitted_candidates
+
+    norm_dir = tmp_path / "footnote_normalized"
+    norm_dir.mkdir()
+    kept_path = norm_dir / "chapter_1.md"
+    kept_path.write_text("Body[^1]\n\n[^1]: Note one.\n", encoding="utf-8")
+    stale_path = norm_dir / "chapter_2.md"
+    stale_path.write_text("Updated body[^2]\n\n[^2]: Updated note.\n", encoding="utf-8")
+
+    kept_task = {
+        "task_id": "task-current-target",
+        "code": "applied_note_content_integrity",
+        "file": "chapter_1.md",
+        "evidence_origin": "normalized_target",
+        "evidence_target_sha256": sha256_file(kept_path),
+    }
+    stale_task = {
+        "task_id": "task-stale-target",
+        "code": "applied_note_content_integrity",
+        "file": "chapter_2.md",
+        "evidence_origin": "normalized_target",
+        "evidence_target_sha256": "old-target-hash",
+    }
+    audit = {"findings": [], "reviewed_candidate_tasks": []}
+    report = {"pages": []}
+    prior_review_data = {
+        "result_audit_reviews": [
+            {"task_id": "task-current-target"},
+            {"task_id": "task-stale-target"},
+        ]
+    }
+    _restore_admitted_candidates(
+        audit,
+        report,
+        output_dir=tmp_path,
+        prior_result_audit={"applied_result_audit_review_tasks": [kept_task, stale_task]},
+        exact_sidecars={},
+        prior_review_data=prior_review_data,
+        records=[],
+    )
+
+    assert [t["task_id"] for t in audit["reviewed_candidate_tasks"]] == ["task-current-target"]
+    assert [r["task_id"] for r in prior_review_data["result_audit_reviews"]] == ["task-current-target"]
+
+
 def test_admit_truncated_continuation_blocks_recalls_across_parts_and_normalizes_pixels(tmp_path, monkeypatch):
     import pdf2epub.refine.footnote_handoff as handoff
 
@@ -660,3 +706,116 @@ def test_sync_audit_review_pages_marks_review_required_and_pages(tmp_path):
 
     assert report["review_required"] is True
     assert report["review_pages"] == [4]
+
+
+def test_populate_visual_context_locates_endnote_audit_pages_without_sidecar_candidates(tmp_path, monkeypatch):
+    import pdf2epub.refine.footnote_handoff as handoff
+
+    pages_dir = tmp_path / "pages"
+    pages_dir.mkdir()
+    (pages_dir / "page_010.md").write_text(
+        "Introductory text on page 10.\n",
+        encoding="utf-8",
+    )
+    (pages_dir / "page_011.md").write_text(
+        "<sup>51</sup> Siehe hierzu Sandkühlers Kritik an der »Reflexologie«.\n\n"
+        "<sup>32</sup> Alfred Schmidt versucht ähnlich wie Klaus Hartmann (open\n",
+        encoding="utf-8",
+    )
+    (pages_dir / "page_012.md").write_text(
+        "continuation on page 12) weiter.\n\n"
+        "Ebd., 1127 Fn.\n",
+        encoding="utf-8",
+    )
+    exact_sidecars = {
+        p: {"primary": {"path": f"pages/page_{p:03d}.ocr.json", "sha256": f"sha-{p}"}}
+        for p in (10, 11, 12)
+    }
+
+    img_dir = tmp_path / "ocr_review_images"
+    img_dir.mkdir()
+    for p in (10, 11, 12):
+        (img_dir / f"page_{p:03d}.png").write_bytes(f"png-{p}".encode("utf-8"))
+    (tmp_path / "ocr_review_images.json").write_text(
+        json.dumps({"source_sha256": "pdf-sha"}), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        handoff,
+        "ensure_visual_review_images",
+        lambda _dir, pages, _cfg=None: {
+            "files": {str(p): f"ocr_review_images/page_{int(p):03d}.png" for p in pages}
+        },
+    )
+
+    contamination_prefixed = {
+        "task_id": "fra-prefixed",
+        "code": "possible_body_note_boundary_contamination",
+        "file": "chapter_9.part7.md",
+        "line": 0,
+        "page": None,
+        "key": None,
+        "evidence_excerpt": "[^51] Siehe hierzu Sandkühlers Kritik an der »Reflexologie«.",
+    }
+    contamination_plain = {
+        "task_id": "fra-plain",
+        "code": "possible_body_note_boundary_contamination",
+        "file": "chapter_9.part7.md",
+        "line": 0,
+        "page": None,
+        "key": None,
+        "evidence_excerpt": "Ebd., 1127 Fn.",
+    }
+    truncated_task = {
+        "task_id": "fra-trunc",
+        "code": "normalized_note_truncated",
+        "file": "chapter_9.part7.md",
+        "line": 0,
+        "page": None,
+        "key": "32",
+        "evidence_excerpt": "[^32]: Alfred Schmidt versucht ähnlich wie Klaus Hartmann (open",
+    }
+    gap_task = {
+        "task_id": "fra-gap",
+        "code": "scoped_numbering_gap",
+        "file": "chapter_9.part7.md",
+        "line": 10,
+        "page": None,
+        "key": "4",
+        "evidence_excerpt": "scope=ch9; previous=3@chapter_9.part7.md:8; next=5@chapter_9.part7.md:10; missing=[4]",
+    }
+
+    audit = {
+        "findings": [
+            contamination_prefixed,
+            contamination_plain,
+            truncated_task,
+            gap_task,
+        ]
+    }
+    records = [{"name": "chapter_9.part7.md", "chapter_id": "chapter_9", "start_page": 10, "end_page": 12}]
+
+    handoff._populate_visual_context(
+        audit,
+        {"pages": []},
+        output_dir=tmp_path,
+        records=records,
+        exact_sidecars=exact_sidecars,
+        config={},
+    )
+
+    assert contamination_prefixed["pages"] == [11]
+    assert contamination_prefixed["context_status"] == "exact_adjacent_note_pages_resolved"
+    assert "11" in contamination_prefixed["visual_files"]
+
+    assert contamination_plain["pages"] == [12]
+    assert contamination_plain["context_status"] == "exact_adjacent_note_pages_resolved"
+    assert "12" in contamination_plain["visual_files"]
+
+    assert truncated_task["pages"] == [11, 12]
+    assert truncated_task["related_pages"] == [11, 12]
+    assert truncated_task["context_status"] == "exact_adjacent_note_pages_resolved"
+    assert "11" in truncated_task["visual_files"] and "12" in truncated_task["visual_files"]
+
+    # Synthetic gap excerpts must never invent page bounds.
+    assert gap_task["pages"] == []
+    assert gap_task["context_status"] == "adjacent_note_page_mapping_unavailable"

@@ -565,7 +565,7 @@ def project_toc_ownership(
         else:
             stripped_key = toc_title_match_key(
                 normalize_toc_source_label(
-                    re.sub(r"<sup\b[^>]*>\d+</sup>|(?<=[’'”\")\]])\d+(?=\s|$)", "", source_title, flags=re.IGNORECASE),
+                    re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|(?<=[’'”\")\]])\d+(?=\s|$)", "", source_title, flags=re.IGNORECASE),
                     markdown_source=False,
                 )
             )
@@ -573,7 +573,7 @@ def project_toc_ownership(
                 name: [
                     candidate for candidate in inventory
                     if toc_title_match_key(candidate["visible"]) == stripped_key
-                    or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>\d+</sup>", "", candidate["raw"], flags=re.IGNORECASE))) == stripped_key
+                    or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == stripped_key
                 ]
                 for name, inventory in inventories.items()
             }
@@ -623,7 +623,7 @@ def project_toc_ownership(
                    if resolved_key is not None
                    and (
                        toc_title_match_key(candidate["visible"]) == resolved_key
-                       or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>\d+</sup>", "", candidate["raw"], flags=re.IGNORECASE))) == resolved_key
+                       or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == resolved_key
                    )]
             for name, inventory in inventories.items()
         }
@@ -670,7 +670,16 @@ def project_toc_ownership(
                 if match is not None:
                     break
         if match is None and not explicit_container:
-            raise ValueError(f"visible TOC node {node_id} ({source_title!r}) is absent from its owning source unit")
+            children = node.get("children") or []
+            if (
+                children
+                and isinstance(node.get("start_page"), int)
+                and isinstance(children[0].get("start_page"), int)
+                and node["start_page"] < children[0]["start_page"]
+            ):
+                explicit_container = True
+            else:
+                raise ValueError(f"visible TOC node {node_id} ({source_title!r}) is absent from its owning source unit")
         owner_file = match or names[0]
         resolved_visible_title = (
             matched[match][occurrence - 1]["visible"] if match and occurrence

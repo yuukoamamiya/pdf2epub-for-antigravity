@@ -351,3 +351,23 @@ def test_confirmed_footnote_suppresses_uncertain_reset_by_task_or_source_task():
         }],
     )
     assert _findings(suppressed_mapped, "scoped_numbering_reset_uncertain") == []
+
+
+def test_target_segments_cover_consolidated_multipart_chapter_definitions():
+    records = [
+        {"name": "p1.md", "start_page": 1, "end_page": 2, "chapter_id": "ch1", "part_index": 1, "part_count": 3},
+        {"name": "p2.md", "start_page": 3, "end_page": 4, "chapter_id": "ch1", "part_index": 2, "part_count": 3},
+        {"name": "p3.md", "start_page": 5, "end_page": 6, "chapter_id": "ch1", "part_index": 3, "part_count": 3},
+    ]
+    source_texts = {
+        "p1.md": "[^1]: Note 1.\n",
+        "p2.md": "[^3]: Note 3.\n",
+        "p3.md": "Body ends here.\n",
+    }
+    target_texts = {
+        "p1.md": "Body part 1.\n",
+        "p2.md": "Body part 2.\n",
+        "p3.md": "Body ends here.\n\n[^1]: Note 1.\n\n[^2]: Note 2.\n\n[^3]: Note 3.\n",
+    }
+    report = audit_footnote_result(source_texts, records=records, target_texts=target_texts)
+    assert _findings(report, "scoped_numbering_gap") == []

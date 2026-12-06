@@ -378,3 +378,131 @@ def test_cross_part_embedded_chapter_notes_resolve_across_split_files() -> None:
     assert "Body opening with first reference[^1]." in normalized["ch1.part1.md"]
     assert "[^1]: Cross-part note defined in part two." in normalized["ch1.part2.md"]
     assert report["orphan_definition_keys"] == []
+
+
+def test_german_anmerkungen_and_emphasized_headings_normalize() -> None:
+    source = {
+        "ch1.md": (
+            "Erster Absatz<sup>1</sup>.\n\n"
+            "## *Anmerkungen*\n\n"
+            "1. Erste Anmerkung.\n"
+        ),
+        "ch2.md": (
+            "Zweiter Absatz<sup>1</sup>.\n\n"
+            "## Anmerkungen\n\n"
+            "<sup>1</sup> Zweite Anmerkung.\n"
+        ),
+    }
+    normalized, report = normalize_endnotes(
+        source, {"ch1.md": "chapter", "ch2.md": "chapter"}
+    )
+
+    assert report["status"] == "validated"
+    assert report["valid"] is True
+    assert report["embedded_note_files"] == ["ch1.md", "ch2.md"]
+    assert "Erster Absatz[^fnc-ch1-1]." in normalized["ch1.md"]
+    assert "[^fnc-ch1-1]: Erste Anmerkung." in normalized["ch1.md"]
+    assert "Zweiter Absatz[^fnc-ch2-1]." in normalized["ch2.md"]
+    assert "[^fnc-ch2-1]: Zweite Anmerkung." in normalized["ch2.md"]
+
+
+def test_mixed_typed_notes_do_not_corrupt_embedded_chapter_notes() -> None:
+    source = {
+        "ch_embedded.md": (
+            "Embedded body<sup>1</sup> and<sup>14</sup>.\n\n"
+            "## *Anmerkungen*\n\n"
+            "<sup>1</sup> Embedded note one.\n\n"
+            "<sup>14</sup> Embedded note fourteen.\n"
+        ),
+        "ch_typed_body.md": "Typed body<sup>1</sup> and<sup>14</sup>.\n",
+        "ch_typed_notes.md": (
+            "## Anmerkungen\n\n"
+            "1. Centralized note one.\n\n"
+            "14. Centralized note fourteen.\n"
+        ),
+    }
+    roles = {
+        "ch_embedded.md": "chapter",
+        "ch_typed_body.md": "chapter",
+        "ch_typed_notes.md": "notes",
+    }
+
+    normalized, report = normalize_endnotes(source, roles)
+
+    assert report["valid"] is True
+    assert "Typed body[^1] and[^14]." in normalized["ch_typed_body.md"]
+    assert "Embedded body[^fnc-ch1-1] and[^fnc-ch1-14]." in normalized["ch_embedded.md"]
+    assert "[^fnc-ch1-1]: Embedded note one." in normalized["ch_embedded.md"]
+    assert "[^fnc-ch1-14]: Embedded note fourteen." in normalized["ch_embedded.md"]
+    # Centralized notes must never convert superscripts inside an embedded Notes block.
+    assert "<sup>14</sup>" not in normalized["ch_embedded.md"]
+
+
+def test_multipart_natural_order_and_sequential_embedded_anmerkungen() -> None:
+    source = {
+        "chapter_9.part1.md": (
+            "# Materialien\n\n"
+            "## I.\n\n"
+            "Abschnitt I<sup>1</sup>.\n\n"
+            "### Anmerkungen\n\n"
+            "1. Anmerkung I-1.\n\n"
+            "## II.\n\n"
+            "Abschnitt II Anfang<sup>1</sup>.\n"
+        ),
+        "chapter_9.part2.md": (
+            "Abschnitt II Weiter<sup>2</sup>.\n\n"
+            "### Anmerkungen\n\n"
+            "1. Anmerkung II-1.\n"
+        ),
+        "chapter_9.part10.md": (
+            "2. Anmerkung II-2 nach Seitensprung.\n\n"
+            "## III.\n\n"
+            "Abschnitt III<sup>1</sup>.\n\n"
+            "### Anmerkungen\n\n"
+            "1. Anmerkung III-1.\n"
+        ),
+    }
+    roles = {k: "chapter" for k in source}
+
+    normalized, report = normalize_endnotes(source, roles)
+
+    assert report["valid"] is True
+    assert "Abschnitt I[^fnc-ch1-1]." in normalized["chapter_9.part1.md"]
+    assert "[^fnc-ch1-1]: Anmerkung I-1." in normalized["chapter_9.part1.md"]
+    assert "Abschnitt II Anfang[^fnc-ch2-1]." in normalized["chapter_9.part1.md"]
+    assert "Abschnitt II Weiter[^2]." in normalized["chapter_9.part2.md"]
+    assert "[^fnc-ch2-1]: Anmerkung II-1." in normalized["chapter_9.part2.md"]
+    assert "[^2]: Anmerkung II-2 nach Seitensprung." in normalized["chapter_9.part10.md"]
+    assert "Abschnitt III[^fnc-ch3-1]." in normalized["chapter_9.part10.md"]
+    assert "[^fnc-ch3-1]: Anmerkung III-1." in normalized["chapter_9.part10.md"]
+
+
+def test_embedded_preexisting_markdown_defs_link_idempotently_without_swallowing_unnumbered_lines() -> None:
+    source = {
+        "ch1.md": (
+            "Body one<sup>1</sup>.\n\n"
+            "## *Anmerkungen*\n\n"
+            "[^1]: Preexisting markdown note one.\n\n"
+            "Unnumbered OCR note after missing marker.\n"
+        ),
+        "ch2.md": (
+            "Body two<sup>1</sup>.\n\n"
+            "## *Anmerkungen*\n\n"
+            "[^1]: Second chapter preexisting markdown note one.\n"
+        ),
+    }
+    roles = {"ch1.md": "chapter", "ch2.md": "chapter"}
+
+    normalized, report = normalize_endnotes(source, roles)
+
+    assert report["valid"] is True
+    assert "Body one[^fnc-ch1-1]." in normalized["ch1.md"]
+    assert "[^fnc-ch1-1]: Preexisting markdown note one." in normalized["ch1.md"]
+    assert "\nUnnumbered OCR note after missing marker.\n" in normalized["ch1.md"]
+    assert "    Unnumbered OCR note after missing marker." not in normalized["ch1.md"]
+    assert "Body two[^fnc-ch2-1]." in normalized["ch2.md"]
+    assert "[^fnc-ch2-1]: Second chapter preexisting markdown note one." in normalized["ch2.md"]
+
+    # Second pass must be completely idempotent.
+    second, _ = normalize_endnotes(normalized, roles)
+    assert second == normalized

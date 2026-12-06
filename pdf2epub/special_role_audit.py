@@ -369,6 +369,11 @@ def _index_entry_groups(
         if not line.strip() or re.match(r"^\s*#{1,6}\s+", line):
             continue
         if allow_page_furniture_deletion:
+            if re.match(r"^\s*(?:[-*_]\s*){3,}$", line):
+                continue
+            plain_cont = re.sub(r"[*_`]", "", line).strip()
+            if re.search(r"\((?:cont(?:'d|\.)?|continued)\)\s*$", plain_cont, re.IGNORECASE) and not special_role_numeric_markers(plain_cont):
+                continue
             candidate = candidate_for_line(line)
             if (
                 candidate

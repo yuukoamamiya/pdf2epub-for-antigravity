@@ -857,7 +857,6 @@ def convert_markdown_to_html(
         'markdown.extensions.sane_lists',   # Better list handling
         'markdown.extensions.smarty',       # Smart quotes and dashes
         'markdown.extensions.toc',          # Table of contents
-        'markdown.extensions.meta',         # Metadata support
     ]
     if preserve_soft_line_breaks:
         extensions.insert(4, 'markdown.extensions.nl2br')

@@ -36,12 +36,14 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _visible(text: str) -> str:
+def _visible(text: str, *, mask_inline_code_and_math: bool = True) -> str:
     lines = text.splitlines()
     fenced = markdown_fence_mask(lines)
     text = "\n".join("" if fenced[index] else line for index, line in enumerate(lines))
     text = _HTML_CODE_BLOCK_RE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
     text = _HTML_COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    if not mask_inline_code_and_math:
+        return text
     visible_lines = []
     for line in text.splitlines():
         chars = list(line)
@@ -863,7 +865,10 @@ def audit_footnote_result(
     target_definition_rows: dict[str, list[tuple[str, str]]] = defaultdict(list)
     if target_texts is not None:
         for target_file, target in target_texts.items():
-            target_lines = _visible(target).splitlines()
+            # Preserve inline math/code inside materialized definitions so
+            # applied_note_content_integrity compares the same tokens as
+            # expected_notes parts.
+            target_lines = _visible(target, mask_inline_code_and_math=False).splitlines()
             target_defs, _ = collect_footnote_definition_blocks(target_lines)
             for _, (key, body) in target_defs.items():
                 target_definition_rows[str(target_file)].append((str(key), body))
@@ -1021,11 +1026,27 @@ def audit_footnote_result(
                 name,
             ),
         )
+        scope_order_bounds: dict[str, tuple[int, int]] = {}
+        for source_file in source_texts:
+            rec = record_by_file.get(source_file, {})
+            src_scope = str(rec.get("chapter_id") or source_file)
+            ord_val = record_order.get(source_file)
+            if ord_val is None:
+                continue
+            if src_scope not in scope_order_bounds:
+                scope_order_bounds[src_scope] = (ord_val, ord_val)
+            else:
+                lo, hi = scope_order_bounds[src_scope]
+                scope_order_bounds[src_scope] = (min(lo, ord_val), max(hi, ord_val))
         target_entries_by_scope: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        target_files_by_scope: dict[str, set[str]] = defaultdict(set)
         for target_file in ordered_target_files:
             target_scope = str(record_by_file.get(target_file, {}).get("chapter_id") or target_file)
             file_order = record_order.get(target_file, 10**9)
-            for key, _ in target_definition_rows[target_file]:
+            rows_in_file = target_definition_rows[target_file]
+            if rows_in_file:
+                target_files_by_scope[target_scope].add(target_file)
+            for key, _ in rows_in_file:
                 num_str = canonical_numeric_label(printed_label_from_key(str(key)))
                 if num_str is not None:
                     target_entries_by_scope[target_scope].append((file_order, int(num_str)))
@@ -1039,9 +1060,24 @@ def audit_footnote_result(
                     segments[-1][1] = max(segments[-1][1], file_order)
                     segments[-1][2].add(num)
                 prev_num = num
-            target_segments_by_scope[target_scope] = [
-                (start_ord, end_ord, nums) for start_ord, end_ord, nums in segments
-            ]
+            # Multi-part chapters materialize all chapter-end definitions in
+            # their final part; span the full chapter order range when only
+            # that consolidated file contains target definitions.
+            bounds = scope_order_bounds.get(target_scope)
+            if (
+                bounds is not None
+                and len(target_files_by_scope.get(target_scope, set())) == 1
+                and entries
+                and entries[0][0] == bounds[1]
+                and bounds[0] < bounds[1]
+            ):
+                target_segments_by_scope[target_scope] = [
+                    (bounds[0], bounds[1], nums) for _, _, nums in segments
+                ]
+            else:
+                target_segments_by_scope[target_scope] = [
+                    (start_ord, end_ord, nums) for start_ord, end_ord, nums in segments
+                ]
 
     _audit_note_numbering(
         ordered_definitions,

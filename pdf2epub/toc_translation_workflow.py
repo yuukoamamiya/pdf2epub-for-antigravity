@@ -657,6 +657,10 @@ def build_global_toc_outline(
 
 def _normalize_toc_heading_for_binding(value: str, *, markdown_source: bool = False) -> str:
     """Normalize harmless presentation differences without changing wording."""
+    if not markdown_source:
+        # TOC titles from refine retain HTML <sup>N</sup> footnote markers while
+        # footnote-normalized Markdown headings use [^N]; align them here.
+        value = re.sub(r"<sup\b[^>]*>\s*(\d+)\s*</sup>", r"[^\1]", str(value))
     return normalize_toc_source_label(value, markdown_source=markdown_source)
 
 

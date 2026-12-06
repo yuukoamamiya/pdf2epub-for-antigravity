@@ -354,3 +354,13 @@ def test_generated_html_removes_active_content_and_escapes_title() -> None:
     assert "javascript:" not in html.lower()
     assert "onclick" not in html.lower()
     assert "<title>A &lt;unsafe&gt; &quot;title&quot;</title>" in html
+
+
+def test_leading_colon_prose_is_not_dropped_as_markdown_metadata() -> None:
+    html = convert_markdown_to_html(
+        "sagen: Der Gegenstand ist eine Einheit.\n\nNächster Absatz.",
+        standalone=False,
+    )
+
+    assert "sagen: Der Gegenstand ist eine Einheit." in html
+    assert "Nächster Absatz." in html

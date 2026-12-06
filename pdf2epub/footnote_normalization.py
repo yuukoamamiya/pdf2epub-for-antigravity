@@ -17,7 +17,9 @@ from .footnote_keys import key_from_printed_marker
 
 
 _NOTE_HEADING_RE = re.compile(
-    r"^(?P<marks>#{1,6})\s+(?:notes?|endnotes?|注释|注|脚注)\s*$",
+    r"^(?P<marks>#{1,6})\s+(?P<emph>[*_]{1,3})?"
+    r"(?:notes?|endnotes?|footnotes?|anmerkungen?|endnoten?|fußnoten?|fussnoten?|notas?|注释|註釋|注|註|脚注|腳註|尾注|尾註|注釈|註釈)"
+    r"(?(emph)(?P=emph))\s*$",
     re.IGNORECASE,
 )
 _HTML_SUP_RE = re.compile(
@@ -142,6 +144,43 @@ def _is_math_or_formula_superscript(
     after = text[end:line_end]
     follows_year = bool(re.search(r"\b\d{4}$", before))
     precedes_year = bool(re.match(r"^\d{4}\b", after))
+    # Author/title followed by edition superscript, optional comma, year, and page locator
+    # (e.g. "[Tschizewskij]<sup>2</sup>, 1961, 145ff" or "Marx<sup>2</sup> 1981, 69ff.").
+    if re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ\]\)]$", before) and re.match(
+        r"^(?:,\s*|\s+)(?:1[4-9]\d{2}|20\d{2}),\s*\d+", after[:28]
+    ):
+        return True
+    # Parenthesized edition-before-year citation (e.g. "Goethe (<sup>11</sup>1994)")
+    # or author-attached edition-before-year with same-line citation/page cues
+    # (e.g. "Marx <sup>2</sup>1981, 90" or "Fink<sup>2</sup>2007 ... Heidegger 1950, 93 f.").
+    if precedes_year and (
+        (re.search(r"\($", before) and re.match(r"^(?:1[4-9]\d{2}|20\d{2})\)", after[:8]))
+        or (
+            re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ\]\)]\s*$", before)
+            and re.match(r"^(?:1[4-9]\d{2}|20\d{2}),\s*\d+", after[:28])
+        )
+        or (
+            re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ\]\)]$", before)
+            and re.search(
+                r"(?:\b(?:1[4-9]\d{2}|20\d{2}),\s*(?:pp?\.\s*|S\.\s*)?\d+|\(\d+\s*ff?\.\))",
+                text[line_start:line_end],
+            )
+        )
+    ):
+        return True
+    # Bibliographic edition superscript attached directly before a publication year
+    # (e.g. "Kant, Immanuel: *Kritik...*, Frankfurt a. M. <sup>14</sup>2000.",
+    # "—: *Die Realität...*, Opladen <sup>2</sup>1996.", or
+    # "Ders.: *Arbeit am Mythos*. Frankfurt/Main<sup>6</sup> 2006.").
+    if (
+        (
+            (precedes_year and re.search(r"(?:[A-Za-zÀ-ÖØ-öø-ÿ.]|,\s*)\s+$", before))
+            or re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ\]\)]$", before)
+        )
+        and re.match(r"^\s*(?:1[4-9]\d{2}|20\d{2})(?:[.,;)\]]|\s|$)", after[:18])
+        and re.search(r"(?:\*[^*\n]+\*|(?:^|[\s(])(?:—|[A-ZÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.-]+(?:\s+[A-ZÄÖÜ][A-Za-zÀ-ÖØ-öø-ÿ.-]+)*):\s+)", before)
+    ):
+        return True
     if not (follows_year or precedes_year):
         return False
 
@@ -173,6 +212,11 @@ def _is_math_or_formula_superscript(
                 re.IGNORECASE,
             )
         )
+    ):
+        return True
+    if follows_year and (
+        re.search(r"\((?:reprint|repr\.|ed\.|rev\.)\s+\d{4}$", before, re.IGNORECASE)
+        and re.match(r"^\s*\)", after[:8])
     ):
         return True
     return not follows_year and _follows_cited_item_in_list(before)
@@ -240,6 +284,7 @@ def validate_polish_footnote_normalization(
         source_defs.extend(legacy_defs)
         recognized_keys = expected_keys | set(source_defs)
         note_ranges = _note_section_ranges(source_text)
+        source_md_def_ranges = _markdown_definition_ranges(source_text)
         occupied = [(m.start(), m.end()) for m in markdown_ref_matches]
         for pattern, key_getter, allowed_keys in (
             (_HTML_SUP_RE, lambda m: m.group("key"), recognized_keys),
@@ -255,6 +300,8 @@ def validate_polish_footnote_normalization(
                     if line_index in legacy_def_lines and source_text[line_start:match.start()].strip() == "":
                         continue
                 if any(a < match.end() and match.start() < b for a, b in occupied):
+                    continue
+                if _in_ranges(match.start(), source_md_def_ranges):
                     continue
                 if _is_note_definition_occurrence(source_text, match.start(), match.end(), note_ranges):
                     continue
@@ -327,9 +374,11 @@ def validate_polish_footnote_normalization(
                 f"{Counter(remaining_refs)}"
             )
     else:
+        target_md_def_ranges = _markdown_definition_ranges(target_text)
         remaining = [
             match.group("key") for match in _HTML_SUP_RE.finditer(target_text)
             if match.group("key") in (expected_keys | set(source_refs))
+            and not _in_ranges(match.start(), target_md_def_ranges)
             and not _is_math_or_formula_superscript(
                 target_text, match.start(), match.end(), key=match.group("key")
             )
@@ -337,6 +386,37 @@ def validate_polish_footnote_normalization(
         if remaining:
             errors.append("numbered HTML <sup> footnote markers remain after polishing")
     return errors
+
+
+def _in_ranges(pos: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(a <= pos < b for a, b in ranges)
+
+
+def _markdown_definition_ranges(text: str) -> list[tuple[int, int]]:
+    """Return character spans covering Markdown footnote definitions (`[^key]: ...`)."""
+    ranges: list[tuple[int, int]] = []
+    active_start: int | None = None
+    saw_blank = False
+    offset = 0
+    for line in text.splitlines(keepends=True):
+        if _MARKDOWN_DEF_RE.match(line):
+            if active_start is not None:
+                ranges.append((active_start, offset))
+            active_start = offset
+            saw_blank = False
+        elif active_start is not None:
+            if not line.strip():
+                saw_blank = True
+            elif saw_blank and not re.match(r"^(?:[ \t]{2,}|\t)", line):
+                ranges.append((active_start, offset))
+                active_start = None
+                saw_blank = False
+            else:
+                saw_blank = False
+        offset += len(line)
+    if active_start is not None:
+        ranges.append((active_start, len(text)))
+    return ranges
 
 
 def _note_section_ranges(text: str) -> list[tuple[int, int]]:

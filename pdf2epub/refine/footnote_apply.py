@@ -832,7 +832,9 @@ def apply_footnote_normalization(
     # the final success receipt. Hashes captured only at this point would let a
     # mid-run edit certify a plan made against older evidence.
     try:
-        current_inputs = load_footnote_apply_inputs(output_dir, config)
+        current_inputs = load_footnote_apply_inputs(
+            output_dir, config, verify_normalized_target_audit=False
+        )
     except FootnoteApplyInputError as exc:
         return _write_failure(output_dir, [f"evidence changed during footnote apply: {exc}"])
     if (

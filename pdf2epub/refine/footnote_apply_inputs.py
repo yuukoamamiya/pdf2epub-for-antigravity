@@ -64,6 +64,8 @@ def _read_json(path: Path, label: str) -> dict[str, Any]:
 def load_footnote_apply_inputs(
     output_dir: Path,
     config: Optional[Mapping[str, Any]],
+    *,
+    verify_normalized_target_audit: bool = True,
 ) -> FootnoteApplyInputs:
     """Check validated contracts, freshness, and load source/evidence data."""
     output_dir = Path(output_dir)
@@ -184,29 +186,30 @@ def load_footnote_apply_inputs(
         *(audit_data.get("findings", []) if isinstance(audit_data.get("findings"), list) else []),
         *(audit_data.get("reviewed_candidate_tasks", []) if isinstance(audit_data.get("reviewed_candidate_tasks"), list) else []),
     ]
-    audit_reviews, audit_errors = validate_result_audit_reviews(
-        output_dir,
-        current_audit_tasks,
-        validation.get("result_audit_reviews", []),
-        ordinary_decisions=validation.get("decisions", []),
-    )
-    if audit_errors or audit_reviews != validation.get("result_audit_reviews", []):
-        raise FootnoteApplyInputError(
-            "footnote result audit evidence is stale or incomplete: "
-            + "; ".join(audit_errors[:5] or ["review records no longer match validation"])
+    if verify_normalized_target_audit:
+        audit_reviews, audit_errors = validate_result_audit_reviews(
+            output_dir,
+            current_audit_tasks,
+            validation.get("result_audit_reviews", []),
+            ordinary_decisions=validation.get("decisions", []),
         )
-    history_reviews, _, history_errors = validate_applied_result_audit_reviews(
-        output_dir,
-        audit_data.get("applied_result_audit_reviews"),
-        audit_data.get("applied_result_audit_review_tasks"),
-        current_tasks=current_audit_tasks,
-        ordinary_decisions=validation.get("decisions", []),
-    )
-    if history_errors or history_reviews != audit_data.get("applied_result_audit_reviews", []):
-        raise FootnoteApplyInputError(
-            "applied footnote result audit history is stale: "
-            + "; ".join(history_errors[:5] or ["historical reviews no longer match their evidence"])
+        if audit_errors or audit_reviews != validation.get("result_audit_reviews", []):
+            raise FootnoteApplyInputError(
+                "footnote result audit evidence is stale or incomplete: "
+                + "; ".join(audit_errors[:5] or ["review records no longer match validation"])
+            )
+        history_reviews, _, history_errors = validate_applied_result_audit_reviews(
+            output_dir,
+            audit_data.get("applied_result_audit_reviews"),
+            audit_data.get("applied_result_audit_review_tasks"),
+            current_tasks=current_audit_tasks,
+            ordinary_decisions=validation.get("decisions", []),
         )
+        if history_errors or history_reviews != audit_data.get("applied_result_audit_reviews", []):
+            raise FootnoteApplyInputError(
+                "applied footnote result audit history is stale: "
+                + "; ".join(history_errors[:5] or ["historical reviews no longer match their evidence"])
+            )
     _, continuation_errors = validate_continuation_review_decisions(
         output_dir,
         report["continuation_reviews"],

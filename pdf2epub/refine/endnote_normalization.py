@@ -375,10 +375,16 @@ def _next_definition_line(
     return len(lines)
 
 
-def _raw_body_keys(texts: Mapping[str, str], note_files: set[str]) -> set[str]:
+def _raw_body_keys(
+    texts: Mapping[str, str],
+    note_files: set[str],
+    *,
+    excluded_body_files: Optional[set[str]] = None,
+) -> set[str]:
     keys: set[str] = set()
+    excluded = excluded_body_files or set()
     for name, text in texts.items():
-        if name in note_files:
+        if name in note_files or name in excluded:
             continue
         lines = text.splitlines()
         fenced_lines = markdown_fence_mask(lines)
@@ -939,6 +945,8 @@ def _apply_scoped_normalization(
     scopes: Mapping[str, Any],
     state: Mapping[str, Any],
     decisions: Mapping[tuple[str, int], str],
+    *,
+    excluded_body_files: Optional[set[str]] = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
     """Rewrite scoped definitions and references, then build the report."""
     file_order_index = state["file_order_index"]
@@ -996,13 +1004,14 @@ def _apply_scoped_normalization(
     if ref_errors:
         raise EndnoteNormalizationError("; ".join(ref_errors))
 
+    excluded = excluded_body_files or set()
     plain_definition_keys = {
         occurrence["output_key"]
         for occurrence in occurrences
         if occurrence["key"] not in scoped_keys
     }
     for name, text in list(transformed.items()):
-        if name in note_files:
+        if name in note_files or name in excluded:
             continue
         updated, converted = _replace_body_markers(text, plain_definition_keys)
         transformed[name] = updated
@@ -1010,7 +1019,7 @@ def _apply_scoped_normalization(
 
     reference_counts: Counter[str] = Counter()
     for name, text in transformed.items():
-        if name in note_files:
+        if name in note_files or name in excluded:
             continue
         reference_counts.update(
             match.group("key") for match in _MARKDOWN_REF_RE.finditer(text)
@@ -1089,6 +1098,7 @@ def _normalize_scoped(
     *,
     body_keys: set[str],
     definition_decisions: Optional[Mapping[tuple[str, int], str]] = None,
+    excluded_body_files: Optional[set[str]] = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
     decisions = dict(definition_decisions or {})
     file_order, occurrences, definition_errors = _load_scoped_occurrences(
@@ -1111,7 +1121,13 @@ def _normalize_scoped(
 
     state = _resolve_scoped_occurrences(occurrences, scopes, file_order)
     return _apply_scoped_normalization(
-        source_texts, note_files, occurrences, scopes, state, decisions
+        source_texts,
+        note_files,
+        occurrences,
+        scopes,
+        state,
+        decisions,
+        excluded_body_files=excluded_body_files,
     )
 
 
@@ -1172,6 +1188,8 @@ def _apply_legacy_normalization(
     definitions: Mapping[str, tuple[str, int, str]],
     definition_edits: Mapping[str, Mapping[int, str]],
     decisions: Mapping[tuple[str, int], str],
+    *,
+    excluded_body_files: Optional[set[str]] = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
     definition_keys = set(definitions)
     transformed = dict(source_texts)
@@ -1185,14 +1203,18 @@ def _apply_legacy_normalization(
         trailing_newline = transformed[name].endswith(("\n", "\r"))
         transformed[name] = "\n".join(lines) + ("\n" if trailing_newline else "")
 
+    excluded = excluded_body_files or set()
     converted_reference_count = 0
     reference_counts: Counter[str] = Counter()
     for name, text in list(transformed.items()):
         if name in note_files:
             continue
-        updated, converted = _replace_body_markers(text, definition_keys)
-        transformed[name] = updated
-        converted_reference_count += converted
+        if name not in excluded:
+            updated, converted = _replace_body_markers(text, definition_keys)
+            transformed[name] = updated
+            converted_reference_count += converted
+        else:
+            updated = text
         reference_counts.update(
             match.group("key") for match in _MARKDOWN_REF_RE.finditer(updated)
         )
@@ -1220,8 +1242,11 @@ def _normalize_legacy(
     note_files: set[str],
     *,
     definition_decisions: Optional[Mapping[tuple[str, int], str]] = None,
+    excluded_body_files: Optional[set[str]] = None,
 ) -> tuple[dict[str, str], dict[str, Any]]:
-    body_keys = _raw_body_keys(source_texts, note_files)
+    body_keys = _raw_body_keys(
+        source_texts, note_files, excluded_body_files=excluded_body_files
+    )
     decisions = dict(definition_decisions or {})
     blocks, block_errors = _load_legacy_blocks(
         source_texts,
@@ -1247,37 +1272,57 @@ def _normalize_legacy(
         definitions,
         definition_edits,
         decisions,
+        excluded_body_files=excluded_body_files,
     )
 
 
-def _normalize_embedded_chapter_notes(
+def _part_sort_key(file_name: str) -> tuple[str, int, str]:
+    """Sort split part files naturally (e.g., part2 before part10)."""
+    name = str(file_name)
+    match = re.match(r"^(?P<stem>.+)\.part(?P<part>\d+)(?P<ext>\.[^./\\]+)$", name)
+    if match:
+        return (match.group("stem") + match.group("ext"), int(match.group("part")), name)
+    return (name, 0, name)
+
+
+def _body_keys_from_text(body_text: str) -> set[str]:
+    """Collect raw HTML/Unicode superscript keys from non-fenced body text."""
+    keys = {
+        key
+        for match in _HTML_SUP_RE.finditer(body_text)
+        if (key := key_from_printed_marker(html.unescape(match.group("key"))))
+        and not _is_math_or_formula_superscript(
+            body_text, match.start(), match.end(), key=key
+        )
+    }
+    keys.update(
+        match.group("value").translate(_UNICODE_DIGITS)
+        for match in _UNICODE_SUP_RE.finditer(body_text)
+    )
+    return keys
+
+
+def _scan_embedded_note_segments(
     source_texts: Mapping[str, str],
     file_roles: Mapping[str, str],
-    report: Mapping[str, Any],
-) -> tuple[dict[str, str], dict[str, Any]]:
-    """Normalize raw endnote sections embedded under a Notes heading inside chapter files."""
+) -> tuple[
+    list[dict[str, Any]],
+    dict[str, dict[str, Any]],
+    set[str],
+    dict[str, set[int]],
+]:
+    """Scan chapter files in natural part order into paired body+notes segments."""
     exempt_roles = {"notes", "bibliography", "index"}
     candidate_files = sorted(
-        name
-        for name in source_texts
-        if str(file_roles.get(name, "")).strip().lower() not in exempt_roles
+        (
+            name
+            for name in source_texts
+            if str(file_roles.get(name, "")).strip().lower() not in exempt_roles
+        ),
+        key=_part_sort_key,
     )
     if not candidate_files:
-        return dict(source_texts), dict(report)
-
-    def _body_keys_for_lines(lines: list[str], fenced: list[bool], notes_lines: set[int]) -> set[str]:
-        body_text = "\n".join(
-            line for idx, line in enumerate(lines)
-            if not fenced[idx] and idx not in notes_lines
-        )
-        keys = {
-            key
-            for match in _HTML_SUP_RE.finditer(body_text)
-            if (key := key_from_printed_marker(html.unescape(match.group("key"))))
-            and not _is_math_or_formula_superscript(body_text, match.start(), match.end(), key=key)
-        }
-        keys.update(match.group("value").translate(_UNICODE_DIGITS) for match in _UNICODE_SUP_RE.finditer(body_text))
-        return keys
+        return [], {}, set(), {}
 
     def _logical_chapter_key(file_name: str) -> str:
         stem = file_name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
@@ -1285,200 +1330,311 @@ def _normalize_embedded_chapter_notes(
 
     scanned_files: dict[str, dict[str, Any]] = {}
     chapter_files: dict[str, list[str]] = defaultdict(list)
-    chapter_body_keys: dict[str, set[str]] = defaultdict(set)
     for name in candidate_files:
         text = source_texts[name]
         lines = text.splitlines()
         fenced = markdown_fence_mask(lines)
-        in_notes = False
-        note_level = 0
-        notes_lines: set[int] = set()
-        section_ranges: list[tuple[int, int]] = []
-        active_start: int | None = None
-        for idx, line in enumerate(lines):
-            if fenced[idx]:
-                if in_notes:
-                    notes_lines.add(idx)
-                continue
-            heading = _NOTE_HEADING_RE.match(line.strip())
-            next_heading = re.match(r"^(#{1,6})\s+", line)
-            if in_notes and next_heading and len(next_heading.group(1)) <= note_level:
-                in_notes = False
-                if active_start is not None:
-                    section_ranges.append((active_start, idx))
-                    active_start = None
-            if heading:
-                in_notes = True
-                note_level = len(heading.group("marks"))
-                active_start = idx + 1
-                continue
-            if in_notes:
-                notes_lines.add(idx)
-        if active_start is not None:
-            section_ranges.append((active_start, len(lines)))
         chapter_key = _logical_chapter_key(name)
         chapter_files[chapter_key].append(name)
-        chapter_body_keys[chapter_key].update(_body_keys_for_lines(lines, fenced, notes_lines))
         scanned_files[name] = {
             "chapter_key": chapter_key,
             "lines": lines,
             "fenced": fenced,
-            "notes_lines": notes_lines,
-            "section_ranges": section_ranges,
             "trailing_newline": text.endswith(("\n", "\r")),
         }
 
-    parsed_by_file: dict[str, dict[str, Any]] = {}
-    chapters_per_key: dict[str, set[str]] = defaultdict(set)
-    for name in candidate_files:
-        info = scanned_files[name]
-        section_ranges = info["section_ranges"]
-        if not section_ranges:
-            continue
-        lines = info["lines"]
-        fenced = info["fenced"]
-        notes_lines = info["notes_lines"]
-        body_keys = chapter_body_keys[info["chapter_key"]]
-        defs: list[dict[str, Any]] = []
-        for sec_start, sec_end in section_ranges:
-            for idx in range(sec_start, sec_end):
+    segments: list[dict[str, Any]] = []
+    for chapter_key, files in chapter_files.items():
+        in_notes = False
+        note_level = 0
+        just_entered_notes = False
+        cur_body: list[tuple[str, int]] = []
+        cur_notes: list[tuple[str, int]] = []
+        cur_note_start_positions: set[int] = set()
+        for name in files:
+            lines = scanned_files[name]["lines"]
+            fenced = scanned_files[name]["fenced"]
+            for idx, line in enumerate(lines):
                 if fenced[idx]:
+                    if in_notes:
+                        if just_entered_notes:
+                            cur_note_start_positions.add(len(cur_notes))
+                            just_entered_notes = False
+                        cur_notes.append((name, idx))
+                    else:
+                        cur_body.append((name, idx))
                     continue
-                line = lines[idx]
-                if not line.strip():
+                heading = _NOTE_HEADING_RE.match(line.strip())
+                next_heading = re.match(r"^(#{1,6})\s+", line)
+                if in_notes and next_heading and len(next_heading.group(1)) <= note_level:
+                    if cur_notes:
+                        segments.append(
+                            {
+                                "chapter_key": chapter_key,
+                                "files": files,
+                                "body_lines": cur_body,
+                                "notes_lines": cur_notes,
+                                "note_start_positions": cur_note_start_positions,
+                            }
+                        )
+                    cur_body = []
+                    cur_notes = []
+                    cur_note_start_positions = set()
+                    in_notes = False
+                    note_level = 0
+                    just_entered_notes = False
+                if heading:
+                    if not in_notes:
+                        in_notes = True
+                        note_level = len(heading.group("marks"))
+                    just_entered_notes = True
                     continue
-                if len(line) - len(line.lstrip(" ")) >= 4 or line.startswith("\t"):
-                    continue
-                if _MARKDOWN_DEF_RE.match(line):
-                    continue
-                prev_blank = idx == sec_start or not lines[idx - 1].strip()
-                parsed = _definition_line(line, body_keys=body_keys, previous_line_blank=prev_blank)
-                if parsed is None:
-                    continue
-                raw_key, content, kind = parsed
-                if kind == "markdown":
-                    continue
-                defs.append({
+                if in_notes:
+                    if just_entered_notes:
+                        cur_note_start_positions.add(len(cur_notes))
+                        just_entered_notes = False
+                    cur_notes.append((name, idx))
+                else:
+                    cur_body.append((name, idx))
+        if cur_notes:
+            segments.append(
+                {
+                    "chapter_key": chapter_key,
+                    "files": files,
+                    "body_lines": cur_body,
+                    "notes_lines": cur_notes,
+                    "note_start_positions": cur_note_start_positions,
+                }
+            )
+
+    active_segments: list[dict[str, Any]] = []
+    embedded_chapter_files: set[str] = set()
+    embedded_notes_lines: dict[str, set[int]] = defaultdict(set)
+    for seg in segments:
+        body_text = "\n".join(
+            scanned_files[fn]["lines"][idx]
+            for fn, idx in seg["body_lines"]
+            if not scanned_files[fn]["fenced"][idx]
+        )
+        body_keys = _body_keys_from_text(body_text)
+        body_md_refs = {match.group("key") for match in _MARKDOWN_REF_RE.finditer(body_text)}
+        defs: list[dict[str, Any]] = []
+        raw_def_keys: set[str] = set()
+        md_candidates: list[tuple[int, str, int, str, str]] = []
+        prev_blank = True
+        for pos, (fn, idx) in enumerate(seg["notes_lines"]):
+            if scanned_files[fn]["fenced"][idx]:
+                continue
+            if pos in seg["note_start_positions"]:
+                prev_blank = True
+            line = scanned_files[fn]["lines"][idx]
+            if not line.strip():
+                prev_blank = True
+                continue
+            is_indented = len(line) - len(line.lstrip(" ")) >= 4 or line.startswith("\t")
+            was_blank = prev_blank
+            prev_blank = False
+            if is_indented:
+                continue
+            md_match = _MARKDOWN_DEF_RE.match(line)
+            if md_match:
+                md_candidates.append(
+                    (pos, fn, idx, md_match.group("key"), md_match.group("content").strip())
+                )
+                continue
+            parsed = _definition_line(
+                line, body_keys=body_keys, previous_line_blank=was_blank
+            )
+            if parsed is None:
+                continue
+            raw_key, content, kind = parsed
+            if kind == "markdown":
+                continue
+            raw_def_keys.add(raw_key)
+            defs.append(
+                {
+                    "line_pos": pos,
+                    "file": fn,
                     "line_index": idx,
                     "raw_key": raw_key,
                     "content": content,
+                    "kind": kind,
                     "continuations": [],
-                    "sec_end": sec_end,
-                })
+                }
+            )
+        for pos, fn, idx, md_key, md_content in md_candidates:
+            if md_key.isdigit() and md_key not in body_md_refs and md_key not in raw_def_keys:
+                defs.append(
+                    {
+                        "line_pos": pos,
+                        "file": fn,
+                        "line_index": idx,
+                        "raw_key": md_key,
+                        "content": md_content,
+                        "kind": "markdown",
+                        "continuations": [],
+                    }
+                )
         if not defs:
             continue
+        defs.sort(key=lambda item: item["line_pos"])
         for pos, entry in enumerate(defs):
-            start_idx = entry["line_index"]
-            limit = defs[pos + 1]["line_index"] if pos + 1 < len(defs) and defs[pos + 1]["sec_end"] == entry["sec_end"] else entry["sec_end"]
-            for cont_idx in range(start_idx + 1, limit):
-                if fenced[cont_idx]:
+            if entry["kind"] == "markdown":
+                continue
+            limit = (
+                defs[pos + 1]["line_pos"]
+                if pos + 1 < len(defs)
+                else len(seg["notes_lines"])
+            )
+            for cont_pos in range(entry["line_pos"] + 1, limit):
+                cont_fn, cont_idx = seg["notes_lines"][cont_pos]
+                if scanned_files[cont_fn]["fenced"][cont_idx]:
                     continue
-                cont_line = lines[cont_idx]
+                cont_line = scanned_files[cont_fn]["lines"][cont_idx]
                 if _MARKDOWN_DEF_RE.match(cont_line):
                     break
                 if cont_line.strip():
-                    entry["continuations"].append(cont_idx)
-            chapters_per_key[entry["raw_key"]].add(info["chapter_key"])
-        parsed_by_file[name] = {
-            **info,
-            "defs": defs,
-        }
+                    entry["continuations"].append((cont_fn, cont_idx))
+        seg["defs"] = defs
+        seg["body_keys"] = body_keys
+        active_segments.append(seg)
+        embedded_chapter_files.update(seg["files"])
+        for fn, idx in seg["notes_lines"]:
+            embedded_notes_lines[fn].add(idx)
 
-    if not parsed_by_file:
+    return active_segments, scanned_files, embedded_chapter_files, dict(embedded_notes_lines)
+
+
+def _normalize_embedded_chapter_notes(
+    source_texts: Mapping[str, str],
+    file_roles: Mapping[str, str],
+    report: Mapping[str, Any],
+    *,
+    scanned_data: Optional[
+        tuple[
+            list[dict[str, Any]],
+            dict[str, dict[str, Any]],
+            set[str],
+            dict[str, set[int]],
+        ]
+    ] = None,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Normalize raw endnote sections embedded under a Notes heading inside chapter files."""
+    if scanned_data is None:
+        active_segments, scanned_files, _, _ = _scan_embedded_note_segments(
+            source_texts, file_roles
+        )
+    else:
+        active_segments, scanned_files, _, _ = scanned_data
+
+    if not active_segments:
         return dict(source_texts), dict(report)
 
+    segments_per_key: dict[str, set[int]] = defaultdict(set)
+    taken_md_def_positions: set[tuple[str, int]] = set()
+    for seg_idx, seg in enumerate(active_segments, 1):
+        for entry in seg["defs"]:
+            segments_per_key[entry["raw_key"]].add(seg_idx)
+            if entry["kind"] == "markdown":
+                taken_md_def_positions.add((entry["file"], entry["line_index"]))
+
     existing_md_keys: set[str] = set(report.get("definition_keys") or [])
-    for text in source_texts.values():
-        existing_md_keys.update(match.group("key") for match in _MARKDOWN_DEF_RE.finditer(text))
+    for fn, text in source_texts.items():
+        for line_idx, line in enumerate(text.splitlines()):
+            match = _MARKDOWN_DEF_RE.match(line)
+            if match and (fn, line_idx) not in taken_md_def_positions:
+                existing_md_keys.add(match.group("key"))
 
     used_keys: set[str] = set(existing_md_keys)
-    transformed = dict(source_texts)
+    lines_by_file: dict[str, list[str]] = {
+        name: list(info["lines"]) for name, info in scanned_files.items()
+    }
+    modified_files: set[str] = set()
+    files_with_defs: set[str] = set()
     new_def_keys: list[str] = []
     normalized_defs = 0
     converted_refs = 0
     embedded_ref_counts: Counter[str] = Counter()
 
-    active_chapters = sorted(
-        {parsed_by_file[name]["chapter_key"] for name in parsed_by_file}
-    )
-    for ch_idx, chapter_key in enumerate(active_chapters, 1):
+    for seg_idx, seg in enumerate(active_segments, 1):
         key_map: dict[str, list[str]] = defaultdict(list)
-        chapter_def_files = [
-            name for name in sorted(chapter_files[chapter_key]) if name in parsed_by_file
-        ]
-        for name in chapter_def_files:
-            info = parsed_by_file[name]
-            lines = list(info["lines"])
-            for entry in info["defs"]:
-                raw_key = entry["raw_key"]
-                needs_scope = len(chapters_per_key[raw_key]) > 1 or raw_key in existing_md_keys
-                base = f"fnc-ch{ch_idx}-{raw_key}" if needs_scope else raw_key
-                out_key = base
-                suffix = 2
-                while out_key in used_keys:
-                    out_key = f"{base}-o{suffix}"
-                    suffix += 1
-                used_keys.add(out_key)
-                entry["output_key"] = out_key
-                key_map[raw_key].append(out_key)
-                new_def_keys.append(out_key)
+        for entry in seg["defs"]:
+            raw_key = entry["raw_key"]
+            needs_scope = len(segments_per_key[raw_key]) > 1 or raw_key in existing_md_keys
+            base = f"fnc-ch{seg_idx}-{raw_key}" if needs_scope else raw_key
+            out_key = base
+            suffix = 2
+            while out_key in used_keys:
+                out_key = f"{base}-o{suffix}"
+                suffix += 1
+            used_keys.add(out_key)
+            entry["output_key"] = out_key
+            key_map[raw_key].append(out_key)
+            new_def_keys.append(out_key)
 
-                lines[entry["line_index"]] = f"[^{out_key}]: {entry['content']}".rstrip()
+            def_file = entry["file"]
+            files_with_defs.add(def_file)
+            if entry["kind"] != "markdown" or out_key != raw_key:
+                lines_by_file[def_file][entry["line_index"]] = (
+                    f"[^{out_key}]: {entry['content']}".rstrip()
+                )
                 normalized_defs += 1
-                for cont_idx in entry["continuations"]:
-                    cont_line = lines[cont_idx]
-                    if not cont_line.startswith("    "):
-                        lines[cont_idx] = f"    {cont_line}"
-            info["lines"] = lines
+                modified_files.add(def_file)
+            for cont_file, cont_idx in entry["continuations"]:
+                cont_line = lines_by_file[cont_file][cont_idx]
+                if not cont_line.startswith("    "):
+                    lines_by_file[cont_file][cont_idx] = f"    {cont_line}"
+                    modified_files.add(cont_file)
 
-        # Rewrite body markers outside embedded Notes sections across all part files
-        # belonging to this logical chapter so multi-part references link cleanly.
-        body_mask_keys = {raw_key: outs[0] for raw_key, outs in key_map.items() if len(outs) == 1}
-        for name in sorted(chapter_files[chapter_key]):
-            if name in parsed_by_file:
-                info = parsed_by_file[name]
-            else:
-                info = scanned_files[name]
-            lines = list(info["lines"])
-            fenced = info["fenced"]
-            notes_lines = info["notes_lines"]
-            file_refs_before = converted_refs
-            for idx, line in enumerate(lines):
-                if fenced[idx] or idx in notes_lines:
-                    continue
+        body_mask_keys = {
+            raw_key: outs[0] for raw_key, outs in key_map.items() if len(outs) == 1
+        }
+        if not body_mask_keys:
+            continue
+        for body_file, idx in seg["body_lines"]:
+            if scanned_files[body_file]["fenced"][idx]:
+                continue
+            line = lines_by_file[body_file][idx]
 
-                def _repl_html(match: re.Match[str], line_text: str = line) -> str:
-                    nonlocal converted_refs
-                    if _inside_inline_code_or_math(line_text, match.start()):
-                        return match.group(0)
-                    k = key_from_printed_marker(html.unescape(match.group("key")))
-                    if not k or k not in body_mask_keys:
-                        return match.group(0)
-                    if _is_math_or_formula_superscript(line_text, match.start(), match.end(), key=k):
-                        return match.group(0)
-                    out_k = body_mask_keys[k]
-                    converted_refs += 1
-                    embedded_ref_counts[out_k] += 1
-                    return f"[^{out_k}]"
+            def _repl_html(match: re.Match[str], line_text: str = line) -> str:
+                nonlocal converted_refs
+                if _inside_inline_code_or_math(line_text, match.start()):
+                    return match.group(0)
+                k = key_from_printed_marker(html.unescape(match.group("key")))
+                if not k or k not in body_mask_keys:
+                    return match.group(0)
+                if _is_math_or_formula_superscript(
+                    line_text, match.start(), match.end(), key=k
+                ):
+                    return match.group(0)
+                out_k = body_mask_keys[k]
+                converted_refs += 1
+                embedded_ref_counts[out_k] += 1
+                return f"[^{out_k}]"
 
-                def _repl_unicode(match: re.Match[str], line_text: str = line) -> str:
-                    nonlocal converted_refs
-                    if _inside_inline_code_or_math(line_text, match.start()):
-                        return match.group(0)
-                    k = match.group("value").translate(_UNICODE_DIGITS)
-                    if k not in body_mask_keys:
-                        return match.group(0)
-                    out_k = body_mask_keys[k]
-                    converted_refs += 1
-                    embedded_ref_counts[out_k] += 1
-                    return f"[^{out_k}]"
+            def _repl_unicode(match: re.Match[str], line_text: str = line) -> str:
+                nonlocal converted_refs
+                if _inside_inline_code_or_math(line_text, match.start()):
+                    return match.group(0)
+                k = match.group("value").translate(_UNICODE_DIGITS)
+                if k not in body_mask_keys:
+                    return match.group(0)
+                out_k = body_mask_keys[k]
+                converted_refs += 1
+                embedded_ref_counts[out_k] += 1
+                return f"[^{out_k}]"
 
-                updated_line = _HTML_SUP_RE.sub(_repl_html, line)
-                updated_line = _UNICODE_SUP_RE.sub(_repl_unicode, updated_line)
-                lines[idx] = updated_line
+            updated_line = _HTML_SUP_RE.sub(_repl_html, line)
+            updated_line = _UNICODE_SUP_RE.sub(_repl_unicode, updated_line)
+            if updated_line != line:
+                lines_by_file[body_file][idx] = updated_line
+                modified_files.add(body_file)
 
-            if name in parsed_by_file or converted_refs > file_refs_before:
-                transformed[name] = "\n".join(lines) + ("\n" if info["trailing_newline"] else "")
+    transformed = dict(source_texts)
+    for name in modified_files:
+        transformed[name] = "\n".join(lines_by_file[name]) + (
+            "\n" if scanned_files[name]["trailing_newline"] else ""
+        )
 
     new_report = dict(report)
     if new_report.get("status") in {"not_applicable", "no_definitions"}:
@@ -1496,7 +1652,7 @@ def _normalize_embedded_chapter_notes(
     existing_orphans = set(new_report.get("orphan_definition_keys") or [])
     new_orphans = {k for k in new_def_keys if merged_ref_counts.get(k, 0) == 0}
     new_report["orphan_definition_keys"] = sorted(existing_orphans | new_orphans)
-    new_report["embedded_note_files"] = sorted(parsed_by_file)
+    new_report["embedded_note_files"] = sorted(files_with_defs)
     return transformed, new_report
 
 
@@ -1520,11 +1676,14 @@ def normalize_endnotes(
         for name, role in file_roles.items()
         if str(role).strip().lower() == "notes" and str(name) in source_texts
     }
+    scanned_data = _scan_embedded_note_segments(source_texts, file_roles)
+    embedded_chapter_files = scanned_data[2]
     if not note_files:
         return _normalize_embedded_chapter_notes(
             source_texts,
             file_roles,
             _empty_report("not_applicable", note_files),
+            scanned_data=scanned_data,
         )
     inline_decisions = definition_decisions.get("decisions", []) if isinstance(definition_decisions, Mapping) else definition_decisions
     supplied_inline: dict[tuple[str, int, int], Mapping[str, Any]] = {}
@@ -1594,13 +1753,22 @@ def normalize_endnotes(
     source_texts = expanded_texts
     if scopes is None:
         transformed, report = _normalize_legacy(
-            source_texts, note_files, definition_decisions=decisions
+            source_texts,
+            note_files,
+            definition_decisions=decisions,
+            excluded_body_files=embedded_chapter_files,
         )
     else:
-        body_keys = _raw_body_keys(source_texts, note_files)
+        body_keys = _raw_body_keys(
+            source_texts, note_files, excluded_body_files=embedded_chapter_files
+        )
         transformed, report = _normalize_scoped(
-            source_texts, note_files, scopes, body_keys=body_keys,
+            source_texts,
+            note_files,
+            scopes,
+            body_keys=body_keys,
             definition_decisions=decisions,
+            excluded_body_files=embedded_chapter_files,
         )
     inline_records = [
         {
@@ -1615,7 +1783,9 @@ def normalize_endnotes(
         report["endnote_inline_definition_decisions_sha256"] = hashlib.sha256(
             json.dumps(sorted(inline_records, key=lambda item: (item["file"], item["line"], item["column"])), sort_keys=True).encode("utf-8")
         ).hexdigest()
-    return _normalize_embedded_chapter_notes(transformed, file_roles, report)
+    return _normalize_embedded_chapter_notes(
+        transformed, file_roles, report, scanned_data=scanned_data
+    )
 
 
 _PHYSICAL_UNIT_EXPONENT_RE = re.compile(

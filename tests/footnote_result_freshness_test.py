@@ -421,9 +421,9 @@ def test_mid_apply_evidence_change_cannot_commit_success_receipt(
     original_loader = apply_module.load_footnote_apply_inputs
     calls = 0
 
-    def changing_loader(output_dir, config):
+    def changing_loader(output_dir, config, **kwargs):
         nonlocal calls
-        inputs = original_loader(output_dir, config)
+        inputs = original_loader(output_dir, config, **kwargs)
         calls += 1
         if calls == 2:
             path = source_path if changed_artifact == "source" else candidates_path
