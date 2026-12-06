@@ -1006,10 +1006,28 @@ def _apply_scoped_normalization(
 
     excluded = excluded_body_files or set()
     scopes_map = scopes.get("scopes") or {}
+    note_file_parent_body_files: dict[str, set[str]] = {}
+    for scope_info in scopes_map.values():
+        if str(scope_info.get("unit_type") or "").strip().lower() != "notes":
+            continue
+        note_idx = tuple(scope_info.get("index_path") or ())
+        if len(note_idx) < 2:
+            continue
+        parent_prefix = note_idx[:-1]
+        sibling_bodies: set[str] = set()
+        for candidate_scope in scopes_map.values():
+            cand_idx = tuple(candidate_scope.get("index_path") or ())
+            if len(cand_idx) >= len(parent_prefix) and cand_idx[: len(parent_prefix)] == parent_prefix:
+                sibling_bodies.update(str(f) for f in (candidate_scope.get("body_files") or []))
+        if sibling_bodies:
+            for nf in scope_info.get("notes_files") or []:
+                note_file_parent_body_files.setdefault(str(nf), set()).update(sibling_bodies)
     unscoped_plain_keys = {
         occurrence["output_key"]
         for occurrence in occurrences
-        if occurrence["key"] not in scoped_keys and not occurrence.get("scope_key")
+        if occurrence["key"] not in scoped_keys
+        and not occurrence.get("scope_key")
+        and str(occurrence.get("file") or "") not in note_file_parent_body_files
     }
     scoped_plain_keys_by_file: dict[str, set[str]] = defaultdict(set)
     inherited_ref_scopes_by_def: dict[tuple[str, str], set[str]] = defaultdict(set)
@@ -1024,6 +1042,10 @@ def _apply_scoped_normalization(
             continue
         scope_key = occurrence.get("scope_key")
         if not scope_key:
+            sibling_bodies = note_file_parent_body_files.get(str(occurrence.get("file") or ""))
+            if sibling_bodies:
+                for body_file in sibling_bodies:
+                    scoped_plain_keys_by_file[body_file].add(occurrence["output_key"])
             continue
         target_scopes = {str(scope_key)} | inherited_ref_scopes_by_def.get(
             (str(scope_key), str(occurrence["key"])), set()
