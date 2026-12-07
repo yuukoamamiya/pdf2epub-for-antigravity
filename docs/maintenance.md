@@ -258,7 +258,7 @@ GitHub Actions 在 push 到 `main` 和 pull request 时运行自动检查：Ubun
 ```text
 uv run pytest -q
 uv run python scripts/check_workflow_contract.py
-uvx --from ruff==0.14.1 ruff check pdf2epub --select F821,F822,F823
+uv run ruff check pdf2epub tests
 git diff --check
 ```
 
@@ -268,7 +268,7 @@ git diff --check
 uv run python scripts/check_maintenance.py
 ```
 
-该脚本只使用标准库编排 pytest、workflow contract、固定版本 Ruff 和 `git diff --check`；
+该脚本只使用标准库编排 pytest、workflow contract、`uv run ruff check pdf2epub tests` 和 `git diff --check`；
 它不替代 GitHub Actions，也不增加项目依赖。视觉回归测试默认只使用 pytest 临时目录。若需保存合成
 EPUB 和页面/联系表 PNG 供人工检查，可显式设置 `PDF2EPUB_VISUAL_QA_DIR` 后运行对应测试；
 项目验收入口不设置该变量。

@@ -137,6 +137,10 @@ uv run pdf2epub --help      # 工作流顺序由 pdf2epub/workflow_stages.py 渲
 | `9e908dc` | resume 增加 `--refresh-checkpoints`：只在旧快照与当前投影除 `projection_version` 外完全一致且源/目标哈希匹配时重盖章 receipt；载荷变化仍走 validate |
 | `d9abb32` | `build-epub` / `build-html-epub` 写入 `epub_build_receipt.json`；`status` 的 `package` 阶段据此报告 `stale`，无 receipt 的历史产物保持通过并标注 |
 | `996d0aa` | `refine-local` 写只读 `refine_boundary_preview.json`（跨页脚注/正文合并、开句跨页）；polish 规则与 `status.boundary_preview` 使用它，减少 footnote→polish 返工 |
+| `2639d9c` | 移除 5 个零引用依赖与 `six`、清除模块级日志副作用、`fitz.open` 上下文管理、`jbig2` 超时/可用性守卫、`defusedxml` 解析、收紧 `pyproject.toml` Ruff 门禁（`E9`/`F`/`B033`/`B904`/`PERF102`）并同步 `scripts/check_maintenance.py` |
+| `8d35ff5` | 收敛 `sha256_bytes`/`sha256_text`、引入 `MarkdownValidationRequest`/`FootnoteReportOptions`/`OCRBookRunOptions`、循环外提预编译正则并提取 `markdown_to_html` 行级脚注替换 helper |
+| `1c623d2` | 将 `refine/footnote_handoff.py` 拆出 `footnote_handoff_prompt.py` / `footnote_handoff_visual.py` / `footnote_handoff_recovery.py`，并分解 `toc_structure_review` / `footnote_result_review` / `metadata_package` / `markdown_handoff_resume` 高复杂度校验函数 |
+| `c0477dd` | 从 `build_epub.py` 拆出 `epub/endnote_build_validation.py` 与 `epub/carryover.py`（保留兼容重导出），从 `refine/endnote_normalization.py` 拆出 `refine/endnote_embedded.py` 并分解 `_apply_scoped_normalization` |
 
 ## 7. 已知遗留 backlog
 
@@ -169,7 +173,7 @@ uv run pdf2epub --help      # 工作流顺序由 pdf2epub/workflow_stages.py 渲
 - **验收**：改动后至少跑受影响的测试，收尾跑一次 `uv run pytest -q`；始终跑
   `git diff --check`。代码改动按 DeepSec skill 扫描改动范围
   （`deepsec shield scan <改动文件>`；注意该 CLI 一次只接受一个路径）。
-  2026-11-20 批次改动的 13 个文件扫描结果为 0 findings。
+  2026-11-20 批次改动的 13 个文件扫描结果为 0 findings；`2639d9c..c0477dd` 批次改动的 100 个 `.py` 文件逐一扫描结果同样为 0 findings。
 - **禁止**：`push`（需人类明确授权）、force push、改写已推送历史、提交
   `config*.yaml` / `input/` / `output/` / `.secrets/` / `.work/` / 日志。
 - **不要伪造 checkpoint**：校验不过就修内容或修代码，不要手改 JSON 或加

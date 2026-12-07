@@ -201,7 +201,9 @@ PDF 精修的核心领域模块如下：
 - `refine/footnote_prepare.py`：只编排按页面 layout sidecar 生成脚注候选、结构排除和双 OCR
   比较，不负责页面扫描细节、区域策略、视觉证据或报告持久化；这些职责分别由
   `footnote_page_scan.py`、`footnote_continuation_regions.py`、`footnote_regions.py` 和
-  `footnote_report.py` 承担。`footnote_handoff.py` 负责 Subagent manifest 与 Prompt；
+  `footnote_report.py` 承担。`footnote_handoff.py` 编排 Subagent manifest、Prompt
+  和准备阶段调度，并委托 `footnote_handoff_prompt.py`、`footnote_handoff_visual.py` 和
+  `footnote_handoff_recovery.py` 负责提示词组装、视觉裁剪上下文和恢复重定位；
   `footnote_unit_contexts.py` 独立负责稀疏 unit projection 的写入、读取和 freshness 校验。
   projection 使用独立版本，并根据当前 report、精确页侧车路径/哈希索引和 refined unit mapping 重算；
   父 manifest 保留全书 packet freshness，单元 context 只携带本单元的局部证据。旧 projection 要求重新
@@ -273,8 +275,8 @@ TOC 中标记为
   `endnote_definition_decisions.json` 中为每条歧义给出的 `definition`/`continuation`
   决定。`N text` 日期续行、Markdown/HTML 定义和 scope 识别不进入该队列；缺失、重复、
   多余或 `review_required` 决定都视为未解决并阻断。
-- `refine/endnote_normalization.py`：处理 `type: notes` 单元中的集中尾注定义及普通单元
-  上标引用的确定性归一化，并支持非 `notes` 章节单元内嵌 `## Notes`/`## Note` 区块的混合注释
+- `refine/endnote_normalization.py` 与 `refine/endnote_embedded.py`：前者处理 `type: notes` 单元中的集中尾注定义及普通单元
+  上标引用的确定性归一化，后者负责非 `notes` 章节单元内嵌 `## Notes`/`## Note` 区块的分段扫描与混合注释
   归一化（当编号跨章重复或与既有 `[^k]:` 页底脚注冲突时自动改写为 `fnc-ch<idx>-<key>`，
   并在 `endnotes` 报告中记录 `embedded_note_files`；两类来源均无定义时返回 `not_applicable`），
   同时提供构建前的残留检查；不参与页面脚注候选识别。存在重复
@@ -1051,8 +1053,10 @@ secondary-only 的 moved decision 必须包含：
 `footnote-apply` 生成阻断报告，不写 `footnote_normalized/`。这是防止复杂脚注被重复追加或
 错误绑定到另一处引用的故意 fail-closed 设计。
 
-- `refine/footnote_handoff.py`：生成脚注 Subagent 的 manifest 和 Prompt，并调度候选报告、review
-  packet 与 context API；不持有 projection 或 freshness 实现。
+- `epub/endnote_build_validation.py` 与 `epub/carryover.py`：前者负责 EPUB 构建前按作用域验证集中尾注残留与已核准 inline continuation；后者负责页面边界 XHTML carry-over 段落及其独占脚注的前移和引用重连（`build_epub.py` 保留公开重导出）。
+- `refine/footnote_handoff.py`：编排脚注 Subagent manifest 和 Prompt 准备，并委托 `footnote_handoff_prompt.py`、
+  `footnote_handoff_visual.py` 与 `footnote_handoff_recovery.py` 处理文本拼接、视觉上下文及恢复定位；
+  不持有 projection 或 freshness 实现。
 - `refine/footnote_unit_contexts.py`：集中实现 canonical sparse projection、上下文写入/加载、投影重算、
   manifest 哈希核对和输出路径安全校验，供 validation 与 Markdown handoff 直接使用。当单元提供显式、合法的 `part_page_ranges` 时按分片页范围投影以缩小失效半径；
   缺少精确 part→page 映射时继续使用章节级证据与失效范围，不推断分片级页范围。
@@ -1105,7 +1109,9 @@ PDF 结构阶段采用“共享证据、分离语义”的边界：
 | `footnote_structure.py` | refinement unit/TOC 角色和 sidecar 排除映射 | 候选语义、视觉渲染、Subagent 决定、Markdown 修改 |
 | `footnote_windows.py` | 相邻页面 review window 的有序构造 | 续文角色判断、候选修改、Markdown 修改 |
 | `footnote_visual.py` | 整页/区域视觉证据和审计 manifest | 候选识别、脚注角色决定、Markdown 修改 |
-| `footnote_handoff.py` | 脚注 manifest、Prompt 和准备阶段调度 | 候选识别、context projection/freshness、决定校验、插图分类 |
+| `footnote_handoff.py` | 脚注 manifest、Prompt 与准备阶段编排（委托 `footnote_handoff_prompt.py` / `footnote_handoff_visual.py` / `footnote_handoff_recovery.py`） | 候选识别、context projection/freshness、决定校验、插图分类 |
+| `epub/endnote_build_validation.py` | 构建前按作用域检查集中尾注残留与 continuation 凭据 | 改写 Markdown、EPUB 渲染与 ZIP 打包 |
+| `epub/carryover.py` | 页面边界 XHTML carry-over 前移与脚注链接重连 | 改写源 Markdown、TOC 解析与 ZIP 打包 |
 | `footnote_unit_contexts.py` | 稀疏 unit context 的规范投影、持久化、加载和 freshness/path 校验 | 决定角色、候选识别、Subagent Prompt 编排 |
 | `footnote_polish_review.py` | polish issue 到精确 OCR block 的证据定位 | 页面扫描、最终脚注角色、Markdown 修改 |
 | `footnote_validation.py` | 编排证据读取、纯决策审计和验证结果持久化 | 候选识别、Markdown 修改、插图分类 |
