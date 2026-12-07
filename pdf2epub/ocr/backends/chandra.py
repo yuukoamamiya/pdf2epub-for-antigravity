@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import os
 import re
 import tempfile
@@ -23,7 +22,6 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import pymupdf as fitz
-import six
 from bs4 import BeautifulSoup, NavigableString, Tag
 from markdownify import MarkdownConverter, re_whitespace
 from openai import APIStatusError, OpenAI
@@ -297,7 +295,7 @@ class _ChandraMarkdownConverter(MarkdownConverter):
         return "\n\n" + str(element) + "\n\n"
 
     def process_text(self, element, parent_tags=None):
-        text = six.text_type(element) or ""
+        text = str(element) or ""
         if not element.find_parent("pre"):
             text = re_whitespace.sub(" ", text)
         if not element.find_parent(["pre", "code", "kbd", "samp", "math"]):

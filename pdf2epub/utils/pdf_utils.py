@@ -7,7 +7,6 @@ Provides:
 """
 
 import shutil
-import hashlib
 from pdf2epub.workflow_contracts import sha256_file
 import tempfile
 import os
@@ -32,31 +31,28 @@ def extract_cover_image(pdf_path, output_path, page_number=1, dpi=150):
         Path to the extracted image, or None if failed
     """
     try:
-        doc = fitz.open(pdf_path)
+        with fitz.open(pdf_path) as doc:
+            # Convert to 0-indexed
+            page_idx = page_number - 1
+            if page_idx < 0 or page_idx >= len(doc):
+                logger.error(f"Page {page_number} out of range (1-{len(doc)})")
+                return None
 
-        # Convert to 0-indexed
-        page_idx = page_number - 1
-        if page_idx < 0 or page_idx >= len(doc):
-            logger.error(f"Page {page_number} out of range (1-{len(doc)})")
-            doc.close()
-            return None
+            page = doc[page_idx]
 
-        page = doc[page_idx]
+            # Create a matrix for the desired DPI
+            # Default PDF resolution is 72 DPI
+            zoom = dpi / 72
+            matrix = fitz.Matrix(zoom, zoom)
 
-        # Create a matrix for the desired DPI
-        # Default PDF resolution is 72 DPI
-        zoom = dpi / 72
-        matrix = fitz.Matrix(zoom, zoom)
+            # Render page to pixmap
+            pixmap = page.get_pixmap(matrix=matrix)
 
-        # Render page to pixmap
-        pixmap = page.get_pixmap(matrix=matrix)
+            # Save as JPEG
+            output_path = Path(output_path)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            pixmap.save(str(output_path))
 
-        # Save as JPEG
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        pixmap.save(str(output_path))
-
-        doc.close()
         logger.info(f"Extracted cover image from page {page_number} to {output_path}")
         return output_path
 
@@ -84,107 +80,105 @@ def add_page_number_patches(pdf_path, output_path=None):
     same_file = (Path(pdf_path).resolve() == Path(output_path).resolve())
 
     try:
-        doc = fitz.open(pdf_path)
+        with fitz.open(pdf_path) as doc:
+            total_pages = len(doc)
+            for page_num, page in enumerate(doc, 1):
+                # Show progress every 10 pages or at the end
+                if page_num % 10 == 0 or page_num == total_pages:
+                    logger.info(f"Processing page {page_num}/{total_pages}...")
 
-        total_pages = len(doc)
-        for page_num, page in enumerate(doc, 1):
-            # Show progress every 10 pages or at the end
-            if page_num % 10 == 0 or page_num == total_pages:
-                logger.info(f"Processing page {page_num}/{total_pages}...")
+                # Get page dimensions
+                rect = page.rect
+                width = rect.width
+                height = rect.height
 
-            # Get page dimensions
-            rect = page.rect
-            width = rect.width
-            height = rect.height
+                # Define patch size relative to page dimensions
+                # Use ~10% of width and ~5% of height as base, with minimum sizes
+                patch_width = max(120, int(width * 0.15))  # 15% of page width, min 120px
+                patch_height = max(50, int(height * 0.05))  # 5% of page height, min 50px
+                # Scale font size based on patch height
+                font_size = max(16, int(patch_height * 0.32))  # ~32% of patch height, min 16pt
 
-            # Define patch size relative to page dimensions
-            # Use ~10% of width and ~5% of height as base, with minimum sizes
-            patch_width = max(120, int(width * 0.15))  # 15% of page width, min 120px
-            patch_height = max(50, int(height * 0.05))  # 5% of page height, min 50px
-            # Scale font size based on patch height
-            font_size = max(16, int(patch_height * 0.32))  # ~32% of patch height, min 16pt
+                # First: Add full-width white strips at top and bottom to cover printed page numbers
+                # These are drawn first (behind the corner patches)
+                # Use 150% of patch height to ensure printed page numbers are fully covered
+                strip_height = int(patch_height * 1.5)
 
-            # First: Add full-width white strips at top and bottom to cover printed page numbers
-            # These are drawn first (behind the corner patches)
-            # Use 150% of patch height to ensure printed page numbers are fully covered
-            strip_height = int(patch_height * 1.5)
+                # Top strip (covers header/printed page numbers at top)
+                top_strip = fitz.Rect(0, 0, width, strip_height)
+                page.draw_rect(top_strip, color=(1, 1, 1), fill=(1, 1, 1))
 
-            # Top strip (covers header/printed page numbers at top)
-            top_strip = fitz.Rect(0, 0, width, strip_height)
-            page.draw_rect(top_strip, color=(1, 1, 1), fill=(1, 1, 1))
+                # Bottom strip (covers footer/printed page numbers at bottom)
+                bottom_strip = fitz.Rect(0, height - strip_height, width, height)
+                page.draw_rect(bottom_strip, color=(1, 1, 1), fill=(1, 1, 1))
 
-            # Bottom strip (covers footer/printed page numbers at bottom)
-            bottom_strip = fitz.Rect(0, height - strip_height, width, height)
-            page.draw_rect(bottom_strip, color=(1, 1, 1), fill=(1, 1, 1))
+                # Corner positions: top-left, top-right, bottom-left, bottom-right
+                # Adjusted margins to ensure better coverage
+                corner_positions = [
+                    (5, 5),  # top-left
+                    (width - patch_width - 5, 5),  # top-right
+                    (5, height - patch_height - 5),  # bottom-left
+                    (width - patch_width - 5, height - patch_height - 5)  # bottom-right
+                ]
 
-            # Corner positions: top-left, top-right, bottom-left, bottom-right
-            # Adjusted margins to ensure better coverage
-            corner_positions = [
-                (5, 5),  # top-left
-                (width - patch_width - 5, 5),  # top-right
-                (5, height - patch_height - 5),  # bottom-left
-                (width - patch_width - 5, height - patch_height - 5)  # bottom-right
+                for x, y in corner_positions:
+                    white_rect = fitz.Rect(x, y, x + patch_width, y + patch_height)
+
+                    # Draw white filled rectangle
+                    page.draw_rect(white_rect, color=(1, 1, 1), fill=(1, 1, 1))
+
+                    # Add the black border
+                    page.draw_rect(white_rect, color=(0, 0, 0), width=1, fill=None)
+
+                    # Add the text on top
+                    text_point = fitz.Point(x + 15, y + patch_height / 2 + 6)
+                    page.insert_text(
+                        text_point,
+                        f"PDF Page: {page_num}",  # More descriptive label
+                        fontsize=font_size,
+                        color=(0, 0, 0),
+                        fontname="helv"  # Explicitly specify font
+                    )
+
+            # Get page count before closing
+            page_count = len(doc)
+
+            # Save the modified PDF
+            # Try to save with garbage collection for PDFs with malformed dictionaries
+            save_successful = False
+            save_options = [
+                {"garbage": 4, "clean": True},  # Most aggressive cleanup
+                {"garbage": 3},  # Medium cleanup
+                {"garbage": 0},  # No cleanup (for clean PDFs)
             ]
 
-            for x, y in corner_positions:
-                white_rect = fitz.Rect(x, y, x + patch_width, y + patch_height)
+            for opts in save_options:
+                try:
+                    if same_file:
+                        # When overwriting the same file, we need to use a temp file
+                        temp_fd, temp_path = tempfile.mkstemp(suffix=".pdf", dir=Path(output_path).parent)
+                        os.close(temp_fd)  # Close the file descriptor
 
-                # Draw white filled rectangle
-                page.draw_rect(white_rect, color=(1, 1, 1), fill=(1, 1, 1))
+                        doc.save(temp_path, **opts)
+                        doc.close()
 
-                # Add the black border
-                page.draw_rect(white_rect, color=(0, 0, 0), width=1, fill=None)
+                        # Replace the original with the temp file
+                        os.replace(temp_path, output_path)
+                    else:
+                        # Different files, can save directly
+                        doc.save(output_path, **opts)
 
-                # Add the text on top
-                text_point = fitz.Point(x + 15, y + patch_height / 2 + 6)
-                page.insert_text(
-                    text_point,
-                    f"PDF Page: {page_num}",  # More descriptive label
-                    fontsize=font_size,
-                    color=(0, 0, 0),
-                    fontname="helv"  # Explicitly specify font
-                )
+                    save_successful = True
+                    break
+                except Exception as save_error:
+                    if "invalid key in dict" in str(save_error):
+                        logger.debug(f"Retrying save with different options due to: {save_error}")
+                        continue
+                    else:
+                        raise save_error
 
-        # Get page count before closing
-        page_count = len(doc)
-
-        # Save the modified PDF
-        # Try to save with garbage collection for PDFs with malformed dictionaries
-        save_successful = False
-        save_options = [
-            {"garbage": 4, "clean": True},  # Most aggressive cleanup
-            {"garbage": 3},  # Medium cleanup
-            {"garbage": 0},  # No cleanup (for clean PDFs)
-        ]
-
-        for opts in save_options:
-            try:
-                if same_file:
-                    # When overwriting the same file, we need to use a temp file
-                    temp_fd, temp_path = tempfile.mkstemp(suffix=".pdf", dir=Path(output_path).parent)
-                    os.close(temp_fd)  # Close the file descriptor
-
-                    doc.save(temp_path, **opts)
-                    doc.close()
-
-                    # Replace the original with the temp file
-                    os.replace(temp_path, output_path)
-                else:
-                    # Different files, can save directly
-                    doc.save(output_path, **opts)
-                    doc.close()
-
-                save_successful = True
-                break
-            except Exception as save_error:
-                if "invalid key in dict" in str(save_error):
-                    logger.debug(f"Retrying save with different options due to: {save_error}")
-                    continue
-                else:
-                    raise save_error
-
-        if not save_successful:
-            raise Exception("Could not save PDF with any garbage collection option")
+            if not save_successful:
+                raise Exception("Could not save PDF with any garbage collection option")
 
         logger.info(f"Added page number patches to {page_count} pages")
         return Path(output_path)
@@ -198,9 +192,8 @@ def add_page_number_patches(pdf_path, output_path=None):
 def _has_page_stamps(pdf_path) -> bool:
     """Check if a processed PDF has 'PDF Page: X' stamps on the first page."""
     try:
-        doc = fitz.open(pdf_path)
-        text = doc[0].get_text()
-        doc.close()
+        with fitz.open(pdf_path) as doc:
+            text = doc[0].get_text()
         return 'PDF Page:' in text
     except Exception:
         return False

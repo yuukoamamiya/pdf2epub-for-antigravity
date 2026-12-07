@@ -5,11 +5,10 @@ local preparation and validation only; translation remains delegated to the
 workspace Subagent.
 """
 
-import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 from loguru import logger
 
@@ -18,7 +17,6 @@ from pdf2epub.entity_context import entity_context_status
 from pdf2epub.commands.runtime import load_book_context
 from pdf2epub.commands.markdown_readiness import run_readiness_check
 from pdf2epub.commands.sources import (
-    _polished_stage_is_current,
     _resolve_pdf_polish_source,
     _resolve_pdf_markdown_source,
 )
@@ -35,14 +33,10 @@ from pdf2epub.utils.configuration import load_config
 from pdf2epub.workflow_contracts import (
     markdown_validation_schema_version,
     atomic_write_json,
-    atomic_write_text,
-    posix_path,
-    relative_posix_path,
     sha256_file,
 )
 from pdf2epub.validation_receipts import (
     build_input_snapshot,
-    validation_receipt_is_current,
 )
 
 

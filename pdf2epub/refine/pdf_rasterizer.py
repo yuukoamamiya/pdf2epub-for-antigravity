@@ -5,6 +5,7 @@ When Gemini API rejects certain PDF structures (503 error),
 this module provides JBIG2 rasterization as fallback.
 """
 
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -244,54 +245,57 @@ def rasterize_pdf_jbig2(
     Returns:
         (success, stats_dict)
     """
-    if not check_jbig2_available():
+    jbig2_exe = shutil.which("jbig2")
+    if not jbig2_exe or not check_jbig2_available():
         logger.warning("jbig2 not available")
         return False, {}
 
-    doc = fitz.open(pdf_path)
-    page_indices = [p - 1 for p in pages] if pages else list(range(len(doc)))
+    with fitz.open(pdf_path) as doc:
+        page_indices = [p - 1 for p in pages] if pages else list(range(len(doc)))
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        jbig2_files = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            jbig2_files = []
 
-        for i, page_idx in enumerate(tqdm(page_indices, desc=f"JBIG2 {dpi}dpi", unit="page")):
-            page = doc[page_idx]
-            mat = fitz.Matrix(dpi / 72, dpi / 72)
-            pix = page.get_pixmap(matrix=mat, colorspace=fitz.csGRAY)
-            img = Image.frombytes('L', [pix.width, pix.height], pix.samples)
-            img_bw = _binarize_image(img)
+            for i, page_idx in enumerate(tqdm(page_indices, desc=f"JBIG2 {dpi}dpi", unit="page")):
+                page = doc[page_idx]
+                mat = fitz.Matrix(dpi / 72, dpi / 72)
+                pix = page.get_pixmap(matrix=mat, colorspace=fitz.csGRAY)
+                img = Image.frombytes('L', [pix.width, pix.height], pix.samples)
+                img_bw = _binarize_image(img)
 
-            # Save as PBM for jbig2 input
-            pbm_path = f'{tmpdir}/page_{i:04d}.pbm'
-            img_bw.save(pbm_path)
+                # Save as PBM for jbig2 input
+                pbm_path = f'{tmpdir}/page_{i:04d}.pbm'
+                img_bw.save(pbm_path)
 
-            # Compress single page with jbig2 per-page mode (no -s, no -b)
-            jbig2_path = f'{tmpdir}/page_{i:04d}.jbig2'
-            result = subprocess.run(
-                ['jbig2', '-p', pbm_path],
-                capture_output=True
-            )
-            if result.returncode != 0:
-                logger.error(f"jbig2 failed on page {page_idx + 1}: {result.stderr.decode()}")
-                doc.close()
+                # Compress single page with jbig2 per-page mode (no -s, no -b)
+                jbig2_path = f'{tmpdir}/page_{i:04d}.jbig2'
+                try:
+                    result = subprocess.run(
+                        [jbig2_exe, '-p', pbm_path],
+                        capture_output=True,
+                        timeout=120,
+                    )
+                except subprocess.TimeoutExpired:
+                    logger.error(f"jbig2 timed out on page {page_idx + 1}")
+                    return False, {}
+                if result.returncode != 0:
+                    logger.error(f"jbig2 failed on page {page_idx + 1}: {result.stderr.decode()}")
+                    return False, {}
+
+                # jbig2 -p writes to stdout
+                with open(jbig2_path, 'wb') as f:
+                    f.write(result.stdout)
+                jbig2_files.append(jbig2_path)
+
+            if not jbig2_files:
+                logger.error("No JBIG2 pages produced")
                 return False, {}
 
-            # jbig2 -p writes to stdout
-            with open(jbig2_path, 'wb') as f:
-                f.write(result.stdout)
-            jbig2_files.append(jbig2_path)
+            # Assemble PDF (no symbol table in per-page mode)
+            pdf_bytes = _jbig2_to_pdf(sym_path=None, page_files=jbig2_files)
 
-        doc.close()
-
-        if not jbig2_files:
-            logger.error("No JBIG2 pages produced")
-            return False, {}
-
-        # Assemble PDF (no symbol table in per-page mode)
-        pdf_bytes = _jbig2_to_pdf(sym_path=None, page_files=jbig2_files)
-
-        with open(output_path, 'wb') as f:
-            f.write(pdf_bytes)
+            with open(output_path, 'wb') as f:
+                f.write(pdf_bytes)
 
     output_size = output_path.stat().st_size
     return True, {

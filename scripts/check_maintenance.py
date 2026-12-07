@@ -16,17 +16,8 @@ CHECKS = (
         ("uv", "run", "python", "scripts/check_workflow_contract.py"),
     ),
     (
-        "pinned Ruff undefined-name checks",
-        (
-            "uvx",
-            "--from",
-            "ruff==0.14.1",
-            "ruff",
-            "check",
-            "pdf2epub",
-            "--select",
-            "F821,F822,F823",
-        ),
+        "Ruff checks",
+        ("uv", "run", "ruff", "check", "pdf2epub", "tests"),
     ),
     ("git diff whitespace check", ("git", "diff", "--check")),
 )

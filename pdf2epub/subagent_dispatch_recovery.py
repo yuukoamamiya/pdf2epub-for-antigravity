@@ -177,7 +177,7 @@ def _retry_after_deadline(now: datetime, header: str) -> datetime:
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError("Retry-After must be nonnegative seconds or a valid HTTP date") from exc
         if parsed is None or parsed.tzinfo is None:
-            raise ValueError("Retry-After HTTP date must include timezone")
+            raise ValueError("Retry-After HTTP date must include timezone") from seconds_error
         try:
             return parsed.astimezone(timezone.utc)
         except OverflowError as exc:

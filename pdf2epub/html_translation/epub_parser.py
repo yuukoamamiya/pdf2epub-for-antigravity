@@ -204,7 +204,7 @@ class EPUBParser:
             opf_content = self._read_member(self._rootfile_path)
             return etree.fromstring(opf_content, parser=_safe_xml_parser())
         except Exception as e:
-            raise ValueError(f"Failed to parse OPF file: {e}")
+            raise ValueError(f"Failed to parse OPF file: {e}") from e
 
     def _parse_manifest(self) -> Dict[str, Dict]:
         """Parse manifest to build id -> item mapping."""

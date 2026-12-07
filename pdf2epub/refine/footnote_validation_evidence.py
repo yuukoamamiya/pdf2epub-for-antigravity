@@ -92,7 +92,7 @@ def validate_candidate_evidence(
             errors.append(f"candidate report field {field} must be an object")
             return False
         current_hashes: dict[str, str] = {}
-        for relative, expected in expected_hashes.items():
+        for relative in expected_hashes:
             path = output_dir / str(relative)
             if path.is_file():
                 current_hashes[str(relative)] = sha256_file(path)

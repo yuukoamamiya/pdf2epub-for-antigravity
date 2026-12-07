@@ -304,13 +304,14 @@ def validate_navigation_rendering(
 ) -> None:
     """Check every resolved file/fragment against rendered XHTML before packaging."""
     import re
-    import xml.etree.ElementTree as ET
+    import defusedxml.ElementTree as ET
+    from defusedxml.common import DefusedXmlException
     ids_by_file: dict[str, set[str]] = {}
     heading_blocks: dict[str, list[str]] = {}
     for filename, document in generated_html.items():
         try:
             root = ET.fromstring(document)
-        except ET.ParseError as exc:
+        except (ET.ParseError, DefusedXmlException) as exc:
             raise ValueError(f"Rendered XHTML is not well-formed: {filename}: {exc}") from exc
         found = [element.attrib["id"] for element in root.iter() if "id" in element.attrib]
         if len(found) != len(set(found)):

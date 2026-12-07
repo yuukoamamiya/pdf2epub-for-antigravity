@@ -11,8 +11,7 @@ from .batching_service import (
     DEFAULT_MAX_CHAPTERS_PER_WORKER, DEFAULT_MAX_TINY_CHAPTERS_PER_WORKER,
     DEFAULT_TINY_CHAPTER_MAX_TOKENS, MAX_BATCH_FILES, MAX_ACTIVE_SUBAGENTS,
     DEFAULT_BATCH_MAX_CONCURRENCY, METADATA_LANE_MAX_CONCURRENCY,
-    DEFAULT_LARGE_FILE_TOKEN_THRESHOLD, DEFAULT_EXTREME_FILE_TOKEN_THRESHOLD,
-    positive_int, recommended_batches, POLISH_ISOLATED_ROLES,
+    DEFAULT_LARGE_FILE_TOKEN_THRESHOLD, positive_int, recommended_batches, POLISH_ISOLATED_ROLES,
     batching_config, classify_unit_severity,
 )
 from .document_roles import infer_translation_file_role

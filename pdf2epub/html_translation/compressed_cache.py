@@ -1,7 +1,6 @@
 """Freshness contract for reusable compressed EPUB extraction artifacts."""
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 from typing import Dict

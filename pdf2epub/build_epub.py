@@ -10,7 +10,6 @@ source for chapter structure and titles. This provides:
 
 import json
 import hashlib
-import difflib
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple

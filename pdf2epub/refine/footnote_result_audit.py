@@ -639,7 +639,7 @@ def _audit_truncated_definitions(
     """Report note definitions that look truncated or unclosed."""
     # Exact broken word suffixes and likely truncated note definitions need
     # visual review; punctuation/wording alone never auto-repairs them.
-    for line_index, (key, body) in definitions.items():
+    for (key, body) in definitions.values():
         stripped = body.strip()
         open_paren = stripped.count("(") - stripped.count(")")
         open_bracket = stripped.count("[") - stripped.count("]")
@@ -870,7 +870,7 @@ def audit_footnote_result(
             # expected_notes parts.
             target_lines = _visible(target, mask_inline_code_and_math=False).splitlines()
             target_defs, _ = collect_footnote_definition_blocks(target_lines)
-            for _, (key, body) in target_defs.items():
+            for (key, body) in target_defs.values():
                 target_definition_rows[str(target_file)].append((str(key), body))
 
     def record_finding(finding: dict[str, Any]) -> None:

@@ -13,7 +13,6 @@ https://html.spec.whatwg.org/multipage/rendering.html
 
 import cssselect2
 import tinycss2
-from lxml import etree
 
 
 # HTML5 User-Agent stylesheet (display rules only).

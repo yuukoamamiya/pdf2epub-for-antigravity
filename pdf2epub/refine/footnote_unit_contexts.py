@@ -52,8 +52,8 @@ def _project_unit_contexts(
             raise ValueError(f"refined footnote unit {names} has no valid page range")
         try:
             start_page, end_page = int(page_range[0]), int(page_range[1])
-        except (TypeError, ValueError):
-            raise ValueError(f"refined footnote unit {names} has a nonnumeric page range: {page_range}")
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"refined footnote unit {names} has a nonnumeric page range: {page_range}") from exc
         known_pages = page_index.keys()
         if (
             start_page < 1 or end_page < start_page or not known_pages

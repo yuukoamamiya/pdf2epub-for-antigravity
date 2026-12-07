@@ -14,12 +14,7 @@ from typing import Any, Mapping, Optional
 
 from .footnote_consensus import load_consensus_review_pages
 from .footnote_options import (
-    DEFAULT_AUTO_ACCEPT,
-    DEFAULT_BOTTOM_INTERSECTION_RATIO,
     DEFAULT_BOTTOM_RATIO,
-    DEFAULT_CONTEXT_BLOCKS,
-    DEFAULT_NATIVE_MAX_FONT_RATIO,
-    FOOTNOTE_MODES,
     FootnotePrepareOptions,
     resolve_effective_footnote_mode,
     resolve_footnote_options,

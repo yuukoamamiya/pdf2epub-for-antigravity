@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Mapping
 
 
 _PAGE_NAME_RE = re.compile(r"^page_(\d+)\.md$")

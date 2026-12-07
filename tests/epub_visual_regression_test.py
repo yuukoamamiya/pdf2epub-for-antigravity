@@ -614,7 +614,7 @@ def test_general_toc_has_no_forced_blank_spine_tail_page(tmp_path: Path) -> None
     ]
     cases = {"compact": None, "long": long_toc}
     built_epubs: dict[str, Path] = {}
-    for case_name, toc_entries in cases.items():
+    for case_name in cases:
         chapters = []
         progress_units = []
         node_counter = 0

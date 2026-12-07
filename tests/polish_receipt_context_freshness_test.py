@@ -11,7 +11,6 @@ from pdf2epub.markdown_handoff_planning import plan_markdown_handoff
 from pdf2epub.markdown_handoff_resume import unit_context_is_current
 from pdf2epub.markdown_validation_persistence import capture_pdf_resume_contexts
 from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
-from pdf2epub.polish_footnote_semantics import build_semantic_review_contract
 from pdf2epub.validation_receipts import validation_receipt_is_current
 
 

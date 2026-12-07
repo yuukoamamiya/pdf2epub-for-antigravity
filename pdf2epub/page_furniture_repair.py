@@ -7,7 +7,6 @@ provides a structural validator for the repaired files.
 
 from __future__ import annotations
 
-import hashlib
 from pdf2epub.workflow_contracts import sha256_file
 import json
 import re

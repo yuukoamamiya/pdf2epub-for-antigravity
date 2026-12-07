@@ -49,9 +49,9 @@ def audit_polish_note_integrity(source_text: str, target_text: str) -> list[str]
     target_defs, _ = collect_footnote_definition_blocks(target_visible.splitlines())
     source_by_key: dict[str, list[str]] = {}
     target_by_key: dict[str, list[str]] = {}
-    for _, (key, body) in source_defs.items():
+    for (key, body) in source_defs.values():
         source_by_key.setdefault(str(key), []).append(body)
-    for _, (key, body) in target_defs.items():
+    for (key, body) in target_defs.values():
         target_by_key.setdefault(str(key), []).append(body)
     for key, source_bodies in source_by_key.items():
         target_bodies = target_by_key.get(key, [])

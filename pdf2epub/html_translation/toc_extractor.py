@@ -10,7 +10,6 @@ Supports:
 Handles multi-level hierarchical TOC and anchor links.
 """
 
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 from loguru import logger
 

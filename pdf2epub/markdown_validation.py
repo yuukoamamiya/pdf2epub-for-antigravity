@@ -10,13 +10,13 @@ from collections import Counter
 from typing import Any, Dict, Iterable, Optional
 
 from .document_roles import (
-    DENSITY_EXEMPT_ROLES,
+    DENSITY_EXEMPT_ROLES,  # noqa: F401
     TRANSLATION_SPECIAL_ROLES,
     _is_reference_label,
-    infer_translation_file_role,
+    infer_translation_file_role,  # noqa: F401
     is_bibliography_text,
-    is_density_exempt_role,
-    is_front_matter_text,
+    is_density_exempt_role,  # noqa: F401
+    is_front_matter_text,  # noqa: F401
 )
 from .footnote_markdown import collect_footnote_definition_blocks
 from .page_furniture_rules import candidate_for_line

@@ -7,7 +7,6 @@ import pytest
 from pdf2epub.markdown_handoff import prepare_markdown_subagent
 from pdf2epub.markdown_handoff_context import MarkdownHandoffRequest
 from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
-from pdf2epub.polish_footnote_semantics import build_semantic_review_contract
 
 
 def _sidecar(source: str, target: str, contract: dict) -> dict:

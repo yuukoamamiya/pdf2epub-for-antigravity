@@ -34,12 +34,11 @@ def ocr_pdf_chunk_vllm(
 
     logger.info(f"Starting VLLM OCR for {chunk_info}")
     client = init_client(config)
-    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     markdown_parts: list[str] = []
     all_images: list[dict[str, Any]] = []
     max_wait = int(initial_backoff * (2**max_retries))
 
-    try:
+    with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
         for page_idx in range(len(doc)):
             page = doc[page_idx]
             logger.info(f"  Processing page {page_idx + 1}/{len(doc)}")
@@ -66,8 +65,6 @@ def ocr_pdf_chunk_vllm(
                     f"OCR failed for page {page_idx + 1} after {max_retries} retries: {exc}"
                 )
                 raise
-    finally:
-        doc.close()
 
     combined_markdown = "\n\n".join(markdown_parts)
     if images_dir:

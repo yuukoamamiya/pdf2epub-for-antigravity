@@ -6,17 +6,16 @@ all other resources (CSS, fonts, images, metadata).
 """
 
 import tempfile
-import json
 import os
-import shutil
-import subprocess
+import shutil  # noqa: F401
+import subprocess  # noqa: F401
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 from loguru import logger
 
-from .epub_parser import EPUBParser, EPUBResourceNotFoundError
+from .epub_parser import EPUBParser, EPUBResourceNotFoundError  # noqa: F401
 from .compressed_cache import CompressedExtractionCache
-from .unit_files import PART_FILE_RE
+from .unit_files import PART_FILE_RE  # noqa: F401
 from pdf2epub.document_roles import infer_translation_file_role, infer_translation_file_role_with_reason
 from pdf2epub.subagent_runtime import DEFAULT_TRANSLATION_MODEL
 from pdf2epub.workflow_contracts import atomic_publish_file
@@ -27,18 +26,18 @@ from .build_contracts import (
     NavigationUpdateError,
 )
 from .package_paths import (
-    UnsafePackagePath,
-    _package_relative_href,
-    _safe_existing_package_file,
-    _safe_lxml_parser,
-    _safe_package_path,
-    _has_local_tag,
-    _toc_entry_href,
+    UnsafePackagePath,  # noqa: F401
+    _package_relative_href,  # noqa: F401
+    _safe_existing_package_file,  # noqa: F401
+    _safe_lxml_parser,  # noqa: F401
+    _safe_package_path,  # noqa: F401
+    _has_local_tag,  # noqa: F401
+    _toc_entry_href,  # noqa: F401
 )
 from .metadata_values import (
-    _make_json_safe,
-    sort_author_for_library,
-    sort_title_for_library,
+    _make_json_safe,  # noqa: F401
+    sort_author_for_library,  # noqa: F401
+    sort_title_for_library,  # noqa: F401
 )
 
 

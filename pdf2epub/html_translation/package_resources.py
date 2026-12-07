@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import List, Set
 from loguru import logger
 
-from pdf2epub.utils.paths import sanitize_filename
 from pdf2epub.utils.html_safety import sanitize_html_document
 from .package_identity import PACKAGE_PATH_MANIFEST, validate_package_relative_path
 from .archive_limits import (

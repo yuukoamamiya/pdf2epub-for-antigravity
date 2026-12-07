@@ -68,7 +68,7 @@ def _request(url: str, *, timeout_seconds: int, limit: int) -> tuple[bytes, str]
             if exc.code in {301, 302, 303, 307, 308}:
                 location = exc.headers.get("Location")
                 if not location:
-                    raise ValueError(f"redirect {exc.code} missing Location")
+                    raise ValueError(f"redirect {exc.code} missing Location") from exc
                 current = urllib.parse.urljoin(current, location)
                 continue
             raise

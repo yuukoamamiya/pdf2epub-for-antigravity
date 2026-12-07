@@ -23,13 +23,6 @@ from tqdm import tqdm
 from .utils.encoding import configure_utf8_stdio
 from .utils.logging_config import configure_logging
 
-# This module is also used as a standalone utility and may print filenames
-# containing characters outside the Windows active code page.
-configure_utf8_stdio()
-
-# Configure logger
-logger = configure_logging()
-
 
 def compress_pdf(input_path, output_path, dpi=150):
     """
@@ -49,42 +42,38 @@ def compress_pdf(input_path, output_path, dpi=150):
     try:
         input_size = os.path.getsize(input_path)
 
-        # Open the PDF
-        pdf_document = fitz.open(input_path)
-        page_count = len(pdf_document)
+        # Open the PDF and create a new PDF for output
+        with fitz.open(input_path) as pdf_document, fitz.open() as output_pdf:
+            page_count = len(pdf_document)
 
-        # Create a new PDF for output
-        output_pdf = fitz.open()
+            # Calculate zoom factor based on DPI (72 is the base DPI)
+            zoom = dpi / 72
 
-        # Calculate zoom factor based on DPI (72 is the base DPI)
-        zoom = dpi / 72
+            # Set up temp directory for page images
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_dir_path = Path(temp_dir)
 
-        # Set up temp directory for page images
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_dir_path = Path(temp_dir)
+                from .refine.pdf_rasterizer import _binarize_image
 
-            from .refine.pdf_rasterizer import _binarize_image
+                for page_num, page in enumerate(tqdm(pdf_document, desc=f"Binarize {dpi}dpi", unit="page")):
+                    # Get page dimensions
+                    rect = page.rect
 
-            for page_num, page in enumerate(tqdm(pdf_document, desc=f"Binarize {dpi}dpi", unit="page")):
-                # Get page dimensions
-                rect = page.rect
+                    # Render grayscale -> Otsu binarize -> save as 1-bit PNG
+                    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+                    img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                    img = img.convert("L")
+                    img = _binarize_image(img)
 
-                # Render grayscale -> Otsu binarize -> save as 1-bit PNG
-                pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
-                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                img = img.convert("L")
-                img = _binarize_image(img)
+                    img_path = temp_dir_path / f"page_{page_num + 1}.png"
+                    img.save(img_path, "PNG")
 
-                img_path = temp_dir_path / f"page_{page_num + 1}.png"
-                img.save(img_path, "PNG")
+                    # Add image back to new PDF
+                    new_page = output_pdf.new_page(width=rect.width, height=rect.height)
+                    new_page.insert_image(rect, filename=str(img_path))
 
-                # Add image back to new PDF
-                new_page = output_pdf.new_page(width=rect.width, height=rect.height)
-                new_page.insert_image(rect, filename=str(img_path))
-
-            logger.info("Saving compressed PDF...")
-            output_pdf.save(output_path, garbage=4, deflate=True, clean=True)
-            output_pdf.close()
+                logger.info("Saving compressed PDF...")
+                output_pdf.save(output_path, garbage=4, deflate=True, clean=True)
 
         # Get stats
         output_size = os.path.getsize(output_path)
@@ -113,6 +102,8 @@ def compress_pdf(input_path, output_path, dpi=150):
 
 
 def main():
+    configure_utf8_stdio()
+    configure_logging()
     parser = argparse.ArgumentParser(
         description="Compress PDF by binarizing pages to 1-bit PNG"
     )

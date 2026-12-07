@@ -12,7 +12,6 @@ from loguru import logger
 
 from pdf2epub.command_errors import (
     CommandError,
-    log_command_error,
     log_warn_only,
     wrap_error,
 )
@@ -421,7 +420,7 @@ def _prepare_html_command(args):
                 chapter_groups=chapter_groups,
             )
         )
-        from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
+        from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
 
         manifest_path = Path(body_paths["manifest"])
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

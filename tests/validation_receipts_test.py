@@ -172,7 +172,6 @@ def test_enabled_dynamic_memory_with_missing_manifest_contract_is_invalid_snapsh
 
 def test_dynamic_receipt_rechecks_current_memory_without_build_input_gate(tmp_path: Path, monkeypatch):
     from pdf2epub import terminology_memory_validation
-    from pdf2epub.validation_receipts import _dynamic_terminology_snapshot_binding
 
     source_dir, target_dir = tmp_path / "source", tmp_path / "target"
     source_dir.mkdir()

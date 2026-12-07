@@ -1,6 +1,5 @@
 """Filesystem checkpoint operations for Markdown validation retries."""
 from __future__ import annotations
-import hashlib
 import os
 from pdf2epub.workflow_contracts import sha256_file
 import shutil

@@ -457,7 +457,6 @@ def test_actual_handoff_candidate_review_publish_and_resume(tmp_path, monkeypatc
     assert terminology_commands.publish_command(cli_args) == 0
     digest = load_current_snapshot(output / "dynamic_terminology", book_id="demo", source_language="English", target_language="Chinese")[0]
     assert digest
-    from pdf2epub.dynamic_terminology import publication_target_inventory
     published_inventory = publication_target_inventory(
         output, book_id="demo", source_language="English", target_language="Chinese",
     )
@@ -644,7 +643,6 @@ def test_html_inventory_uses_active_mapping_parts_and_rejects_new_active_parts(t
 
 
 def test_dynamic_review_prepare_rejects_memory_directory_resolved_outside_book(tmp_path, monkeypatch):
-    from pdf2epub import dynamic_terminology
 
     output = tmp_path / "book"
     outside = tmp_path / "outside"

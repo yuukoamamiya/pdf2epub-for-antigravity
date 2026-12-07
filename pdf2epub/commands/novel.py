@@ -193,8 +193,6 @@ def translate_novel_validate_command(args):
     from pdf2epub.subagent_safety import detect_refusal
     from pdf2epub.markdown_validation import target_language_ratio_check
     from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
-    from pdf2epub.html_translation.epub_parser import EPUBParser
-    from pdf2epub.html_translation.novel_extractor import NovelExtractor
     from pdf2epub.html_translation.builder import HTMLEpubPipeline
 
     context = load_book_context(args, "translate-novel-validate", default_pipeline_kind="novel")
@@ -388,7 +386,6 @@ def translate_novel_validate_command(args):
 def build_novel_epub_command(args):
     """Handle the build-novel-epub subcommand (rebuild EPUB from translated novel text)."""
     import json
-    from pathlib import Path
     from pdf2epub.html_translation.epub_parser import EPUBParser
     from pdf2epub.html_translation.novel_extractor import NovelExtractor
     from pdf2epub.html_translation.builder import BuildConfig, HTMLEpubBuilder

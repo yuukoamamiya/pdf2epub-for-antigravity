@@ -11,7 +11,7 @@ import re
 import shutil
 import difflib
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, List, Optional, Tuple
 from io import BytesIO
 from PIL import Image
 import pymupdf as fitz
@@ -476,22 +476,20 @@ class ContentConverter:
             Filename of the cover image or None if failed
         """
         try:
-            pdf_doc = fitz.open(pdf_path)
-            first_page = pdf_doc[0]
+            with fitz.open(pdf_path) as pdf_doc:
+                first_page = pdf_doc[0]
 
-            # Render page at high resolution
-            mat = fitz.Matrix(2.0, 2.0)  # 2x scaling for better quality
-            pix = first_page.get_pixmap(matrix=mat, alpha=False)
+                # Render page at high resolution
+                mat = fitz.Matrix(2.0, 2.0)  # 2x scaling for better quality
+                pix = first_page.get_pixmap(matrix=mat, alpha=False)
 
-            # Convert to PIL Image
-            img_data = pix.tobytes("png")
-            img = Image.open(BytesIO(img_data))
+                # Convert to PIL Image
+                img_data = pix.tobytes("png")
+                img = Image.open(BytesIO(img_data))
 
-            # Save as cover.jpg (EPUB standard prefers JPEG for covers)
-            cover_path = output_dir / "cover.jpg"
-            img.convert("RGB").save(cover_path, "JPEG", quality=90)
-
-            pdf_doc.close()
+                # Save as cover.jpg (EPUB standard prefers JPEG for covers)
+                cover_path = output_dir / "cover.jpg"
+                img.convert("RGB").save(cover_path, "JPEG", quality=90)
 
             logger.success(f"Extracted cover image: {cover_path}")
             return "cover.jpg"
@@ -774,7 +772,6 @@ class ContentConverter:
         after the first matching part instead of asking every part to locate
         every child and emitting false missing-heading warnings.
         """
-        import html as html_module
 
         if heading_pattern is None:
             heading_pattern = re.compile(
@@ -926,7 +923,6 @@ class ContentConverter:
 
     def _subchapter_anchor_match_rank(self, html_content: str, sub_title: str):
         """Return the shared matcher rank and number of equal-rank candidates."""
-        import html as html_module
 
         pattern = re.compile(r'<(h[1-6]|p)([^>]*)>(.*?)</\1>', re.I | re.S)
 
@@ -946,7 +942,6 @@ class ContentConverter:
 
     def _has_subchapter_anchor(self, html_content: str, sub_title: str, anchor_id: str) -> bool:
         """Check that one existing stable ID is attached to a matching title."""
-        import html as html_module
 
         pattern = re.compile(r'<(h[1-6]|p)([^>]*)>(.*?)</\1>', re.I | re.S)
 

@@ -11,7 +11,6 @@ by the workspace Subagent from the hand-off prepared by ``ocr-correct``.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -23,7 +22,6 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 from pdf2epub.workflow_contracts import (
     LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION,
     atomic_write_json,
-    atomic_write_text,
     sha256_file,
 )
 from pdf2epub.ocr_consensus import (

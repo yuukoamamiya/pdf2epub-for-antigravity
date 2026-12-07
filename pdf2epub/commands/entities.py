@@ -4,7 +4,6 @@ The format-neutral entity contract lives in :mod:`pdf2epub.entity_context`.
 This module keeps command-specific PDF preparation and validation.
 """
 
-import hashlib
 import json
 from pathlib import Path
 

@@ -19,10 +19,9 @@ def extract_pdf_metadata(pdf_path: Path) -> dict:
     """
     try:
         import pymupdf as fitz
-        doc = fitz.open(str(pdf_path))
-        metadata = doc.metadata or {}
-        page_count = len(doc)
-        doc.close()
+        with fitz.open(str(pdf_path)) as doc:
+            metadata = doc.metadata or {}
+            page_count = len(doc)
 
         return {
             'title': metadata.get('title', ''),

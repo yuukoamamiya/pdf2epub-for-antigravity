@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 
 from pdf2epub.markdown_handoff import prepare_markdown_subagent
 from pdf2epub.markdown_handoff_context import (

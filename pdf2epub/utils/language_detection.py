@@ -13,7 +13,6 @@ def guess_language(markdown_dir: Path) -> str:
         Language code (e.g., 'en', 'ja', 'zh-cn', 'zh-tw')
     """
     from langdetect import detect, LangDetectException
-    from loguru import logger
 
     # Collect sample text from markdown files
     sample_text = ""

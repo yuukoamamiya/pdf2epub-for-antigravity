@@ -15,7 +15,6 @@ import pymupdf as fitz
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, List
 from loguru import logger
-from .utils.logging_config import configure_logging
 from .ocr.artifacts import OCRPageResult
 from .ocr.backends import get_backend_spec
 from .ocr_progress import (
@@ -34,9 +33,6 @@ from .ocr_consensus import (
     write_page_consensus,
 )
 from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
-
-# Configure logger
-logger = configure_logging()
 
 SECONDARY_PREFLIGHT_SCHEMA_VERSION = 1
 DEFAULT_SECONDARY_MAX_ESTIMATED_SECONDS = 60 * 60
@@ -255,16 +251,14 @@ def count_tokens(text: str) -> int:
 
 def extract_pdf_pages(pdf_path: Path, start_page: int, end_page: int) -> bytes:
     """Extract specific pages from PDF and return as bytes."""
-    with fitz.open(pdf_path) as full_pdf:
+    with fitz.open(pdf_path) as full_pdf, fitz.open() as extracted_pdf:
         # Create a new PDF with just the specified pages
-        extracted_pdf = fitz.open()
         for page_num in range(start_page - 1, end_page):  # Convert to 0-based indexing
             if page_num < len(full_pdf):
                 extracted_pdf.insert_pdf(full_pdf, from_page=page_num, to_page=page_num)
 
         # Save to bytes
         pdf_bytes = extracted_pdf.tobytes()
-        extracted_pdf.close()
 
     return pdf_bytes
 

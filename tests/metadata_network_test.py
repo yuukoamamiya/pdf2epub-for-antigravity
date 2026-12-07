@@ -168,8 +168,6 @@ def test_oversized_response_is_rejected(tmp_path, monkeypatch):
 
 
 def test_failed_cover_attempt_preserves_previous_success(tmp_path, monkeypatch):
-    from PIL import Image
-    import io
 
     raw = b"new image bytes"
     out = tmp_path / "cover.jpg"

@@ -1,7 +1,6 @@
 """Validation of prepared and translated EPUB metadata contracts."""
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path

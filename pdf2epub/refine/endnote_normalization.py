@@ -38,7 +38,6 @@ from ..endnote_patterns import (
     UNICODE_DIGITS as _UNICODE_DIGITS,
     UNICODE_SUP_RE as _UNICODE_SUP_RE,
 )
-from pdf2epub.workflow_contracts import posix_path
 from .normalize import normalize_decision_file as _normalized_decision_file
 
 
@@ -1746,8 +1745,8 @@ def normalize_endnotes(
                     identity = (_normalized_decision_file(item["file"]), item["line"], item["column"])
                 except EndnoteNormalizationError:
                     raise
-                except (KeyError, TypeError, ValueError):
-                    raise EndnoteNormalizationError("inline endnote decision is missing an exact file/line/column identity")
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise EndnoteNormalizationError("inline endnote decision is missing an exact file/line/column identity") from exc
                 if identity in supplied_inline:
                     raise EndnoteNormalizationError(f"duplicate inline endnote decision at {identity[0]}:{identity[1]}:{identity[2]}")
                 supplied_inline[identity] = item

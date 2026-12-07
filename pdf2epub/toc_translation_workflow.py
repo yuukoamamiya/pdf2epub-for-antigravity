@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from pdf2epub.workflow_contracts import sha256_file
 import json
 import re
@@ -25,7 +24,7 @@ from .toc_model import (
     validate_toc_tree_correspondence,
     compose_numbered_title,
 )
-from .workflow_contracts import atomic_write_json, atomic_write_text, relative_posix_path
+from .workflow_contracts import atomic_write_json, relative_posix_path
 
 
 TOC_TRANSLATION_CONTRACT_VERSION = 3
@@ -287,151 +286,150 @@ def validate_toc_translation_subagent(
     # model copying the tree.
     if contract_version != TOC_TRANSLATION_CONTRACT_VERSION:
         return {"valid": False, "errors": [f"unsupported TOC translation contract version: {contract_version}; rerun translate-toc"], "contract_version": contract_version}
-    if contract_version == TOC_TRANSLATION_CONTRACT_VERSION:
-        result_name = str(
-            source_contract.get("result_file") or "toc_translation_result.json"
-        )
-        if Path(result_name).name != result_name:
-            return {
-                "valid": False,
-                "errors": ["TOC translation result path must be a file name in the output directory"],
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "translated": str(target_path),
-            }
-        result_path = output_dir / result_name
-        if not result_path.is_file():
-            return {
-                "valid": False,
-                "errors": [f"{result_name} is missing"],
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-            }
-        try:
-            result = json.loads(result_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            return {
-                "valid": False,
-                "errors": [f"invalid TOC translation result: {exc}"],
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-            }
-        if not isinstance(result, dict):
-            return {
-                "valid": False,
-                "errors": ["TOC translation result must be a JSON object"],
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-            }
-
-        expected_entries, _ = _collect_title_entries(source)
-        if result.get("schema_version") != TOC_TRANSLATION_RESULT_SCHEMA_VERSION:
-            errors.append("unsupported TOC translation result schema")
-        if result.get("workflow") != "toc_translation_result":
-            errors.append("TOC translation result has an invalid workflow")
-        expected_book_title = str(source.get("book_title", "") or "")
-        result_book_title = result.get("book_title")
-        if not isinstance(result_book_title, dict):
-            errors.append("book_title result must be an object")
-        else:
-            if str(result_book_title.get("original", "")) != expected_book_title:
-                errors.append("book_title.original does not match the source TOC")
-            if "book_title" in source and not str(
-                result_book_title.get("translated", "")
-            ).strip():
-                errors.append("book_title.translated is missing or empty")
-
-        result_entries = result.get("entries")
-        if not isinstance(result_entries, list):
-            errors.append("TOC translation result must contain an entries array")
-            result_entries = []
-        if len(result_entries) != len(expected_entries):
-            errors.append(
-                f"TOC translation entry count changed: expected {len(expected_entries)}"
-            )
-        if len(result_entries) == len(expected_entries):
-            seen_paths: set[str] = set()
-            for expected, item in zip(expected_entries, result_entries):
-                if not isinstance(item, dict):
-                    errors.append(f"TOC translation entry {expected['path']} must be an object")
-                    continue
-                path = item.get("path")
-                if not isinstance(path, str) or not path:
-                    errors.append("TOC translation entry has an invalid path")
-                    continue
-                if path in seen_paths:
-                    errors.append(f"duplicate TOC translation path: {path}")
-                seen_paths.add(path)
-                if path != expected["path"]:
-                    errors.append(
-                        f"TOC translation entry order/path mismatch: expected {expected['path']}"
-                    )
-                if str(item.get("original", "")) != expected["original"]:
-                    errors.append(f"{path}.original does not match the source TOC")
-                if item.get("node_id") != expected["node_id"]:
-                    errors.append(f"{path}.node_id does not match the source TOC identity")
-                if not isinstance(item.get("translated"), str) or not item["translated"].strip():
-                    errors.append(f"{path}.translated is missing or empty")
-
-        if errors:
-            return {
-                "valid": False,
-                "errors": errors,
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-            }
-
-        translated_by_path = {
-            str(item["path"]): str(item["translated"])
-            for item in result_entries
+    result_name = str(
+        source_contract.get("result_file") or "toc_translation_result.json"
+    )
+    if Path(result_name).name != result_name:
+        return {
+            "valid": False,
+            "errors": ["TOC translation result path must be a file name in the output directory"],
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "translated": str(target_path),
         }
-        if not materialize:
-            return {
-                "valid": True,
-                "errors": [],
-                "contract_version": contract_version,
-                "resolved_book_title": str(result_book_title.get("translated", "")),
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-                "merged_from_source": False,
-            }
-        merged = deepcopy(source)
-        if "book_title" in source:
-            merged["book_title"] = str(result_book_title["translated"])
+    result_path = output_dir / result_name
+    if not result_path.is_file():
+        return {
+            "valid": False,
+            "errors": [f"{result_name} is missing"],
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "result": str(result_path),
+            "translated": str(target_path),
+        }
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {
+            "valid": False,
+            "errors": [f"invalid TOC translation result: {exc}"],
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "result": str(result_path),
+            "translated": str(target_path),
+        }
+    if not isinstance(result, dict):
+        return {
+            "valid": False,
+            "errors": ["TOC translation result must be a JSON object"],
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "result": str(result_path),
+            "translated": str(target_path),
+        }
 
-        for path, node in iter_toc_nodes(merged.get("chapters", [])):
-            json_path = "chapters" + "".join(f"[{index - 1}]" for index in path)
-            node["title"] = translated_by_path[json_path]
-        try:
-            atomic_write_json(target_path, merged)
-        except OSError as exc:
-            return {
-                "valid": False,
-                "errors": [f"could not write merged translated TOC: {exc}"],
-                "contract_version": contract_version,
-                "source": str(source_path),
-                "result": str(result_path),
-                "translated": str(target_path),
-            }
+    expected_entries, _ = _collect_title_entries(source)
+    if result.get("schema_version") != TOC_TRANSLATION_RESULT_SCHEMA_VERSION:
+        errors.append("unsupported TOC translation result schema")
+    if result.get("workflow") != "toc_translation_result":
+        errors.append("TOC translation result has an invalid workflow")
+    expected_book_title = str(source.get("book_title", "") or "")
+    result_book_title = result.get("book_title")
+    if not isinstance(result_book_title, dict):
+        errors.append("book_title result must be an object")
+    else:
+        if str(result_book_title.get("original", "")) != expected_book_title:
+            errors.append("book_title.original does not match the source TOC")
+        if "book_title" in source and not str(
+            result_book_title.get("translated", "")
+        ).strip():
+            errors.append("book_title.translated is missing or empty")
+
+    result_entries = result.get("entries")
+    if not isinstance(result_entries, list):
+        errors.append("TOC translation result must contain an entries array")
+        result_entries = []
+    if len(result_entries) != len(expected_entries):
+        errors.append(
+            f"TOC translation entry count changed: expected {len(expected_entries)}"
+        )
+    if len(result_entries) == len(expected_entries):
+        seen_paths: set[str] = set()
+        for expected, item in zip(expected_entries, result_entries):
+            if not isinstance(item, dict):
+                errors.append(f"TOC translation entry {expected['path']} must be an object")
+                continue
+            path = item.get("path")
+            if not isinstance(path, str) or not path:
+                errors.append("TOC translation entry has an invalid path")
+                continue
+            if path in seen_paths:
+                errors.append(f"duplicate TOC translation path: {path}")
+            seen_paths.add(path)
+            if path != expected["path"]:
+                errors.append(
+                    f"TOC translation entry order/path mismatch: expected {expected['path']}"
+                )
+            if str(item.get("original", "")) != expected["original"]:
+                errors.append(f"{path}.original does not match the source TOC")
+            if item.get("node_id") != expected["node_id"]:
+                errors.append(f"{path}.node_id does not match the source TOC identity")
+            if not isinstance(item.get("translated"), str) or not item["translated"].strip():
+                errors.append(f"{path}.translated is missing or empty")
+
+    if errors:
+        return {
+            "valid": False,
+            "errors": errors,
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "result": str(result_path),
+            "translated": str(target_path),
+        }
+
+    translated_by_path = {
+        str(item["path"]): str(item["translated"])
+        for item in result_entries
+    }
+    if not materialize:
         return {
             "valid": True,
             "errors": [],
             "contract_version": contract_version,
-            "resolved_book_title": merged.get("book_title"),
+            "resolved_book_title": str(result_book_title.get("translated", "")),
             "source": str(source_path),
             "result": str(result_path),
             "translated": str(target_path),
-            "merged_from_source": True,
+            "merged_from_source": False,
         }
+    merged = deepcopy(source)
+    if "book_title" in source:
+        merged["book_title"] = str(result_book_title["translated"])
+
+    for path, node in iter_toc_nodes(merged.get("chapters", [])):
+        json_path = "chapters" + "".join(f"[{index - 1}]" for index in path)
+        node["title"] = translated_by_path[json_path]
+    try:
+        atomic_write_json(target_path, merged)
+    except OSError as exc:
+        return {
+            "valid": False,
+            "errors": [f"could not write merged translated TOC: {exc}"],
+            "contract_version": contract_version,
+            "source": str(source_path),
+            "result": str(result_path),
+            "translated": str(target_path),
+        }
+    return {
+        "valid": True,
+        "errors": [],
+        "contract_version": contract_version,
+        "resolved_book_title": merged.get("book_title"),
+        "source": str(source_path),
+        "result": str(result_path),
+        "translated": str(target_path),
+        "merged_from_source": True,
+    }
 
 
 

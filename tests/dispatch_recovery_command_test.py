@@ -1,6 +1,5 @@
 import json
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 from pdf2epub.commands import dispatch_recovery as command

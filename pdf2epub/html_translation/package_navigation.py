@@ -5,9 +5,8 @@ import re
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Optional
 from loguru import logger
-from lxml import etree as LET
 from defusedxml import ElementTree as ET
 
 from .package_paths import has_local_tag, package_relative_href, toc_entry_href

@@ -16,7 +16,6 @@ from pdf2epub.markdown_validation_persistence import validation_snapshot_changes
 from pdf2epub.page_furniture_rules import candidate_for_line
 from pdf2epub.polish_footnote_semantics import (
     SCHEMA_VERSION,
-    build_semantic_review_contract,
     polish_issue_task_id,
     sha256_text,
     validate_prepared_file_review,

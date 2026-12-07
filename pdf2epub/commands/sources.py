@@ -237,10 +237,10 @@ def _require_reviewed_ocr_anomalies(
             current_fingerprint = pages_fingerprint(selected_pages)
             if progress.get("fingerprint", {}).get("pages_sha256") != current_fingerprint:
                 raise ValueError
-        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
             raise ValueError(
                 "OCR correction is current but refined Markdown is stale; rerun refine-local before downstream use"
-            )
+            ) from exc
 
 
 def _polished_stage_is_current(

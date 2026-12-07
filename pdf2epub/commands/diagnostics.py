@@ -7,7 +7,6 @@ readiness reports or attempting to repair checkpoints.
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -23,11 +22,9 @@ from pdf2epub.ocr_consensus import (
     secondary_backend_name,
 )
 from pdf2epub.ocr_progress import assess_progress
-from pdf2epub.pipeline_policy import PDF_PIPELINE_KINDS, PipelinePolicy
+from pdf2epub.pipeline_policy import PipelinePolicy
 from pdf2epub.workflow_stages import (
     HTML_WORKFLOW_STAGES,
-    NOVEL_WORKFLOW_STAGES,
-    TEX_WORKFLOW_STAGES,
     workflow_stages_for,
 )
 from pdf2epub.refine.pdf_evidence import is_native_text_source

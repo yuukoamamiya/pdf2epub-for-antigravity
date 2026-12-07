@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
-import pdf2epub.build_epub
 import pdf2epub.commands.pdf as pdf_commands
 from pdf2epub.commands.registry import register_command_parsers
 

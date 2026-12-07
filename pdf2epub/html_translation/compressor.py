@@ -9,7 +9,7 @@ Uses lxml for all DOM operations, outputs XHTML-compliant XML.
 
 import re
 from html import escape
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, List, Tuple, Any
 from lxml import etree
 from lxml import html as lxml_html
 from loguru import logger

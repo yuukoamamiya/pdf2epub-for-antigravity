@@ -9,15 +9,12 @@ the one ``status`` reports.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 from pathlib import Path
 
 import pytest
 
 from pdf2epub.commands.diagnostics import build_status
 from pdf2epub.commands.registry import register_command_parsers
-from pdf2epub.ocr_progress import new_progress
 from pdf2epub.workflow_stages import (
     HTML_WORKFLOW_STAGES,
     NOVEL_WORKFLOW_STAGES,

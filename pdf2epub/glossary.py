@@ -8,7 +8,6 @@ directory so a translation run is reproducible.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from dataclasses import dataclass, field
 from functools import lru_cache

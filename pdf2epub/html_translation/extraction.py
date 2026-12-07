@@ -9,7 +9,6 @@ from loguru import logger
 
 from .compressed_cache import CompressedExtractionCache
 from .epub_parser import EPUBResourceNotFoundError
-from .unit_files import HTMLUnitStore, HTMLUnitWorkspace
 from .package_identity import MAPPING_SCHEMA_VERSION, unit_id_for_package_path, validate_package_relative_path
 from pdf2epub.batching_service import batching_config
 from pdf2epub.workflow_contracts import atomic_write_json
@@ -120,7 +119,6 @@ class HTMLExtractionPreparer:
             Number of files extracted
         """
         import json
-        from pdf2epub.batching_service import batching_config
         from .compressor import HTMLCompressor
         from .verified_compactor import VerifiedCompactor
 

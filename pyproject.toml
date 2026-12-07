@@ -13,7 +13,6 @@ keywords = ["antigravity", "gemini", "pdf2epub", "ocr", "epub", "chandra", "japa
 dependencies = [
     "pyyaml>=6.0.2",
     "defusedxml>=0.7.1",
-    "pypdf>=5.4.0",
     # Chandra is the default primary OCR and uses an OpenAI-compatible client.
     "openai>=1.102.0",
     "pymupdf>=1.25.4",
@@ -22,7 +21,6 @@ dependencies = [
     "loguru>=0.7.3",
     "markdown>=3.8.2",
     "tiktoken>=0.11.0",
-    "regex>=2024.0.0",
     "langdetect>=1.0.9",
     "unicodeitplus>=0.3.1",
     "latex2mathml>=3.78.1",
@@ -32,8 +30,6 @@ dependencies = [
     "tinycss2>=1.2.1",
     "cssselect2>=0.7.0",
     "mobi>=0.4.1",
-    "pikepdf>=10.3.0",
-    "rapidfuzz>=3.14.3",
     "json-repair>=0.39.0",
     "tqdm>=4.66.0",
 ]
@@ -44,9 +40,6 @@ Repository = "https://github.com/yuukoamamiya/pdf2epub-for-antigravity.git"
 "Upstream Repository" = "https://github.com/ShenSheiBot/pdf2epub"
 
 [project.optional-dependencies]
-semantic = [
-    "sentence-transformers>=2.2.0",
-]
 ocr-chandra = [
     "openai>=1.102.0",
 ]
@@ -83,7 +76,7 @@ line-length = 120
 # names and invalid exceptions.  Broader style rules are added one at a time
 # after the existing code is clean; never turn on a rule set that requires a
 # blanket autofix.
-select = ["E9", "F63", "F7", "F82"]
+select = ["E9", "F401", "F63", "F7", "F811", "F82", "B033", "B904", "PERF102"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

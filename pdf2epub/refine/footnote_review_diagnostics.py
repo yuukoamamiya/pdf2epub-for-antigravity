@@ -1,7 +1,6 @@
 """Read-only cost and coverage summary for existing footnote review artifacts."""
 from __future__ import annotations
 
-import hashlib
 import json
 from collections import Counter, defaultdict
 from pathlib import Path

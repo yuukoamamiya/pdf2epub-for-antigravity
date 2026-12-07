@@ -1,6 +1,5 @@
 """Public planning services for scoped Subagent work batches."""
 from __future__ import annotations
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional

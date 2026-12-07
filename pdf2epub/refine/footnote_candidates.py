@@ -32,7 +32,6 @@ from .footnote_signals import (
     _NATIVE_SUP_MARKER_RE,
     _NUMERIC_ONLY_RE,
     _FURNITURE_LABEL_RE,
-    leading_footnote_key as _leading_footnote_key,
     leading_footnote_marker as _leading_footnote_marker,
 )
 from .layout_evidence import (

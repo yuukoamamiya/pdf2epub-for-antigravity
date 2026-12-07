@@ -13,7 +13,6 @@ from pdf2epub.entity_context import (
     prepare_entity_subagent_task,
     record_completed_entity_snapshot,
 )
-from pdf2epub.entity_extractor import create_entity_template
 from pdf2epub.ocr_consensus import validate_ocr_config
 from pdf2epub.tex_translation.arxiv import (
     _ArxivRedirectHandler,

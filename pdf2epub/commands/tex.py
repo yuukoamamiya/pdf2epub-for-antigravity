@@ -18,7 +18,6 @@ def translate_arxiv_command(args):
     from pdf2epub.subagent_runtime import estimate_tokens, resolve_subagent_model
     from pdf2epub.workflow_contracts import (
         atomic_write_json,
-        atomic_write_text,
         load_json_object,
         sha256_file,
     )

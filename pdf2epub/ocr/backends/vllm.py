@@ -4,7 +4,7 @@
 import os
 import base64
 from pathlib import Path
-from typing import Optional, Dict, Any
+from typing import Optional, Dict
 import anthropic
 from google import genai
 from google.genai.types import Part
@@ -15,11 +15,7 @@ import yaml
 import numpy as np
 from loguru import logger
 
-from pdf2epub.utils.logging_config import configure_logging
 from ..illustration_extractor import extract_illustrations
-
-# Configure logger
-logger = configure_logging()
 
 
 class OCRClient:

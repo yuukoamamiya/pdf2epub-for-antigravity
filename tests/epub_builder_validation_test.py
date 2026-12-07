@@ -23,7 +23,7 @@ from pdf2epub.build_epub import (
 )
 from pdf2epub.epub.builder import EpubBuilder
 from pdf2epub.epub.converter import ContentConverter
-from pdf2epub.workflow_contracts import MARKDOWN_VALIDATION_SCHEMA_VERSION, markdown_validation_schema_version
+from pdf2epub.workflow_contracts import markdown_validation_schema_version
 
 
 def _set_navigation_binding(entries, mode):

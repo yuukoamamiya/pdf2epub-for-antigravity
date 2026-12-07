@@ -1,7 +1,6 @@
 """Single-unit and full-book HTML translation validation and checkpointing."""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass

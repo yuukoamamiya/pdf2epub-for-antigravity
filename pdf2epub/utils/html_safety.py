@@ -37,7 +37,7 @@ _ALLOWED_ATTRIBUTES = {
     "charset", "content", "http-equiv",
     "accent", "align", "bevelled", "close", "columnalign", "columnlines",
     "columnspacing", "crossout", "denomalign", "depth", "displaystyle",
-    "encoding", "fence", "height", "href", "id", "infixlinebreakstyle",
+    "encoding", "fence", "infixlinebreakstyle",
     "largeop", "length", "linethickness", "location", "lspace", "mathbackground",
     "mathcolor", "mathsize", "mathvariant", "maxsize", "minsize", "movablelimits",
     "notation", "numalign", "open", "rowalign", "rowlines", "rowspacing",

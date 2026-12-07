@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from pdf2epub.refine.footnote_apply import _write_failure
-from pdf2epub.refine.footnote_source import markdown_inventory
 from pdf2epub.refine.footnote_versions import (
     capture_last_good,
     mark_apply_running,

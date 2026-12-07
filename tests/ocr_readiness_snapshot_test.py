@@ -16,7 +16,6 @@ from pdf2epub.refine.footnote_prepare import prepare_footnote_candidates
 from pdf2epub.refine.footnote_status import footnote_normalization_status
 from pdf2epub.refine.footnote_validation import validate_footnote_decisions
 from pdf2epub.utils.fingerprints import pages_fingerprint
-from pdf2epub.workflow_contracts import MARKDOWN_VALIDATION_SCHEMA_VERSION
 
 
 def _configure_readiness(monkeypatch, output_dir: Path, config: dict) -> None:

@@ -163,7 +163,7 @@ def test_anchor_matching_does_not_strip_literal_asterisks_or_identifier_undersco
 
 
 def test_math_and_superscript_text_is_retained_in_source_projection():
-    from pdf2epub.markdown_to_html import convert_markdown_to_html, markdown_visible_text
+    from pdf2epub.markdown_to_html import convert_markdown_to_html
     from pdf2epub.epub.converter import visible_heading_text
     import re
 

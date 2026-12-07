@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from pdf2epub.workflow_contracts import sha256_file
 import json
 from pathlib import Path

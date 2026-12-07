@@ -1,6 +1,4 @@
 from pathlib import Path
-import yaml
-import pytest
 
 from pdf2epub.glossary import (
     load_glossary,
