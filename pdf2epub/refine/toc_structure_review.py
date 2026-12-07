@@ -5,7 +5,6 @@ or hierarchy. The reviewer owns those decisions and the tree remains canonical.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -17,7 +16,11 @@ from pdf2epub.toc_model import (
     normalize_toc_source_label,
     validate_toc_node_identities,
 )
-from pdf2epub.workflow_contracts import atomic_write_json
+from pdf2epub.workflow_contracts import (
+    atomic_write_json,
+    sha256_bytes as _sha,
+    sha256_file as _file_sha,
+)
 from pdf2epub.numbering import standalone_number_label
 from .heading_ranges import atx_heading_level, source_range_matches_title
 
@@ -34,18 +37,6 @@ _EMPHASIS_OPEN = re.compile(r"^\s*(\*\*?|__?)\s*\S.*$")
 _EMPHASIS_CLOSE = re.compile(r".*\S\s*(\*\*?|__?)\s*$")
 _MARKDOWN_LIST = re.compile(r"^\s{0,3}(?:[-+*]\s+|\d+[.)]\s+|\[\^.+?\]:\s*)")
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def _file_sha(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _json(path: Path) -> Any:

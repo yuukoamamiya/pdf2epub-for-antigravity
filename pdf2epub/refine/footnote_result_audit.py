@@ -16,6 +16,7 @@ from typing import Any, Callable, Mapping, MutableMapping, Sequence
 from ..footnote_keys import canonical_numeric_label, printed_label_from_key
 from ..footnote_markdown import collect_footnote_definition_blocks
 from ..footnote_normalization import _note_section_ranges
+from ..workflow_contracts import sha256_text as _sha
 from .endnote_review import _inside_inline_code_or_math
 from .endnote_scopes import markdown_fence_mask
 from .footnote_structure import FOOTNOTE_STRUCTURE_EXEMPT_TYPES
@@ -30,10 +31,8 @@ _UNICODE_SUP_RE = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+")
 _BRACKET_REF_RE = re.compile(r"(?<!\!)\[(?P<key>\d{1,3})\](?!\s*\()")
 _RAW_DEF_RE = re.compile(r"^\s{0,3}(?:[-*+]\s+)?(?:\[(?P<bracket>\d{1,3})\]|(?P<num>\d{1,3})[.)])\s+(?P<body>\S.*)$")
 _DIGIT_MAP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+_INLINE_CODE_DELIM_RE = re.compile(r"(?<!\\)(`+)(?!`)")
+_INLINE_MATH_DELIM_RE = re.compile(r"(?<!\\)(\$\$|(?<!\$)\$(?!\$))")
 
 
 def _visible(text: str, *, mask_inline_code_and_math: bool = True) -> str:
@@ -48,10 +47,7 @@ def _visible(text: str, *, mask_inline_code_and_math: bool = True) -> str:
     for line in text.splitlines():
         chars = list(line)
         spans: list[tuple[int, int]] = []
-        for delimiter_re in (
-            re.compile(r"(?<!\\)(`+)(?!`)"),
-            re.compile(r"(?<!\\)(\$\$|(?<!\$)\$(?!\$))"),
-        ):
+        for delimiter_re in (_INLINE_CODE_DELIM_RE, _INLINE_MATH_DELIM_RE):
             opened: tuple[str, int] | None = None
             for match in delimiter_re.finditer(line):
                 delimiter = match.group(1)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
@@ -81,38 +82,56 @@ def _attach_visual_evidence(
     }
 
 
+@dataclass(frozen=True)
+class FootnoteReportOptions:
+    source_kind: str
+    evidence_mode: str
+    footnote_mode: str
+    configured_footnote_mode: str
+    footnote_mode_source: str
+    bottom_ratio: float
+    bottom_intersection_ratio: float
+    context_blocks: int
+    auto_accept: bool
+    native_max_font_ratio: float
+
+
+@dataclass(frozen=True)
+class FootnoteScanSummary:
+    consensus_review_pages: Iterable[int]
+    sidecar_hashes: Mapping[str, str]
+    secondary_sidecar_hashes: Mapping[str, str]
+    page_reports: list[dict[str, Any]]
+    review_pages: set[int]
+    soft_continuation_context_count: int
+    soft_continuation_context_pages: set[int]
+    bottom_detection: Mapping[str, int]
+    suspected_missed_pages: set[int]
+    structure_excluded_pages: list[dict[str, Any]]
+    native_font_profile: Optional[Mapping[str, Any]] = None
+
+
 def build_footnote_report(
     output_dir: Path,
     *,
-    source_kind: str,
-    evidence_mode: str,
-    footnote_mode: str,
-    configured_footnote_mode: str,
-    footnote_mode_source: str,
-    bottom_ratio: float,
-    bottom_intersection_ratio: float,
-    context_blocks: int,
-    auto_accept: bool,
-    native_max_font_ratio: float,
-    consensus_review_pages: Iterable[int],
-    sidecar_hashes: Mapping[str, str],
-    secondary_sidecar_hashes: Mapping[str, str],
-    page_reports: list[dict[str, Any]],
-    review_pages: set[int],
-    soft_continuation_context_count: int,
-    soft_continuation_context_pages: set[int],
-    bottom_detection: Mapping[str, int],
-    suspected_missed_pages: set[int],
-    structure_excluded_pages: list[dict[str, Any]],
-    native_font_profile: Optional[Mapping[str, Any]],
-    config: Optional[Mapping[str, Any]],
+    options: FootnoteReportOptions,
+    scan: FootnoteScanSummary,
+    config: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Attach final evidence, summarize counts, and atomically write JSON."""
+    page_reports = scan.page_reports
+    review_pages = scan.review_pages
+    sidecar_hashes = scan.sidecar_hashes
     page_reports.sort(key=lambda item: item["page"])
+    page_reports_by_page = {
+        int(row["page"]): row
+        for row in page_reports
+        if isinstance(row, dict) and "page" in row
+    }
     continuation_chains = build_linked_continuation_windows(page_reports)
     for chain in continuation_chains:
         for ref in chain.get("candidate_refs", []):
-            page_report = next((row for row in page_reports if int(row.get("page", -1)) == int(ref.get("page", -2))), None)
+            page_report = page_reports_by_page.get(int(ref.get("page", -2)))
             if not isinstance(page_report, dict):
                 continue
             for candidate in page_report.get("candidates", []) or []:
@@ -142,7 +161,7 @@ def build_footnote_report(
         )
     continuation_reviews = (
         build_missing_continuation_reviews(page_reports, page_count=page_count)
-        if footnote_mode != "disabled"
+        if options.footnote_mode != "disabled"
         else []
     )
     for window in cross_page_windows:
@@ -179,29 +198,29 @@ def build_footnote_report(
     report = {
         "schema_version": FOOTNOTE_PREPARE_SCHEMA_VERSION,
         "source_dir": "pages",
-        "source_kind": source_kind,
-        "ocr_evidence_mode": evidence_mode,
-        "footnote_mode": footnote_mode,
-        "configured_footnote_mode": configured_footnote_mode,
-        "footnote_mode_source": footnote_mode_source,
+        "source_kind": options.source_kind,
+        "ocr_evidence_mode": options.evidence_mode,
+        "footnote_mode": options.footnote_mode,
+        "configured_footnote_mode": options.configured_footnote_mode,
+        "footnote_mode_source": options.footnote_mode_source,
         "warnings": footnote_mode_warnings(
             output_dir,
             config,
             resolution={
-                "configured": configured_footnote_mode,
-                "effective": footnote_mode,
-                "source": footnote_mode_source,
+                "configured": options.configured_footnote_mode,
+                "effective": options.footnote_mode,
+                "source": options.footnote_mode_source,
             },
         ),
-        "bottom_ratio": bottom_ratio,
-        "bottom_intersection_ratio": bottom_intersection_ratio,
-        "context_blocks": context_blocks,
-        "auto_accept": auto_accept,
-        "native_max_font_ratio": native_max_font_ratio,
-        "native_font_profile": dict(native_font_profile or {}),
-        "consensus_visual_review_pages": sorted({int(page) for page in consensus_review_pages}),
+        "bottom_ratio": options.bottom_ratio,
+        "bottom_intersection_ratio": options.bottom_intersection_ratio,
+        "context_blocks": options.context_blocks,
+        "auto_accept": options.auto_accept,
+        "native_max_font_ratio": options.native_max_font_ratio,
+        "native_font_profile": dict(scan.native_font_profile or {}),
+        "consensus_visual_review_pages": sorted({int(page) for page in scan.consensus_review_pages}),
         "sidecar_sha256": dict(sidecar_hashes),
-        "secondary_sidecar_sha256": dict(secondary_sidecar_hashes),
+        "secondary_sidecar_sha256": dict(scan.secondary_sidecar_hashes),
         "evidence_receipt": build_evidence_receipt(output_dir, config).to_dict(),
         "pages": page_reports,
         "cross_page_windows": cross_page_windows,
@@ -211,12 +230,12 @@ def build_footnote_report(
         "review_pages": sorted(review_pages),
         "high_confidence_candidate_count": high_confidence_count,
         "review_candidate_count": review_count,
-        "soft_continuation_context_count": soft_continuation_context_count,
-        "soft_continuation_context_pages": sorted(soft_continuation_context_pages),
-        "bottom_detection": dict(bottom_detection),
-        "suspected_missed_count": int(bottom_detection.get("suspected_missed_count", 0)),
-        "suspected_missed_pages": sorted(suspected_missed_pages),
-        "structure_excluded_pages": structure_excluded_pages,
+        "soft_continuation_context_count": scan.soft_continuation_context_count,
+        "soft_continuation_context_pages": sorted(scan.soft_continuation_context_pages),
+        "bottom_detection": dict(scan.bottom_detection),
+        "suspected_missed_count": int(scan.bottom_detection.get("suspected_missed_count", 0)),
+        "suspected_missed_pages": sorted(scan.suspected_missed_pages),
+        "structure_excluded_pages": scan.structure_excluded_pages,
         "structure_exempt_unit_types": sorted(FOOTNOTE_STRUCTURE_EXEMPT_TYPES),
         "visual_evidence": visual["visual_evidence"],
         "visual_audit_manifest": visual_audit_manifest["path"]
@@ -229,4 +248,9 @@ def build_footnote_report(
     return report
 
 
-__all__ = ["FOOTNOTE_PREPARE_SCHEMA_VERSION", "build_footnote_report"]
+__all__ = [
+    "FOOTNOTE_PREPARE_SCHEMA_VERSION",
+    "FootnoteReportOptions",
+    "FootnoteScanSummary",
+    "build_footnote_report",
+]

@@ -8,6 +8,7 @@ is a safe resumable checkpoint.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -66,7 +67,14 @@ def schema_major_matches(recorded: Any, current: Any) -> bool:
     return recorded_major is not None and recorded_major == current_major
 
 
-from functools import lru_cache
+def sha256_bytes(data: bytes) -> str:
+    """Return the hexadecimal SHA-256 digest of raw bytes."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_text(text: str, *, encoding: str = "utf-8") -> str:
+    """Return the hexadecimal SHA-256 digest of encoded text."""
+    return hashlib.sha256(text.encode(encoding)).hexdigest()
 
 
 @lru_cache(maxsize=4096)

@@ -550,20 +550,25 @@ def validate_page_furniture_repair(
     if not reference_dir.is_dir() or not translated_dir.is_dir():
         raise ValueError("Repair reference or translated directory is missing")
 
-    from .markdown_subagent_validation import validate_markdown_subagent
+    from .markdown_subagent_validation import (
+        MarkdownValidationRequest,
+        validate_markdown_subagent,
+    )
 
     report = validate_markdown_subagent(
-        output_dir,
-        REPAIR_TASK,
-        reference_dir,
-        translated_dir,
-        structural_patterns=(
-            r"^#{1,6}\s",
-            r"!\[[^\]]*\]\([^)]+\)",
-            r"\[\^[^\]]+\]",
-        ),
-        file_roles=file_roles,
-        validate_footnote_normalization=False,
+        MarkdownValidationRequest(
+            output_dir=output_dir,
+            task=REPAIR_TASK,
+            source_dir=reference_dir,
+            target_dir=translated_dir,
+            structural_patterns=(
+                r"^#{1,6}\s",
+                r"!\[[^\]]*\]\([^)]+\)",
+                r"\[\^[^\]]+\]",
+            ),
+            file_roles=file_roles,
+            validate_footnote_normalization=False,
+        )
     )
     snapshot_dir = output_dir / str(manifest.get("snapshot_dir", ""))
     snapshot_hashes = manifest.get("snapshot_sha256", {})

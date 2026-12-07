@@ -23,6 +23,8 @@ from .footnote_page_scan import FootnoteScanState, scan_footnote_page
 from .footnote_font_evidence import native_font_profile
 from .footnote_report import (
     FOOTNOTE_PREPARE_SCHEMA_VERSION,
+    FootnoteReportOptions,
+    FootnoteScanSummary,
     build_footnote_report,
 )
 from .footnote_structure import FOOTNOTE_STRUCTURE_EXEMPT_TYPES, load_refined_units
@@ -140,27 +142,31 @@ def prepare_footnote_candidates(
 
     return build_footnote_report(
         output_dir,
-        source_kind=source_kind,
-        evidence_mode=evidence_mode,
-        footnote_mode=mode_resolution["effective"],
-        configured_footnote_mode=mode_resolution["configured"],
-        footnote_mode_source=mode_resolution["source"],
-        bottom_ratio=options.bottom_ratio,
-        bottom_intersection_ratio=options.bottom_intersection_ratio,
-        context_blocks=options.context_blocks,
-        auto_accept=options.auto_accept,
-        native_max_font_ratio=options.native_max_font_ratio,
-        consensus_review_pages=consensus_review_pages,
-        sidecar_hashes=sidecar_hashes,
-        secondary_sidecar_hashes=secondary_sidecar_hashes,
-        page_reports=page_reports,
-        review_pages=review_pages,
-        soft_continuation_context_count=soft_continuation_context_count,
-        soft_continuation_context_pages=soft_continuation_context_pages,
-        bottom_detection=bottom_detection_totals,
-        suspected_missed_pages=suspected_missed_pages,
-        structure_excluded_pages=structure_excluded_pages,
-        native_font_profile=native_profile,
+        options=FootnoteReportOptions(
+            source_kind=source_kind,
+            evidence_mode=evidence_mode,
+            footnote_mode=mode_resolution["effective"],
+            configured_footnote_mode=mode_resolution["configured"],
+            footnote_mode_source=mode_resolution["source"],
+            bottom_ratio=options.bottom_ratio,
+            bottom_intersection_ratio=options.bottom_intersection_ratio,
+            context_blocks=options.context_blocks,
+            auto_accept=options.auto_accept,
+            native_max_font_ratio=options.native_max_font_ratio,
+        ),
+        scan=FootnoteScanSummary(
+            consensus_review_pages=consensus_review_pages,
+            sidecar_hashes=sidecar_hashes,
+            secondary_sidecar_hashes=secondary_sidecar_hashes,
+            page_reports=page_reports,
+            review_pages=review_pages,
+            soft_continuation_context_count=soft_continuation_context_count,
+            soft_continuation_context_pages=soft_continuation_context_pages,
+            bottom_detection=bottom_detection_totals,
+            suspected_missed_pages=suspected_missed_pages,
+            structure_excluded_pages=structure_excluded_pages,
+            native_font_profile=native_profile,
+        ),
         config=config,
     )
 

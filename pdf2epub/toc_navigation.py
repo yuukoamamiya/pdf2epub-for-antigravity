@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Mapping, Optional, Sequence
 import html
 
 from .toc_model import toc_node_id
+
+_HEADING_BLOCK_RE = re.compile(r"<(h[1-6]|p)([^>]*)>(.*?)</\1>", re.I | re.S)
 
 
 @dataclass(frozen=True)
@@ -348,14 +351,12 @@ def validate_navigation_rendering(
                 from .epub.converter import ContentConverter
                 from .epub.converter import visible_heading_text
 
-                heading_pattern = re.compile(r"<(h[1-6]|p)([^>]*)>(.*?)</\1>", re.I | re.S)
-
                 def visible(value: str) -> str:
                     return visible_heading_text(value)
 
                 expected_title = (expected_node.expected_title or expected_node.title) if expected_node else (node.expected_title or node.title)
                 matches = ContentConverter._subchapter_anchor_candidates(
-                    "".join(heading_blocks[filename]), visible(expected_title), heading_pattern, visible
+                    "".join(heading_blocks[filename]), visible(expected_title), _HEADING_BLOCK_RE, visible
                 )
                 anchor_pattern = re.compile(rf'(?<![\w:-])id=["\']{re.escape(fragment)}["\']', re.I)
                 landed = any(
@@ -390,7 +391,7 @@ def validate_navigation_rendering(
                         candidate
                         for blocks in heading_blocks.values()
                         for candidate in ContentConverter._subchapter_anchor_candidates(
-                            "".join(blocks), visible(expected_title), heading_pattern, visible
+                            "".join(blocks), visible(expected_title), _HEADING_BLOCK_RE, visible
                         )
                     ]
                     eligible_count = sum(1 for rank, _match in all_candidates if rank[0] < 3)

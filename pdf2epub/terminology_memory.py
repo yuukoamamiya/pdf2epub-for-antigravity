@@ -15,7 +15,7 @@ from typing import Any, Iterable, Mapping
 
 from pdf2epub.glossary import _normalize_match_text
 from pdf2epub.subagent_dispatch import build_assignment_sha256
-from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+from pdf2epub.workflow_contracts import atomic_write_json, sha256_bytes, sha256_file
 
 
 def _canonical(value: Any) -> bytes:
@@ -23,7 +23,7 @@ def _canonical(value: Any) -> bytes:
 
 
 def _sha(value: Any) -> str:
-    return hashlib.sha256(_canonical(value)).hexdigest()
+    return sha256_bytes(_canonical(value))
 
 
 def _file_sha(path: Path) -> str:

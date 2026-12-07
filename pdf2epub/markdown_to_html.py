@@ -22,6 +22,8 @@ from .footnote_markdown import collect_footnote_definition_blocks
 # Footnote normalization may suffix repeated local keys (for example
 # ``[^1-2]``). Keep the key grammar in sync with the scanner and splitter.
 FOOTNOTE_KEY_PATTERN = r"[\w-]+"
+_FOOTNOTE_REF_RE = re.compile(rf'\[\^({FOOTNOTE_KEY_PATTERN})\](?!:)')
+_PAGE_NOTE_KEY_RE = re.compile(r"^(\d+)n(\d+)$")
 FOOTNOTE_SYNTAX_RE = re.compile(
     rf'\[\^({FOOTNOTE_KEY_PATTERN})\](?!:)|^\[\^({FOOTNOTE_KEY_PATTERN})\]:',
     re.MULTILINE,
@@ -636,6 +638,28 @@ def preprocess_markdown(markdown_content: str, footnote_manager=None, source_cha
     return markdown_content
 
 
+def _replace_footnote_refs_in_line(
+    line: str,
+    footnote_manager,
+    source_chapter: str,
+    line_num: int,
+    reference_occurrence_in_file: dict[str, int],
+) -> str:
+    def replace_ref(match: re.Match[str]) -> str:
+        fn_key = match.group(1)
+        page_note_match = _PAGE_NOTE_KEY_RE.match(fn_key)
+        counter_key = page_note_match.group(2) if page_note_match else fn_key
+        reference_occurrence_in_file[counter_key] = reference_occurrence_in_file.get(counter_key, 0) + 1
+        return footnote_manager.get_footnote_html(
+            fn_key,
+            source_chapter,
+            line_num=line_num,
+            occurrence_in_file=reference_occurrence_in_file[counter_key],
+        ) or match.group(0)
+
+    return _FOOTNOTE_REF_RE.sub(replace_ref, line)
+
+
 def preprocess_footnotes_local(markdown_content: str, footnote_manager, source_chapter: str) -> str:
     """
     Process footnotes in LOCAL mode with multi-part chapter support.
@@ -681,23 +705,12 @@ def preprocess_footnotes_local(markdown_content: str, footnote_manager, source_c
             )
         else:
             # Process footnote references [^key]
-            def replace_ref(match):
-                fn_key = match.group(1)
-                page_note_match = re.match(r"^(\d+)n(\d+)$", fn_key)
-                counter_key = page_note_match.group(2) if page_note_match else fn_key
-                reference_occurrence_in_file[counter_key] = reference_occurrence_in_file.get(counter_key, 0) + 1
-                return footnote_manager.get_footnote_html(
-                    fn_key,
-                    source_chapter,
-                    line_num=line_num,
-                    occurrence_in_file=reference_occurrence_in_file[counter_key],
-                ) or match.group(0)
-
-            # Replace footnote references
-            line = re.sub(
-                rf'\[\^({FOOTNOTE_KEY_PATTERN})\](?!:)',
-                replace_ref,
+            line = _replace_footnote_refs_in_line(
                 line,
+                footnote_manager,
+                source_chapter,
+                line_num,
+                reference_occurrence_in_file,
             )
 
             # Replace backticks with proper apostrophes/quotes
@@ -758,22 +771,12 @@ def preprocess_footnotes_global(markdown_content: str, footnote_manager, source_
             )
             continue
 
-        def replace_ref(match):
-            fn_key = match.group(1)
-            page_note_match = re.match(r"^(\d+)n(\d+)$", fn_key)
-            counter_key = page_note_match.group(2) if page_note_match else fn_key
-            reference_occurrence_in_file[counter_key] = reference_occurrence_in_file.get(counter_key, 0) + 1
-            return footnote_manager.get_footnote_html(
-                fn_key,
-                source_chapter,
-                line_num=line_num,
-                occurrence_in_file=reference_occurrence_in_file[counter_key],
-            ) or match.group(0)
-
-        line = re.sub(
-            rf'\[\^({FOOTNOTE_KEY_PATTERN})\](?!:)',
-            replace_ref,
+        line = _replace_footnote_refs_in_line(
             line,
+            footnote_manager,
+            source_chapter,
+            line_num,
+            reference_occurrence_in_file,
         )
         processed_lines.append(line)
 

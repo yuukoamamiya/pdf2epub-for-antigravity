@@ -4,13 +4,36 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from .batching_service import markdown_files
 from .document_roles import TRANSLATION_SPECIAL_ROLES
 from .document_roles import resolve_translation_file_role
 from .footnote_normalization import endnote_definition_keys
 from .subagent_safety import protected_workspace_changes
+
+
+@dataclass(frozen=True)
+class MarkdownValidationRequest:
+    output_dir: Path
+    task: str
+    source_dir: Path
+    target_dir: Path
+    structural_patterns: Iterable[str] = ()
+    create_validated_copy: bool = True
+    file_roles: Mapping[str, str] | None = None
+    file_role_sources: Mapping[str, Mapping[str, Any]] | None = None
+    validate_footnote_normalization: bool = False
+    fix_reference_headings: bool = False
+    selected_files: Iterable[str] | None = None
+    target_language: str | None = None
+    allow_review_warnings: bool = False
+    human_decision_id: str | None = None
+    protected_toc_titles: Iterable[str] | None = ()
+    continuation_toc_titles: Mapping[str, Iterable[str]] | None = None
+    dynamic_terminology_config: Mapping[str, Any] | None = None
+    require_footnote_semantic_review: bool = False
+    pre_persist_hook: Callable[[dict[str, Any]], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -90,10 +113,10 @@ def _manifest_snapshot(output_dir: Path, task: str) -> ManifestReviewSnapshot:
 
 
 def load_markdown_validation_context(
-    output_dir: Path,
-    task: str,
-    source_dir: Path,
-    target_dir: Path,
+    output_dir: Path | MarkdownValidationRequest,
+    task: str | None = None,
+    source_dir: Path | None = None,
+    target_dir: Path | None = None,
     *,
     structural_patterns: Iterable[str] = (),
     create_validated_copy: bool = True,
@@ -105,10 +128,31 @@ def load_markdown_validation_context(
     target_language: str | None = None,
     allow_review_warnings: bool = False,
     human_decision_id: str | None = None,
-    protected_toc_titles: Iterable[str] = (),
+    protected_toc_titles: Iterable[str] | None = (),
     continuation_toc_titles: Mapping[str, Iterable[str]] | None = None,
     require_footnote_semantic_review: bool = False,
 ) -> MarkdownValidationContext:
+    if isinstance(output_dir, MarkdownValidationRequest):
+        req = output_dir
+        output_dir = req.output_dir
+        task = req.task
+        source_dir = req.source_dir
+        target_dir = req.target_dir
+        structural_patterns = req.structural_patterns
+        create_validated_copy = req.create_validated_copy
+        file_roles = req.file_roles
+        file_role_sources = req.file_role_sources
+        validate_footnote_normalization = req.validate_footnote_normalization
+        fix_reference_headings = req.fix_reference_headings
+        selected_files = req.selected_files
+        target_language = req.target_language
+        allow_review_warnings = req.allow_review_warnings
+        human_decision_id = req.human_decision_id
+        protected_toc_titles = req.protected_toc_titles
+        continuation_toc_titles = req.continuation_toc_titles
+        require_footnote_semantic_review = req.require_footnote_semantic_review
+    if task is None or source_dir is None or target_dir is None:
+        raise ValueError("task, source_dir, and target_dir are required")
     output_dir, source_dir, target_dir = map(Path, (output_dir, source_dir, target_dir))
     all_sources = markdown_files(source_dir)
     selected = None if selected_files is None else {str(name) for name in selected_files}
@@ -234,7 +278,7 @@ def load_markdown_validation_context(
                             expected_by_file[bf] = frozenset(global_keys | skeys)
                 except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
                     pass
-    titles = tuple(dict.fromkeys(str(t).strip() for t in protected_toc_titles if str(t).strip()))
+    titles = tuple(dict.fromkeys(str(t).strip() for t in (protected_toc_titles or ()) if str(t).strip()))
     continuation = {
         str(name): frozenset(str(t).strip() for t in values if str(t).strip())
         for name, values in (continuation_toc_titles or {}).items()

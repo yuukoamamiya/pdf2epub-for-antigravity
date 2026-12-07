@@ -38,6 +38,9 @@ from .toc_navigation import (
 )
 
 
+_HEADING_BLOCK_RE = re.compile(r'<(h[1-6]|p)([^>]*)>(.*?)</\1>', re.I | re.S)
+
+
 @dataclass
 class BuildEpubConfig:
     """Configuration for EPUB building."""
@@ -328,12 +331,11 @@ def add_subchapter_anchors_to_parts(
         if source_occurrence is not None or source_match_count is not None:
             from .epub.converter import visible_heading_text
 
-            heading_pattern = re.compile(r'<(h[1-6]|p)([^>]*)>(.*?)</\1>', re.I | re.S)
             candidates_by_part = []
             global_matches = []
             for part_index, (_filename, html_content) in enumerate(rendered_parts):
                 candidates = converter._subchapter_anchor_candidates(
-                    html_content, title, heading_pattern, visible_heading_text,
+                    html_content, title, _HEADING_BLOCK_RE, visible_heading_text,
                     expected_visible_title=expected_visible_title,
                 )
                 candidates_by_part.append(candidates)

@@ -1,7 +1,6 @@
 """Bounded public-catalog lookup and safe cover candidate download."""
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import json
 import os
@@ -14,14 +13,12 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from pdf2epub.workflow_contracts import sha256_bytes as _sha
+
 MAX_JSON_BYTES = 1_000_000
 MAX_COVER_BYTES = 10 * 1024 * 1024
 MAX_REDIRECTS = 3
 USER_AGENT = "pdf2epub-metadata/1.0"
-
-
-def _sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def _bounded_int(value: int, low: int, high: int) -> int:

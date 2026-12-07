@@ -770,7 +770,10 @@ def _validate_pdf_markdown_task(args, task: str):
 
 
 def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
-    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+    from pdf2epub.markdown_subagent_validation import (
+        MarkdownValidationRequest,
+        validate_markdown_subagent,
+    )
 
     check_only = bool(getattr(args, "check_only", False))
     if check_only and not getattr(args, "file", None):
@@ -836,49 +839,51 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
             "translate-validate (including --file) is the acceptance gate."
         )
     report = validate_markdown_subagent(
-        output_dir,
-        task,
-        source_dir,
-        target_dir,
-        structural_patterns=(
-            r"^#{1,6}\s",
-            r"!\[[^\]]*\]\([^)]+\)",
-            *( (r"^\d+\\\.\s",) if task == "translate" else () ),
-            *( () if task == "polish" else (r"\[\^[^\]]+\]",) ),
-        ),
-        create_validated_copy=not check_only,
-        file_roles=load_pdf_file_roles(output_dir) if task in {"translate", "polish"} else None,
-        file_role_sources=_pdf_file_role_sources(output_dir) if task in {"translate", "polish"} else None,
-        validate_footnote_normalization=footnote_validation_enabled,
-        fix_reference_headings=task == "translate" and bool(
-            getattr(args, "fix_reference_heading", False)
-        ),
-        selected_files=[selected_file] if selected_file else None,
-        target_language=target_language if task == "translate" else None,
-        protected_toc_titles=(
-            _load_pdf_toc_titles(output_dir) if task == "polish" else None
-        ),
-        continuation_toc_titles=(
-            _load_pdf_continuation_toc_titles(output_dir)
-            if task == "polish"
-            else None
-        ),
-        allow_review_warnings=bool(
-            getattr(args, "allow_review_warnings", False)
-        ),
-        human_decision_id=_human_decision_id(args),
-        dynamic_terminology_config=config if task == "translate" else None,
-        require_footnote_semantic_review=(task == "polish" and footnote_validation_enabled),
-        pre_persist_hook=(
-            lambda candidate_report: _apply_local_toc_heading_binding(
-                output_dir,
-                candidate_report,
-                str(selected_file),
-                target_dir=target_dir,
-            )
-            if task == "translate" and selected_file
-            else None
-        ),
+        MarkdownValidationRequest(
+            output_dir=output_dir,
+            task=task,
+            source_dir=source_dir,
+            target_dir=target_dir,
+            structural_patterns=(
+                r"^#{1,6}\s",
+                r"!\[[^\]]*\]\([^)]+\)",
+                *( (r"^\d+\\\.\s",) if task == "translate" else () ),
+                *( () if task == "polish" else (r"\[\^[^\]]+\]",) ),
+            ),
+            create_validated_copy=not check_only,
+            file_roles=load_pdf_file_roles(output_dir) if task in {"translate", "polish"} else None,
+            file_role_sources=_pdf_file_role_sources(output_dir) if task in {"translate", "polish"} else None,
+            validate_footnote_normalization=footnote_validation_enabled,
+            fix_reference_headings=task == "translate" and bool(
+                getattr(args, "fix_reference_heading", False)
+            ),
+            selected_files=[selected_file] if selected_file else None,
+            target_language=target_language if task == "translate" else None,
+            protected_toc_titles=(
+                _load_pdf_toc_titles(output_dir) if task == "polish" else None
+            ),
+            continuation_toc_titles=(
+                _load_pdf_continuation_toc_titles(output_dir)
+                if task == "polish"
+                else None
+            ),
+            allow_review_warnings=bool(
+                getattr(args, "allow_review_warnings", False)
+            ),
+            human_decision_id=_human_decision_id(args),
+            dynamic_terminology_config=config if task == "translate" else None,
+            require_footnote_semantic_review=(task == "polish" and footnote_validation_enabled),
+            pre_persist_hook=(
+                lambda candidate_report: _apply_local_toc_heading_binding(
+                    output_dir,
+                    candidate_report,
+                    str(selected_file),
+                    target_dir=target_dir,
+                )
+                if task == "translate" and selected_file
+                else None
+            ),
+        )
     )
     selected_scope = bool(getattr(args, "file", None))
     book_outputs_complete = not selected_scope and not report.get("missing")

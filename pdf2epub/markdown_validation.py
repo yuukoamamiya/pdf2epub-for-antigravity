@@ -37,6 +37,10 @@ _CHINESE_TARGET_LANGUAGE_ALIASES = {
 }
 _CJK_CHAR_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
+_REFERENCE_CITE_RE = re.compile(
+    r"\(\d{4}[a-z]?\)|https?://|doi\.org|\b(?:18|19|20)\d{2}[a-z]?\b",
+    re.IGNORECASE,
+)
 _LANGUAGE_AUDIT_MIN_SOURCE_LETTERS = 120
 _LANGUAGE_AUDIT_MIN_TARGET_LETTERS = 80
 _LANGUAGE_AUDIT_MIN_CJK_RATIO = 0.60
@@ -578,11 +582,7 @@ def _strip_trailing_references(text: str) -> str:
             tail = "".join(lines[i:])
             tail_blocks = [b.strip() for b in tail.split("\n\n") if b.strip()]
             if len(tail_blocks) >= 2:
-                cite_re = re.compile(
-                    r"\(\d{4}[a-z]?\)|https?://|doi\.org|\b(?:18|19|20)\d{2}[a-z]?\b",
-                    re.IGNORECASE,
-                )
-                cite_count = sum(1 for b in tail_blocks[1:] if cite_re.search(b))
+                cite_count = sum(1 for b in tail_blocks[1:] if _REFERENCE_CITE_RE.search(b))
                 if cite_count >= 1 and cite_count / max(1, len(tail_blocks) - 1) >= 0.4:
                     return "".join(lines[:i])
             elif len(tail_blocks) == 1:

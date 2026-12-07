@@ -172,7 +172,7 @@ def _write_auto_accepted_validation(output_dir: Path, files: list[str]) -> None:
 
 def ocr_pages_command(args):
     """Handle the ocr-pages subcommand (page-level OCR)."""
-    from pdf2epub.ocr_pages import ocr_full_book_pagewise
+    from pdf2epub.ocr_pages import OCRBookRunOptions, ocr_full_book_pagewise
 
     context = load_book_context(args, "ocr-pages")
     if context is None:
@@ -271,18 +271,20 @@ def ocr_pages_command(args):
         summary = ocr_full_book_pagewise(
             pdf_path=pdf_path,
             output_dir=output_dir,
-            start_page=args.start_page or 1,
-            end_page=args.end_page,
-            backend=backend,
-            api_key=api_key,
-            base_url=base_url,
-            resume=args.resume,
-            config=config,
-            max_workers=max_workers,
-            allow_empty_pages=bool(getattr(args, "allow_empty_pages", False)),
-            retry_pages=retry_pages,
-            allow_slow_secondary=bool(
-                getattr(args, "allow_slow_secondary", False)
+            options=OCRBookRunOptions(
+                start_page=args.start_page or 1,
+                end_page=args.end_page,
+                backend=backend,
+                api_key=api_key,
+                base_url=base_url,
+                resume=args.resume,
+                config=config,
+                max_workers=max_workers,
+                allow_empty_pages=bool(getattr(args, "allow_empty_pages", False)),
+                retry_pages=retry_pages,
+                allow_slow_secondary=bool(
+                    getattr(args, "allow_slow_secondary", False)
+                ),
             ),
         )
 
@@ -572,7 +574,10 @@ def ocr_correct_command(args):
 
 def ocr_correct_validate_command(args):
     """Validate and stage the OCR-correction Subagent output."""
-    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+    from pdf2epub.markdown_subagent_validation import (
+        MarkdownValidationRequest,
+        validate_markdown_subagent,
+    )
     from pdf2epub.ocr_correction import (
         review_images_are_current,
         validate_ocr_correction_reviews,
@@ -678,16 +683,18 @@ def ocr_correct_validate_command(args):
             logger.error(f"Unknown OCR page file: {selected_file}")
             return 1
     report = validate_markdown_subagent(
-        output_dir,
-        "ocr-correct",
-        source_dir,
-        target_dir,
-        # OCR correction may recover a heading/image/footnote line that the
-        # raw OCR omitted.  The specialized review validator below enforces
-        # structural non-loss while allowing such evidence-based additions.
-        structural_patterns=(),
-        selected_files=[selected_file] if selected_file else None,
-        target_language=None,
+        MarkdownValidationRequest(
+            output_dir=output_dir,
+            task="ocr-correct",
+            source_dir=source_dir,
+            target_dir=target_dir,
+            # OCR correction may recover a heading/image/footnote line that the
+            # raw OCR omitted.  The specialized review validator below enforces
+            # structural non-loss while allowing such evidence-based additions.
+            structural_patterns=(),
+            selected_files=[selected_file] if selected_file else None,
+            target_language=None,
+        )
     )
     review_selection = (
         [selected_file]

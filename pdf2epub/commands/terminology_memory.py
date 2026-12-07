@@ -87,7 +87,10 @@ def _read_only_consistency_audits(output_dir, task, manifest, files, config):
             raise ValueError(f"prepared context differs from current projection: {name}")
         if task == "translate":
             from pdf2epub.commands.markdown import _pdf_file_role_sources
-            from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+            from pdf2epub.markdown_subagent_validation import (
+                MarkdownValidationRequest,
+                validate_markdown_subagent,
+            )
             from pdf2epub.pdf_unit_roles import load_pdf_file_roles
 
             try:
@@ -101,11 +104,18 @@ def _read_only_consistency_audits(output_dir, task, manifest, files, config):
                     else None
                 )
             report = validate_markdown_subagent(
-                output_dir, task, source_dir, target_dir,
-                structural_patterns=(r"^#{1,6}\s", r"!\[[^\]]*\]\([^)]+\)", r"^\d+\\\.\s", r"\[\^[^\]]+\]"),
-                create_validated_copy=False, selected_files=[name], target_language=target_language,
-                file_roles=file_roles,
-                file_role_sources=file_role_sources,
+                MarkdownValidationRequest(
+                    output_dir=output_dir,
+                    task=task,
+                    source_dir=source_dir,
+                    target_dir=target_dir,
+                    structural_patterns=(r"^#{1,6}\s", r"!\[[^\]]*\]\([^)]+\)", r"^\d+\\\.\s", r"\[\^[^\]]+\]"),
+                    create_validated_copy=False,
+                    selected_files=[name],
+                    target_language=target_language,
+                    file_roles=file_roles,
+                    file_role_sources=file_role_sources,
+                )
             )
         else:
             from pdf2epub.html_translation.translation_validation import (

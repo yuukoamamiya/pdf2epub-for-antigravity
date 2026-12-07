@@ -39,15 +39,14 @@ NUMBERED_PUNCT_DEF_RE = re.compile(
 _TERMINAL_PUNCTUATION = frozenset(". ! ? 。 ！ ？ ” ’ \" '".split())
 _MARKDOWN_HEADING_RE = re.compile(r"^#{1,6}\s+\S")
 _INLINE_SUP_RE = re.compile(r" {2,}<sup\b[^>]*>[ \t]*(?P<key>\d+)[ \t]*</sup>[ \t]+", re.IGNORECASE)
+_INLINE_CODE_DELIM_RE = re.compile(r"(?<!\\)(`+)(?!`)")
+_INLINE_MATH_DELIM_RE = re.compile(r"(?<!\\)(\$\$|(?<!\$)\$(?!\$))")
 DECISION_ROLES = frozenset({"definition", "continuation"})
 _UNRESOLVED_ROLES = frozenset({"review_required"})
 
 
 def _inside_inline_code_or_math(line: str, position: int) -> bool:
-    for delimiter_re in (
-        re.compile(r"(?<!\\)(`+)(?!`)"),
-        re.compile(r"(?<!\\)(\$\$|(?<!\$)\$(?!\$))"),
-    ):
+    for delimiter_re in (_INLINE_CODE_DELIM_RE, _INLINE_MATH_DELIM_RE):
         opened: Optional[tuple[str, int]] = None
         for match in delimiter_re.finditer(line):
             delimiter = match.group(1)

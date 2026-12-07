@@ -449,7 +449,9 @@ def test_single_ocr_validate_command_stages_reviewed_anomaly_and_pass_through(
     monkeypatch.setattr(ocr_commands, "_require_complete_ocr_pages", lambda _path: True)
     monkeypatch.setattr("pdf2epub.ocr_correction.review_images_are_current", lambda *_args: True)
 
-    def fake_markdown_validation(_output, _task, source_dir, work_dir, **_kwargs):
+    def fake_markdown_validation(first_arg, *_args, **_kwargs):
+        source_dir = getattr(first_arg, "source_dir", _args[1] if len(_args) >= 2 else None)
+        work_dir = getattr(first_arg, "target_dir", _args[2] if len(_args) >= 3 else None)
         validated = work_dir / "validated"
         validated.mkdir(exist_ok=True)
         import shutil

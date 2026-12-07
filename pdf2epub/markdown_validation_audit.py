@@ -17,6 +17,9 @@ from .utils.ocr_artifacts import clean_ocr_page_artifacts
 from .toc_model import normalize_toc_source_label, toc_title_match_key
 from .markdown_validation_context import MarkdownAuditOptions, MarkdownValidationContext
 
+_ATX_HEADING_RE = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
+_ESCAPED_NUMBER_PROSE_RE = re.compile(r"^(\d+)\\\.\s", re.MULTILINE)
+
 
 def audit_polish_note_integrity(source_text: str, target_text: str) -> list[str]:
     """Catch newly introduced note markers and note text escaping its definition."""
@@ -162,11 +165,9 @@ def audit_structural_markers(
         )
         sequence_changed = False
         if task == "polish" and pattern == r"^#{1,6}\s":
-            heading = re.compile(r"^\s*(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
-
             def signature(text: str) -> list[tuple[int, str]]:
                 result = []
-                for match in heading.finditer(text):
+                for match in _ATX_HEADING_RE.finditer(text):
                     label = toc_title_match_key(
                         normalize_toc_source_label(match.group(0), markdown_source=True)
                     )
@@ -433,9 +434,8 @@ def audit_markdown_file(
                         )
                         continue
                 if task == "translate":
-                    escaped_number_re = re.compile(r"^(\d+)\\\.\s", re.MULTILINE)
-                    source_numbered_prose = escaped_number_re.findall(source_text)
-                    target_numbered_prose = escaped_number_re.findall(target_text)
+                    source_numbered_prose = _ESCAPED_NUMBER_PROSE_RE.findall(source_text)
+                    target_numbered_prose = _ESCAPED_NUMBER_PROSE_RE.findall(target_text)
                     if source_numbered_prose != target_numbered_prose:
                         invalid.append(
                             {

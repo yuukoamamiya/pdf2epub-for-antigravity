@@ -5,7 +5,11 @@ from pdf2epub.refine.footnote_continuation_review import (
     validate_continuation_review_decisions,
 )
 from pdf2epub.refine.footnote_options import footnote_mode_warnings
-from pdf2epub.refine.footnote_report import build_footnote_report
+from pdf2epub.refine.footnote_report import (
+    FootnoteReportOptions,
+    FootnoteScanSummary,
+    build_footnote_report,
+)
 from pdf2epub.refine.footnote_handoff import prepare_footnote_subagent
 from pdf2epub.refine.footnote_unit_contexts import load_footnote_unit_contexts
 from pdf2epub.refine.footnote_validation import validate_footnote_decisions
@@ -155,27 +159,31 @@ def test_report_uses_all_scanned_sidecars_for_last_physical_page(monkeypatch, tm
     page_reports[0]["footnote_regions"] = []
     report = build_footnote_report(
         tmp_path,
-        source_kind="ocr",
-        evidence_mode="single_ocr",
-        footnote_mode="footnotes",
-        configured_footnote_mode="auto",
-        footnote_mode_source="default",
-        bottom_ratio=0.5,
-        bottom_intersection_ratio=0.08,
-        context_blocks=2,
-        auto_accept=True,
-        native_max_font_ratio=0.88,
-        consensus_review_pages=[],
-        sidecar_hashes={"pages/page_001.ocr.json": "a", "pages/page_002.ocr.json": "b"},
-        secondary_sidecar_hashes={},
-        page_reports=page_reports,
-        review_pages=set(),
-        soft_continuation_context_count=0,
-        soft_continuation_context_pages=set(),
-        bottom_detection={},
-        suspected_missed_pages=set(),
-        structure_excluded_pages=[],
-        native_font_profile=None,
+        options=FootnoteReportOptions(
+            source_kind="ocr",
+            evidence_mode="single_ocr",
+            footnote_mode="footnotes",
+            configured_footnote_mode="auto",
+            footnote_mode_source="default",
+            bottom_ratio=0.5,
+            bottom_intersection_ratio=0.08,
+            context_blocks=2,
+            auto_accept=True,
+            native_max_font_ratio=0.88,
+        ),
+        scan=FootnoteScanSummary(
+            consensus_review_pages=[],
+            sidecar_hashes={"pages/page_001.ocr.json": "a", "pages/page_002.ocr.json": "b"},
+            secondary_sidecar_hashes={},
+            page_reports=page_reports,
+            review_pages=set(),
+            soft_continuation_context_count=0,
+            soft_continuation_context_pages=set(),
+            bottom_detection={},
+            suspected_missed_pages=set(),
+            structure_excluded_pages=[],
+            native_font_profile=None,
+        ),
         config=None,
     )
     assert report["continuation_reviews"][0]["pages"] == [1, 2]

@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 """
 Page-wise OCR processing for PDF files.
 
@@ -10,6 +9,7 @@ Supports multiple backends:
 - chandra: the default multimodal page OCR backend
 """
 
+from dataclasses import dataclass
 import json
 import pymupdf as fitz
 from pathlib import Path
@@ -1191,6 +1191,26 @@ def _finish_pagewise(inputs: _PagewiseSummaryInputs) -> Dict[str, Any]:
     }
 
 
+@dataclass(frozen=True)
+class OCRBookRunOptions:
+    """Configuration and resume flags for :func:`ocr_full_book_pagewise`."""
+
+    session: Any = None
+    project_id: Optional[str] = None
+    location: Optional[str] = None
+    start_page: int = 1
+    end_page: Optional[int] = None
+    backend: str = DEFAULT_PRIMARY_OCR_BACKEND
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    resume: bool = False
+    config: Optional[Dict] = None
+    max_workers: int = 5
+    allow_empty_pages: bool = False
+    retry_pages: Optional[List[int]] = None
+    allow_slow_secondary: bool = False
+
+
 def ocr_full_book_pagewise(
     pdf_path: Path,
     output_dir: Path,
@@ -1208,6 +1228,8 @@ def ocr_full_book_pagewise(
     allow_empty_pages: bool = False,
     retry_pages: Optional[List[int]] = None,
     allow_slow_secondary: bool = False,
+    *,
+    options: Optional[OCRBookRunOptions] = None,
 ) -> Dict[str, Any]:
     """OCR全书，并行处理多页。
 
@@ -1231,7 +1253,24 @@ def ocr_full_book_pagewise(
             checkpoint currently says they are complete.
         allow_slow_secondary: Explicitly accept a secondary OCR estimate above
             the configured preflight limit.
+        options: Optional :class:`OCRBookRunOptions` bundle overriding the
+            individual run flags.
     """
+    if options is not None:
+        session = options.session
+        project_id = options.project_id
+        location = options.location
+        start_page = options.start_page
+        end_page = options.end_page
+        backend = options.backend
+        api_key = options.api_key
+        base_url = options.base_url
+        resume = options.resume
+        config = options.config
+        max_workers = options.max_workers
+        allow_empty_pages = options.allow_empty_pages
+        retry_pages = options.retry_pages
+        allow_slow_secondary = options.allow_slow_secondary
     backend = str(backend or "").strip().lower()
     # Get retry settings from config
     if config is None:
