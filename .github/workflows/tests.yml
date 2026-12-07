@@ -35,6 +35,9 @@ jobs:
       - name: Run ruff
         run: uv run ruff check pdf2epub tests
 
+      - name: Run workflow contract check
+        run: uv run python scripts/check_workflow_contract.py
+
   pytest:
     name: pytest (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

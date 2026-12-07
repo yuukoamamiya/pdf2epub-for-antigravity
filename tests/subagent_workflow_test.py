@@ -4040,6 +4040,7 @@ def test_translate_validate_logs_quarantined_invalid_output_paths(tmp_path: Path
         output_dir=tmp_path,
         config_path=tmp_path / "config.yaml",
     )
+    monkeypatch.setattr(command, "load_config", lambda *_args, **_kwargs: context.config)
     monkeypatch.setattr(command, "load_book_context", lambda *_args, **_kwargs: context)
     monkeypatch.setattr(command, "_resolve_pdf_markdown_source", lambda *_args: (source_dir, "ocr"))
     monkeypatch.setattr(command, "load_pdf_file_roles", lambda *_args: {"unit.md": ""})
@@ -4066,7 +4067,7 @@ def test_translate_validate_logs_quarantined_invalid_output_paths(tmp_path: Path
     info_messages: list[str] = []
     monkeypatch.setattr(command.logger, "info", info_messages.append)
 
-    args = SimpleNamespace(config="config.yaml", file="unit.md", check_only=False)
+    args = SimpleNamespace(config=str(context.config_path), file="unit.md", check_only=False)
     rc = command.translate_validate_command(args)
 
     assert rc == 1
