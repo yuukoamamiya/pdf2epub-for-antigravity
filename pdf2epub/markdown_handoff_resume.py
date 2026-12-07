@@ -425,16 +425,20 @@ def refresh_version_only_receipts(
     return refreshed
 
 
-def decide_resume(
-    request: MarkdownHandoffRequest,
-    plan: MarkdownHandoffPlan,
-    context: ContextProjection,
-) -> ResumeDecision:
-    """Load local receipts, then deterministically select reusable/pending units."""
-    output_dir = request.output_dir
-    task = request.task
-    validation_schema = markdown_validation_schema_version(task)
-    previous_manifest = load_previous_manifest(output_dir / f"{task}_subagent_manifest.json", enabled=request.resume)
+def _load_validation_baseline(
+    output_dir: Path,
+    task: str,
+    validation_schema: int,
+    *,
+    enabled: bool,
+) -> tuple[
+    dict[str, Any],
+    Optional[set[str]],
+    dict[str, list[dict[str, Any]]],
+    set[str],
+    bool,
+    dict[str, Any],
+]:
     validation: dict[str, Any] = {}
     validated_files: Optional[set[str]] = None
     previous_reviews: dict[str, list[dict[str, Any]]] = {}
@@ -442,7 +446,7 @@ def decide_resume(
     workspace_blocked = False
     html_resume_contexts: dict[str, Any] = {}
     validation_path = output_dir / f"{task}_validation.json"
-    if request.resume and validation_path.is_file():
+    if enabled and validation_path.is_file():
         try:
             loaded = json.loads(validation_path.read_text(encoding="utf-8"))
             if (
@@ -482,91 +486,282 @@ def decide_resume(
                         human_review_files.add(str(item["file"]))
         except (OSError, json.JSONDecodeError):
             pass
+    return (
+        validation,
+        validated_files,
+        previous_reviews,
+        human_review_files,
+        workspace_blocked,
+        html_resume_contexts,
+    )
+
+
+def _merge_file_validation_ledger(
+    ledger_path: Path,
+    task: str,
+    validation_schema: int,
+    *,
+    validation: dict[str, Any],
+    validated_files: Optional[set[str]],
+    previous_reviews: dict[str, list[dict[str, Any]]],
+    human_review_files: set[str],
+    html_resume_contexts: dict[str, Any],
+) -> Optional[set[str]]:
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        records = ledger.get("files", {}) if isinstance(ledger, dict) else {}
+        ledger_schema = ledger.get("schema_version")
+        versionless_html_ledger = (
+            task == "translate-html"
+            and ledger_schema is None
+            and ledger.get("task") == "translate-html"
+            and ledger.get("scope") == "file-checkpoints"
+        )
+        if not ((ledger_schema == validation_schema or versionless_html_ledger) and isinstance(records, dict)):
+            return validated_files
+        if validated_files is None:
+            validated_files = set()
+        source_hashes = dict(validation.get("source_sha256", {})) if isinstance(validation.get("source_sha256", {}), dict) else {}
+        target_hashes = dict(validation.get("target_sha256", {})) if isinstance(validation.get("target_sha256", {}), dict) else {}
+        review_hashes = (
+            dict(validation.get("polish_footnote_semantic_review_sha256", {}))
+            if isinstance(validation.get("polish_footnote_semantic_review_sha256", {}), dict)
+            else {}
+        )
+        for name, record in records.items():
+            if not isinstance(record, dict):
+                continue
+            name = str(name)
+            for item in record.get("review_required", []) or []:
+                if isinstance(item, Mapping):
+                    previous_reviews.setdefault(name, []).append(dict(item))
+            if record.get("human_review_required"):
+                human_review_files.add(name)
+            if record.get("valid") is not True or record.get("safety_blocked"):
+                validated_files.discard(name)
+                source_hashes.pop(name, None)
+                target_hashes.pop(name, None)
+                html_resume_contexts.pop(name, None)
+                review_hashes.pop(name, None)
+                continue
+            source_digest = record.get("source_sha256")
+            target_digest = record.get("target_sha256")
+            validation.setdefault("file_roles", {})
+            validation.setdefault("file_role_sources", {})
+            validation["file_roles"].pop(name, None)
+            validation["file_role_sources"].pop(name, None)
+            if record.get("file_role") is not None:
+                validation["file_roles"][name] = record["file_role"]
+            if record.get("file_role_source") is not None:
+                validation["file_role_sources"][name] = record["file_role_source"]
+            if task == "translate-html" and not all(
+                isinstance(digest, str) and re.fullmatch(r"(?i)[0-9a-f]{64}", digest)
+                for digest in (source_digest, target_digest)
+            ):
+                validated_files.discard(name)
+                source_hashes.pop(name, None)
+                target_hashes.pop(name, None)
+                html_resume_contexts.pop(name, None)
+                review_hashes.pop(name, None)
+                continue
+            validated_files.add(name)
+            source_hashes[name] = source_digest
+            target_hashes[name] = target_digest
+            review_digest = record.get("polish_footnote_semantic_review_sha256")
+            if isinstance(review_digest, str) and review_digest.strip():
+                review_hashes[name] = review_digest
+            else:
+                review_hashes.pop(name, None)
+            if isinstance(record.get("resume_context"), Mapping):
+                html_resume_contexts[name] = dict(record["resume_context"])
+                snapshot = record["resume_context"]
+                for snapshot_key in ("file_roles", "file_role_sources"):
+                    values = snapshot.get(snapshot_key, {})
+                    if isinstance(values, Mapping):
+                        validation.setdefault(snapshot_key, {}).pop(name, None)
+                        validation[snapshot_key].update(values)
+        validation["source_sha256"] = source_hashes
+        validation["target_sha256"] = target_hashes
+        validation["resume_contexts"] = html_resume_contexts
+        if review_hashes or "polish_footnote_semantic_review_sha256" in validation:
+            validation["polish_footnote_semantic_review_sha256"] = review_hashes
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
+        pass
+    return validated_files
+
+
+def _polish_semantic_checkpoint_current(
+    name: str,
+    source: Path,
+    target: Path,
+    *,
+    request: MarkdownHandoffRequest,
+    validation: Mapping[str, Any],
+) -> bool:
+    try:
+        from .polish_footnote_semantics import validate_prepared_file_review
+
+        source_text = source.read_bytes().decode("utf-8")
+        target_text = target.read_bytes().decode("utf-8")
+        semantic_review = validate_prepared_file_review(
+            request.output_dir, name, source_text=source_text,
+            target_text=target_text, required=True,
+        )
+        records = validation.get("files", {})
+        record = records.get(name, {}) if isinstance(records, Mapping) else {}
+        review_hashes = validation.get("polish_footnote_semantic_review_sha256", {})
+        recorded_review = (
+            review_hashes.get(name) if isinstance(review_hashes, Mapping) else None
+        ) or (record.get("polish_footnote_semantic_review_sha256") if isinstance(record, Mapping) else None)
+        return bool(
+            isinstance(semantic_review, Mapping)
+            and semantic_review.get("valid") is True
+            and (
+                (semantic_review.get("implicit_clear") is True and not recorded_review)
+                or (recorded_review and recorded_review == semantic_review.get("sidecar_sha256"))
+            )
+        )
+    except (OSError, UnicodeError, ValueError):
+        return False
+
+
+def _evaluate_unit_resume_status(
+    source: Path,
+    *,
+    request: MarkdownHandoffRequest,
+    plan: MarkdownHandoffPlan,
+    context: ContextProjection,
+    previous_manifest: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    validated_files: Optional[set[str]],
+    validation_hashes: Mapping[str, str],
+    target_hashes: Mapping[str, str],
+    previous_html_invalidations: Mapping[str, Any],
+) -> tuple[bool, Optional[str], Optional[str], Optional[str]]:
+    name = source.name
+    task = request.task
+    target = request.target_dir / name
+    source_hash = plan.source_sha256[name]
+    effective_unit_hashes = {} if task == "polish" else context.unit_context_sha256
+    ignore_unit_ctx = task == "polish"
+    context_mismatch = unit_context_mismatch_reason(
+        name,
+        previous_manifest=previous_manifest,
+        controlled_files=plan.controlled_files,
+        context_sha256=context.context_sha256,
+        unit_context_sha256=effective_unit_hashes,
+        heading_contexts=context.heading_contexts,
+        file_roles=context.file_roles,
+        file_role_sources=context.file_role_sources,
+        boundary_context_sha256=plan.boundary_context_sha256,
+        resume=request.resume,
+        ignore_unit_context=ignore_unit_ctx,
+    )
+    context_current = context_mismatch is None
+    html_fingerprint = None
+    invalidated_fp = None
+    if task in {"translate", "polish"}:
+        receipt_contexts = validation.get("resume_contexts", {})
+        receipt_context = receipt_contexts.get(name) if isinstance(receipt_contexts, Mapping) else None
+        if isinstance(receipt_context, Mapping):
+            context_current = context_current and (
+                receipt_context.get("source_language") == request.source_language
+                and receipt_context.get("target_language") == request.target_language
+                and unit_context_is_current(
+                    name,
+                    previous_manifest=receipt_context,
+                    controlled_files=plan.controlled_files,
+                    context_sha256=context.context_sha256,
+                    unit_context_sha256=effective_unit_hashes,
+                    heading_contexts=context.heading_contexts,
+                    file_roles=context.file_roles,
+                    file_role_sources=context.file_role_sources,
+                    boundary_context_sha256=plan.boundary_context_sha256,
+                    resume=True,
+                    ignore_unit_context=ignore_unit_ctx,
+                )
+            )
+        elif name in effective_unit_hashes or name in context.heading_contexts or bool(context.context_sha256):
+            # A legacy receipt cannot prove which unit or book-wide
+            # projection was validated. Keep context-free receipts reusable.
+            context_current = False
+    if task == "translate-html":
+        html_fingerprint = _html_checkpoint_fingerprint(name, validation)
+        receipt_contexts = validation.get("resume_contexts", {})
+        receipt_context = receipt_contexts.get(name) if isinstance(receipt_contexts, Mapping) else None
+        if isinstance(receipt_context, Mapping):
+            context_current = context_current and _html_resume_context_is_current(
+                name, receipt_context, context=context, request=request
+            )
+        else:
+            legacy_language_current = (
+                previous_manifest.get("source_language") == request.source_language
+                and previous_manifest.get("target_language") == request.target_language
+            )
+            context_current = context_current and legacy_language_current
+            prior_fingerprint = previous_html_invalidations.get(name)
+            if html_fingerprint and prior_fingerprint == html_fingerprint:
+                context_current = False
+            elif not context_current and html_fingerprint:
+                invalidated_fp = html_fingerprint
+    if not context_current and context_mismatch is None:
+        # The projection matches, but the receipt cannot prove which
+        # context it was validated against (legacy receipt).
+        context_mismatch = "receipt_context"
+    checkpoint_current = request.resume and context_current and is_reusable_checkpoint(
+        target, name, source_hash, validated_files or (), validation_hashes, target_hashes
+    )
+    if checkpoint_current and task == "polish" and request.footnote_semantics_enabled:
+        checkpoint_current = _polish_semantic_checkpoint_current(
+            name, source, target, request=request, validation=validation
+        )
+    if checkpoint_current:
+        receipt_roles = validation.get("file_roles", {})
+        receipt_sources = validation.get("file_role_sources", {})
+        if (
+            not isinstance(receipt_roles, Mapping)
+            or receipt_roles.get(name) != context.file_roles.get(name)
+            or not isinstance(receipt_sources, Mapping)
+            or receipt_sources.get(name) != context.file_role_sources.get(name)
+        ):
+            checkpoint_current = False
+    if task == "translate-html" and html_fingerprint and previous_html_invalidations.get(name) == html_fingerprint:
+        invalidated_fp = html_fingerprint
+    return checkpoint_current, context_mismatch, html_fingerprint, invalidated_fp
+
+
+def decide_resume(
+    request: MarkdownHandoffRequest,
+    plan: MarkdownHandoffPlan,
+    context: ContextProjection,
+) -> ResumeDecision:
+    """Load local receipts, then deterministically select reusable/pending units."""
+    output_dir = request.output_dir
+    task = request.task
+    validation_schema = markdown_validation_schema_version(task)
+    previous_manifest = load_previous_manifest(output_dir / f"{task}_subagent_manifest.json", enabled=request.resume)
+    (
+        validation,
+        validated_files,
+        previous_reviews,
+        human_review_files,
+        workspace_blocked,
+        html_resume_contexts,
+    ) = _load_validation_baseline(
+        output_dir, task, validation_schema, enabled=request.resume
+    )
     ledger_path = output_dir / f"{task}_file_validation.json"
     if ledger_path.is_file() and not workspace_blocked:
-        try:
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-            records = ledger.get("files", {}) if isinstance(ledger, dict) else {}
-            ledger_schema = ledger.get("schema_version")
-            versionless_html_ledger = (
-                task == "translate-html"
-                and ledger_schema is None
-                and ledger.get("task") == "translate-html"
-                and ledger.get("scope") == "file-checkpoints"
-            )
-            if (
-                ledger_schema == validation_schema
-                or versionless_html_ledger
-            ) and isinstance(records, dict):
-                if validated_files is None:
-                    validated_files = set()
-                source_hashes = dict(validation.get("source_sha256", {})) if isinstance(validation.get("source_sha256", {}), dict) else {}
-                target_hashes = dict(validation.get("target_sha256", {})) if isinstance(validation.get("target_sha256", {}), dict) else {}
-                review_hashes = (
-                    dict(validation.get("polish_footnote_semantic_review_sha256", {}))
-                    if isinstance(validation.get("polish_footnote_semantic_review_sha256", {}), dict)
-                    else {}
-                )
-                for name, record in records.items():
-                    if not isinstance(record, dict):
-                        continue
-                    name = str(name)
-                    for item in record.get("review_required", []) or []:
-                        if isinstance(item, Mapping):
-                            previous_reviews.setdefault(str(name), []).append(dict(item))
-                    if record.get("human_review_required"):
-                        human_review_files.add(str(name))
-                    if record.get("valid") is not True or record.get("safety_blocked"):
-                        validated_files.discard(name)
-                        source_hashes.pop(name, None)
-                        target_hashes.pop(name, None)
-                        html_resume_contexts.pop(name, None)
-                        review_hashes.pop(name, None)
-                        continue
-                    source_digest = record.get("source_sha256")
-                    target_digest = record.get("target_sha256")
-                    validation.setdefault("file_roles", {})
-                    validation.setdefault("file_role_sources", {})
-                    validation["file_roles"].pop(str(name), None)
-                    validation["file_role_sources"].pop(str(name), None)
-                    if record.get("file_role") is not None:
-                        validation["file_roles"][str(name)] = record["file_role"]
-                    if record.get("file_role_source") is not None:
-                        validation["file_role_sources"][str(name)] = record["file_role_source"]
-                    if task == "translate-html" and not all(
-                        isinstance(digest, str)
-                        and re.fullmatch(r"(?i)[0-9a-f]{64}", digest)
-                        for digest in (source_digest, target_digest)
-                    ):
-                        validated_files.discard(name)
-                        source_hashes.pop(name, None)
-                        target_hashes.pop(name, None)
-                        html_resume_contexts.pop(name, None)
-                        review_hashes.pop(name, None)
-                        continue
-                    validated_files.add(str(name))
-                    source_hashes[str(name)] = source_digest
-                    target_hashes[str(name)] = target_digest
-                    review_digest = record.get("polish_footnote_semantic_review_sha256")
-                    if isinstance(review_digest, str) and review_digest.strip():
-                        review_hashes[str(name)] = review_digest
-                    else:
-                        review_hashes.pop(str(name), None)
-                    if isinstance(record.get("resume_context"), Mapping):
-                        html_resume_contexts[str(name)] = dict(record["resume_context"])
-                        snapshot = record["resume_context"]
-                        for snapshot_key in ("file_roles", "file_role_sources"):
-                            values = snapshot.get(snapshot_key, {})
-                            if isinstance(values, Mapping):
-                                validation.setdefault(snapshot_key, {}).pop(str(name), None)
-                                validation[snapshot_key].update(values)
-                validation["source_sha256"] = source_hashes
-                validation["target_sha256"] = target_hashes
-                validation["resume_contexts"] = html_resume_contexts
-                if review_hashes or "polish_footnote_semantic_review_sha256" in validation:
-                    validation["polish_footnote_semantic_review_sha256"] = review_hashes
-        except (OSError, json.JSONDecodeError, AttributeError, TypeError):
-            pass
+        validated_files = _merge_file_validation_ledger(
+            ledger_path,
+            task,
+            validation_schema,
+            validation=validation,
+            validated_files=validated_files,
+            previous_reviews=previous_reviews,
+            human_review_files=human_review_files,
+            html_resume_contexts=html_resume_contexts,
+        )
 
     source_names = {source.name for source in plan.sources}
     previous_reviews = {name: items for name, items in previous_reviews.items() if name in source_names and items}
@@ -583,121 +778,22 @@ def decide_resume(
     previous_html_invalidations = previous_manifest.get("html_invalidated_checkpoints", {})
     if not isinstance(previous_html_invalidations, Mapping):
         previous_html_invalidations = {}
-    controlled = plan.controlled_files
     for source in plan.sources:
         name = source.name
-        target = request.target_dir / name
-        source_hash = plan.source_sha256[name]
-        effective_unit_hashes = {} if task == "polish" else context.unit_context_sha256
-        ignore_unit_ctx = task == "polish"
-        context_mismatch = unit_context_mismatch_reason(
-            name,
+        checkpoint_current, context_mismatch, _html_fp, invalidated_fp = _evaluate_unit_resume_status(
+            source,
+            request=request,
+            plan=plan,
+            context=context,
             previous_manifest=previous_manifest,
-            controlled_files=controlled,
-            context_sha256=context.context_sha256,
-            unit_context_sha256=effective_unit_hashes,
-            heading_contexts=context.heading_contexts,
-            file_roles=context.file_roles,
-            file_role_sources=context.file_role_sources,
-            boundary_context_sha256=plan.boundary_context_sha256,
-            resume=request.resume,
-            ignore_unit_context=ignore_unit_ctx,
+            validation=validation,
+            validated_files=validated_files,
+            validation_hashes=validation_hashes,
+            target_hashes=target_hashes,
+            previous_html_invalidations=previous_html_invalidations,
         )
-        context_current = context_mismatch is None
-        html_fingerprint = None
-        if task in {"translate", "polish"}:
-            receipt_contexts = validation.get("resume_contexts", {})
-            receipt_context = receipt_contexts.get(name) if isinstance(receipt_contexts, Mapping) else None
-            if isinstance(receipt_context, Mapping):
-                context_current = context_current and (
-                    receipt_context.get("source_language") == request.source_language
-                    and receipt_context.get("target_language") == request.target_language
-                    and unit_context_is_current(
-                        name,
-                        previous_manifest=receipt_context,
-                        controlled_files=controlled,
-                        context_sha256=context.context_sha256,
-                        unit_context_sha256=effective_unit_hashes,
-                        heading_contexts=context.heading_contexts,
-                        file_roles=context.file_roles,
-                        file_role_sources=context.file_role_sources,
-                        boundary_context_sha256=plan.boundary_context_sha256,
-                        resume=True,
-                        ignore_unit_context=ignore_unit_ctx,
-                    )
-                )
-            elif (
-                name in effective_unit_hashes
-                or name in context.heading_contexts
-                or bool(context.context_sha256)
-            ):
-                # A legacy receipt cannot prove which unit or book-wide
-                # projection was validated. Keep context-free receipts reusable.
-                context_current = False
-        if task == "translate-html":
-            html_fingerprint = _html_checkpoint_fingerprint(name, validation)
-            receipt_contexts = validation.get("resume_contexts", {})
-            receipt_context = receipt_contexts.get(name) if isinstance(receipt_contexts, Mapping) else None
-            if isinstance(receipt_context, Mapping):
-                context_current = context_current and _html_resume_context_is_current(
-                    name, receipt_context, context=context, request=request
-                )
-            else:
-                legacy_language_current = (
-                    previous_manifest.get("source_language") == request.source_language
-                    and previous_manifest.get("target_language") == request.target_language
-                )
-                context_current = context_current and legacy_language_current
-                # Versionless HTML ledgers have no validation-time context. If
-                # the first resumed preparation observes a mismatch, retain
-                # that old receipt's fingerprint in the next manifest so the
-                # following prepare cannot compare against its rewritten context.
-                prior_fingerprint = previous_html_invalidations.get(name)
-                if html_fingerprint and prior_fingerprint == html_fingerprint:
-                    context_current = False
-                elif not context_current and html_fingerprint:
-                    invalidated_html_checkpoints[name] = html_fingerprint
-        if not context_current and context_mismatch is None:
-            # The projection matches, but the receipt cannot prove which
-            # context it was validated against (legacy receipt).
-            context_mismatch = "receipt_context"
-        checkpoint_current = request.resume and context_current and is_reusable_checkpoint(
-            target, name, source_hash, validated_files or (), validation_hashes, target_hashes
-        )
-        if checkpoint_current and task == "polish" and request.footnote_semantics_enabled:
-            try:
-                from .polish_footnote_semantics import validate_prepared_file_review
-
-                source_text = source.read_bytes().decode("utf-8")
-                target_text = target.read_bytes().decode("utf-8")
-                semantic_review = validate_prepared_file_review(
-                    request.output_dir, name, source_text=source_text,
-                    target_text=target_text, required=True,
-                )
-                records = validation.get("files", {})
-                record = records.get(name, {}) if isinstance(records, Mapping) else {}
-                review_hashes = validation.get("polish_footnote_semantic_review_sha256", {})
-                recorded_review = (
-                    review_hashes.get(name) if isinstance(review_hashes, Mapping) else None
-                ) or (record.get("polish_footnote_semantic_review_sha256") if isinstance(record, Mapping) else None)
-                checkpoint_current = bool(
-                    isinstance(semantic_review, Mapping)
-                    and semantic_review.get("valid") is True
-                    and (
-                        (semantic_review.get("implicit_clear") is True and not recorded_review)
-                        or (recorded_review and recorded_review == semantic_review.get("sidecar_sha256"))
-                    )
-                )
-            except (OSError, UnicodeError, ValueError):
-                checkpoint_current = False
-        if checkpoint_current:
-            receipt_roles = validation.get("file_roles", {})
-            receipt_sources = validation.get("file_role_sources", {})
-            if (not isinstance(receipt_roles, Mapping)
-                    or receipt_roles.get(name) != context.file_roles.get(name)
-                    or not isinstance(receipt_sources, Mapping)
-                    or receipt_sources.get(name) != context.file_role_sources.get(name)):
-                checkpoint_current = False
+        if invalidated_fp:
+            invalidated_html_checkpoints[name] = invalidated_fp
         if checkpoint_current:
             completed.append(name)
         else:
@@ -707,8 +803,8 @@ def decide_resume(
                 request=request,
                 previous_manifest=previous_manifest,
                 validation_hashes=validation_hashes,
-                target=target,
-                source_hash=source_hash,
+                target=request.target_dir / name,
+                source_hash=plan.source_sha256[name],
                 validated_files=validated_files,
                 mismatch=context_mismatch,
                 heading_contexts=context.heading_contexts,
@@ -716,9 +812,6 @@ def decide_resume(
                     name in human_review_files or bool(previous_reviews.get(name))
                 ),
             )
-        if task == "translate-html" and html_fingerprint:
-            if previous_html_invalidations.get(name) == html_fingerprint:
-                invalidated_html_checkpoints[name] = html_fingerprint
 
     blocked = sorted(human_review_files & set(pending))
     if request.resume and blocked and not request.allow_human_review_retry:

@@ -448,316 +448,417 @@ def _validate_candidate_decisions_and_evidence(output_dir: Path, candidates: lis
     return errors, toc_links, records, decisions_by_node
 
 
+def _validate_source_range_overlaps(chapters: list[Any], errors: list[str]) -> None:
+    starts: dict[tuple[int, int], str] = {}
+    source_ranges: list[tuple[int, int, int, str, str]] = []
+    for _, source_node in iter_toc_nodes(chapters):
+        source_id = source_node.get("node_id")
+        source_page = source_node.get("start_page")
+        source_boundary = source_node.get("boundary_info")
+        source_line = source_boundary.get("start_line") if isinstance(source_boundary, dict) else None
+        if type(source_page) is int and type(source_line) is int and isinstance(source_id, str):
+            location = (source_page, source_line)
+            prior = starts.get(location)
+            if prior is not None and prior != source_id:
+                errors.append(
+                    f"TOC nodes {prior} and {source_id} share source insertion position {source_page}/{source_line}"
+                )
+            starts[location] = source_id
+            action = source_boundary.get("heading_action") if isinstance(source_boundary, dict) else None
+            end = source_boundary.get("heading_end_line") if isinstance(source_boundary, dict) else None
+            if source_node.get("binding_mode", "visible") == "visible":
+                source_ranges.append((
+                    source_page, source_line, end if type(end) is int else source_line + 1,
+                    source_id, action or "",
+                ))
+    for page in {record[0] for record in source_ranges}:
+        page_ranges = sorted((record for record in source_ranges if record[0] == page), key=lambda item: (item[1], item[2]))
+        for index, current in enumerate(page_ranges):
+            for following in page_ranges[index + 1:]:
+                if current[4] == "insert":
+                    overlap = current[1] == following[1] or (
+                        following[4] == "bind" and following[1] <= current[1] < following[2]
+                    )
+                elif following[4] == "insert":
+                    overlap = current[1] <= following[1] < current[2]
+                else:
+                    overlap = following[1] < current[2]
+                if overlap:
+                    errors.append(f"reviewed heading source ranges overlap for TOC nodes {current[3]} and {following[3]}")
+
+
+def _validate_node_heading_prefix(
+    node: Mapping[str, Any],
+    node_id: str,
+    *,
+    output_dir: Path,
+    valid_pages: dict[int, dict[str, Any]],
+    layout_ids: set[str],
+    errors: list[str],
+) -> None:
+    binding_mode = node.get("binding_mode", "visible")
+    page = node.get("start_page")
+    node_boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
+    line = node_boundary.get("start_line")
+    has_heading_prefix = "heading_prefix" in node_boundary
+    heading_prefix = node_boundary.get("heading_prefix")
+    if binding_mode == "container_only" and has_heading_prefix:
+        errors.append(f"container_only TOC node {node_id} cannot declare heading_prefix")
+    if has_heading_prefix and node_id in layout_ids:
+        errors.append(f"layout TOC node {node_id} cannot declare heading_prefix")
+    if not has_heading_prefix:
+        return
+    if not isinstance(heading_prefix, str) or not heading_prefix.strip() or "\n" in heading_prefix or "\r" in heading_prefix:
+        errors.append(f"TOC node {node_id} heading_prefix must be a non-empty single-line prefix")
+        return
+    if type(page) is not int or type(line) is not int:
+        errors.append(f"TOC node {node_id} heading_prefix requires a source page and line")
+        return
+    page_record = valid_pages.get(page, {})
+    source_path = output_dir / str(page_record.get("path", ""))
+    try:
+        if not source_path.resolve().is_relative_to(output_dir.resolve()):
+            raise ValueError("page path escapes output directory")
+        source_line = source_path.read_text(encoding="utf-8").splitlines()[line - 1]
+    except (OSError, ValueError, IndexError):
+        source_line = None
+    normalized_source_line = re.sub(r"^\s*#{1,6}\s*", "", source_line) if source_line is not None else None
+    if normalized_source_line is None or not normalized_source_line.startswith(heading_prefix):
+        errors.append(f"TOC node {node_id} heading_prefix does not match its source line")
+        return
+    from ..toc_model import compose_numbered_title
+    source_prefix = normalize_toc_source_label(heading_prefix, markdown_source=True)
+    bare_title = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
+    numbering_label = node.get("numbering_label")
+    numbered_title = normalize_toc_source_label(
+        compose_numbered_title(str(node.get("title") or ""), numbering_label),
+        markdown_source=False,
+    ) if numbering_label else bare_title
+    if source_prefix not in {bare_title, numbered_title}:
+        errors.append(f"TOC node {node_id} heading_prefix visible text does not match its title")
+
+
+def _validate_node_numbering_evidence(
+    node: Mapping[str, Any],
+    node_id: str,
+    *,
+    output_dir: Path,
+    valid_pages: dict[int, dict[str, Any]],
+    errors: list[str],
+) -> None:
+    if node.get("numbering_label") is None:
+        return
+    evidence = node.get("numbering_evidence")
+    if not isinstance(evidence, dict):
+        errors.append(f"TOC node {node_id} numbering_label requires numbering_evidence")
+        return
+    evidence_page, evidence_line = evidence.get("page"), evidence.get("line")
+    excerpt = evidence.get("excerpt")
+    page_record = valid_pages.get(evidence_page, {}) if type(evidence_page) is int else {}
+    source_path = output_dir / str(page_record.get("path", ""))
+    try:
+        if type(evidence_line) is not int or not source_path.resolve().is_relative_to(output_dir.resolve()):
+            raise ValueError("invalid evidence location")
+        evidence_text = source_path.read_text(encoding="utf-8").splitlines()[evidence_line - 1]
+    except (OSError, ValueError, IndexError):
+        evidence_text = None
+    if (
+        evidence_text is None or not isinstance(excerpt, str) or excerpt not in evidence_text
+        or not 1 <= evidence_line <= int(page_record.get("line_count") or 0)
+        or not re.search(
+            rf"(?<!\w){re.escape(str(node.get('numbering_label')))}(?!\w)(?!\.\d)",
+            excerpt,
+            re.IGNORECASE,
+        )
+    ):
+        errors.append(f"TOC node {node_id} numbering_evidence does not support its label")
+
+
+def _validate_node_text_correspondence(
+    node: Mapping[str, Any],
+    node_id: str,
+    canonical: Mapping[str, Any],
+    *,
+    output_dir: Path,
+    valid_pages: dict[int, dict[str, Any]],
+    page: int,
+    line: int,
+    errors: list[str],
+) -> None:
+    if canonical.get("kind") not in {"text_line", "standalone_number", "explicit_page_label"}:
+        return
+    page_record = valid_pages.get(page, {})
+    source_path = output_dir / str(page_record.get("path", ""))
+    try:
+        if not source_path.resolve().is_relative_to(output_dir.resolve()):
+            raise ValueError("page path escapes output directory")
+        source_lines = source_path.read_text(encoding="utf-8").splitlines()
+        boundary_info = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
+        reviewed_heading_end = boundary_info.get("heading_end_line")
+        region_end = (
+            reviewed_heading_end - 1
+            if boundary_info.get("heading_action") == "bind"
+            and type(reviewed_heading_end) is int
+            and reviewed_heading_end > line
+            else canonical.get("end_line", line)
+        )
+        candidate_end = canonical.get("end_line", line)
+        if type(candidate_end) is int and candidate_end > region_end:
+            errors.append(f"TOC node {node_id} reviewed heading range does not contain its accepted text candidate")
+        source_region = source_lines[line - 1:region_end]
+    except (OSError, ValueError, IndexError):
+        source_region = []
+        region_end = canonical.get("end_line", line)
+    if source_region:
+        source_region = [re.sub(r"^\s*#{1,6}\s*", "", item) for item in source_region]
+    reviewed_prefix = (node.get("boundary_info") or {}).get("heading_prefix")
+    source_label = normalize_toc_source_label(
+        reviewed_prefix if isinstance(reviewed_prefix, str) else " ".join(source_region),
+        markdown_source=True,
+    )
+    tree_label = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
+    numbering_label = node.get("numbering_label")
+    if numbering_label:
+        from ..toc_model import compose_numbered_title
+        numbered_label = normalize_toc_source_label(
+            compose_numbered_title(str(node.get("title") or ""), numbering_label),
+            markdown_source=False,
+        )
+    else:
+        numbered_label = tree_label
+    if not source_label or source_label not in {tree_label, numbered_label}:
+        errors.append(f"TOC node {node_id} title does not match its reviewed source region")
+    boundary_info = node.get("boundary_info") or {}
+    heading_end = boundary_info.get("heading_end_line") if isinstance(boundary_info, dict) else None
+    if heading_end != region_end + 1:
+        errors.append(f"TOC heading {node_id} has invalid heading_end_line")
+
+
+def _validate_node_layout_correspondence(
+    node: Mapping[str, Any],
+    node_id: str,
+    canonical: Any,
+    layout_decision: Mapping[str, Any],
+    *,
+    output_dir: Path,
+    valid_pages: dict[int, dict[str, Any]],
+    page: Any,
+    line: Any,
+    errors: list[str],
+) -> bool:
+    layout_row = canonical if isinstance(canonical, dict) else {}
+    node_boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
+    heading_action = node_boundary.get("heading_action")
+    if heading_action not in {"bind", "insert"}:
+        errors.append(f"layout TOC node {node_id} requires explicit heading_action bind or insert")
+    if heading_action == "insert" and node_boundary.get("heading_evidence_id") != node_id:
+        errors.append(f"inserted layout TOC node {node_id} must identify its reviewed layout evidence")
+    if heading_action == "insert":
+        checked = node_boundary.get("heading_checked_range")
+        page_record = valid_pages.get(page, {})
+        line_count = page_record.get("line_count")
+        if (
+            not isinstance(checked, dict) or type(checked.get("start_line")) is not int
+            or type(checked.get("end_line")) is not int or type(line_count) is not int
+            or not 1 <= checked["start_line"] < checked["end_line"] <= line_count + 1
+            or type(line) is not int or not checked["start_line"] <= line <= checked["end_line"]
+        ):
+            errors.append(f"inserted layout TOC node {node_id} requires an exact heading_checked_range")
+        else:
+            source_path = output_dir / str(page_record.get("path") or "")
+            try:
+                if not source_path.resolve().is_relative_to(output_dir.resolve()):
+                    raise ValueError("page path escapes output directory")
+                page_lines = source_path.read_text(encoding="utf-8").splitlines()
+            except (OSError, ValueError):
+                page_lines = []
+            if source_range_matches_title(page_lines, checked["start_line"], checked["end_line"], node.get("title", ""), anchor_line=line):
+                errors.append(f"inserted layout TOC node {node_id} range already contains its title; bind that source range")
+    if heading_action == "bind":
+        heading_end = node_boundary.get("heading_end_line")
+        if type(line) is not int or type(heading_end) is not int or heading_end <= line:
+            errors.append(f"bound layout TOC node {node_id} requires an explicit source heading range")
+        else:
+            source_path = output_dir / str(valid_pages.get(page, {}).get("path") or "")
+            try:
+                if not source_path.resolve().is_relative_to(output_dir.resolve()):
+                    raise ValueError("page path escapes output directory")
+                raw_region = source_path.read_text(encoding="utf-8").splitlines()[line - 1:heading_end - 1]
+            except (OSError, ValueError):
+                raw_region = []
+            source_title = normalize_toc_source_label(
+                " ".join(re.sub(r"^\s*#{1,6}\s*", "", value) for value in raw_region),
+                markdown_source=True,
+            )
+            if source_title != normalize_toc_source_label(node.get("title", ""), markdown_source=False):
+                errors.append(f"bound layout TOC node {node_id} source range does not match its title")
+    title_matches = (
+        normalize_toc_source_label(node.get("title", ""), markdown_source=False)
+        == normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False)
+    )
+    if not title_matches:
+        errors.append(f"layout TOC node {node_id} title does not match its reviewed layout region")
+    return (
+        type(page) is int and page == layout_row.get("page")
+        and type(line) is int
+        and line == layout_decision["evidence"].get("start_line")
+        and title_matches
+    )
+
+
+def _validate_single_toc_node_correspondence(
+    node: Mapping[str, Any],
+    *,
+    output_dir: Path,
+    valid_pages: dict[int, dict[str, Any]],
+    candidate_by_id: dict[str, dict[str, Any]],
+    exact_text_ids: set[str],
+    layout_ids: set[str],
+    decisions_by_node: dict[str, list[dict[str, Any]]],
+    records: list[Any],
+    errors: list[str],
+) -> None:
+    node_id = node.get("node_id")
+    if not isinstance(node_id, str):
+        return
+    binding_mode = node.get("binding_mode", "visible")
+    page = node.get("start_page")
+    node_boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
+    line = node_boundary.get("start_line")
+    matching_decisions = decisions_by_node.get(node_id, [])
+    if node.get("navigation_visibility", "auto") != "auto" and not any(
+        record.get("navigation_visibility") == node.get("navigation_visibility")
+        for record in matching_decisions
+    ):
+        errors.append(f"TOC node {node_id} navigation_visibility requires a matching explicit structure decision")
+    if node.get("numbering_label") is not None and not any(
+        record.get("numbering_label") == node.get("numbering_label")
+        and record.get("numbering_evidence") == node.get("numbering_evidence")
+        for record in matching_decisions
+    ):
+        errors.append(f"TOC node {node_id} numbering_label and evidence must be copied into its structure decision")
+    if not isinstance(binding_mode, str) or binding_mode not in {"visible", "container_only"}:
+        errors.append(f"TOC node {node_id} has invalid binding_mode")
+    if binding_mode == "visible" and node_boundary.get("heading_action") not in {"bind", "insert"}:
+        errors.append(f"visible TOC node {node_id} requires explicit heading_action")
+    if binding_mode == "visible" and node_boundary.get("heading_action") == "bind":
+        heading_start = node_boundary.get("start_line")
+        heading_end = node_boundary.get("heading_end_line")
+        page_record = valid_pages.get(page, {}) if type(page) is int else {}
+        line_count = page_record.get("line_count")
+        if (
+            type(heading_start) is not int or type(heading_end) is not int
+            or type(line_count) is not int or heading_start != line
+            or not 1 <= heading_start < heading_end <= line_count + 1
+        ):
+            errors.append(f"bound TOC node {node_id} requires a valid in-page exclusive heading range")
+    if binding_mode == "visible" and node_boundary.get("heading_action") == "insert" and node_id not in layout_ids:
+        errors.append(f"only reviewed layout evidence may authorize inserted heading TOC node {node_id}")
+    _validate_node_heading_prefix(node, node_id, output_dir=output_dir, valid_pages=valid_pages, layout_ids=layout_ids, errors=errors)
+    _validate_node_numbering_evidence(node, node_id, output_dir=output_dir, valid_pages=valid_pages, errors=errors)
+    if binding_mode == "container_only" and not any(
+        isinstance(r.get("reason"), str) and r["reason"].strip()
+        for r in matching_decisions
+    ):
+        errors.append(f"container_only TOC node {node_id} requires an explicit review reason")
+    if any(r.get("binding_mode", "visible") != binding_mode for r in matching_decisions):
+        errors.append(f"TOC node {node_id} binding_mode differs from its decision")
+
+    exact = False
+    canonical = candidate_by_id.get(node_id)
+    if canonical and canonical.get("kind") != "pdf_outline" and type(page) is int and page == canonical.get("page") and type(line) is int and line == canonical.get("line"):
+        exact = True
+        _validate_node_text_correspondence(
+            node, node_id, canonical,
+            output_dir=output_dir, valid_pages=valid_pages, page=page, line=line, errors=errors,
+        )
+    layout_decision = next((
+        record for record in matching_decisions
+        if record.get("candidate_id") == node_id
+        and node_id in layout_ids
+        and isinstance(record.get("evidence"), dict)
+        and record["evidence"].get("kind") == "layout_region"
+    ), None)
+    if layout_decision is not None:
+        exact = _validate_node_layout_correspondence(
+            node, node_id, canonical, layout_decision,
+            output_dir=output_dir, valid_pages=valid_pages, page=page, line=line, errors=errors,
+        )
+    if not exact:
+        exact = any(
+            r.get("candidate_id") == node_id
+            and isinstance(r.get("evidence"), dict)
+            and r["evidence"].get("page") == page
+            and r["evidence"].get("line") == line
+            for r in records
+            if isinstance(r, dict)
+        )
+    reviewer_identity = any(
+        r.get("candidate_id") == node_id
+        and isinstance(r.get("evidence"), dict)
+        and isinstance(r.get("excerpt"), str)
+        for r in matching_decisions
+    )
+    if node_id not in exact_text_ids and node_id not in layout_ids and not reviewer_identity and not (
+        binding_mode == "container_only" and any(r.get("node_id") == node_id and r.get("reason") for r in matching_decisions)
+    ):
+        errors.append(f"TOC node {node_id} needs a stable text candidate ID or a reviewed container_only reason")
+    if not exact and binding_mode != "container_only":
+        errors.append(f"TOC node {node_id} start {page}/{line} does not match its accepted source candidate")
+
+
 def _validate_toc_node_source_correspondence(output_dir: Path, tree: Any, toc_links: dict[str, str], records: list[Any], decisions_by_node: dict[str, list[dict[str, Any]]], allowed: dict[str, dict[str, Any]], valid_pages: dict[int, dict[str, Any]]) -> list[str]:
     errors: list[str] = []
     if not isinstance(tree, dict) or type(tree.get("schema_version")) is not int or tree.get("schema_version") != TOC_TREE_SCHEMA_VERSION or not isinstance(tree.get("chapters"), list):
-        errors.append("toc_tree.json is missing or invalid")
-    else:
-        errors.extend(validate_toc_node_identities(tree["chapters"]))
-        node_ids = [n.get("node_id") for _, n in iter_toc_nodes(tree["chapters"])]
-        if any(not isinstance(nid, str) or not nid.strip() for nid in node_ids):
-            errors.append("every modern TOC node must have a non-empty stable node_id")
-        valid_node_ids = [nid for nid in node_ids if isinstance(nid, str)]
-        if set(valid_node_ids) != set(toc_links.values()):
-            errors.append("tree node_id set must match accepted toc_node candidate decisions")
-        starts: dict[tuple[int, int], str] = {}
-        source_ranges: list[tuple[int, int, int, str, str]] = []
-        for _, source_node in iter_toc_nodes(tree["chapters"]):
-            source_id = source_node.get("node_id")
-            source_page = source_node.get("start_page")
-            source_boundary = source_node.get("boundary_info")
-            source_line = source_boundary.get("start_line") if isinstance(source_boundary, dict) else None
-            if type(source_page) is int and type(source_line) is int and isinstance(source_id, str):
-                location = (source_page, source_line)
-                prior = starts.get(location)
-                if prior is not None and prior != source_id:
-                    errors.append(
-                        f"TOC nodes {prior} and {source_id} share source insertion position {source_page}/{source_line}"
-                    )
-                starts[location] = source_id
-                action = source_boundary.get("heading_action") if isinstance(source_boundary, dict) else None
-                end = source_boundary.get("heading_end_line") if isinstance(source_boundary, dict) else None
-                if source_node.get("binding_mode", "visible") == "visible":
-                    source_ranges.append((source_page, source_line, end if type(end) is int else source_line + 1,
-                                          source_id, action or ""))
-        for page in {record[0] for record in source_ranges}:
-            page_ranges = sorted((record for record in source_ranges if record[0] == page), key=lambda item: (item[1], item[2]))
-            for index, current in enumerate(page_ranges):
-                for following in page_ranges[index + 1:]:
-                    if current[4] == "insert":
-                        overlap = current[1] == following[1] or (
-                            following[4] == "bind" and following[1] <= current[1] < following[2]
-                        )
-                    elif following[4] == "insert":
-                        overlap = current[1] <= following[1] < current[2]
-                    else:
-                        overlap = following[1] < current[2]
-                    if overlap:
-                        errors.append(f"reviewed heading source ranges overlap for TOC nodes {current[3]} and {following[3]}")
-        candidate_by_id = allowed
-        exact_text_ids = {
-            cid for cid, row in candidate_by_id.items()
-            if row.get("kind") in {"text_line", "standalone_number", "explicit_page_label"} and row.get("line") is not None
-        }
-        layout_ids = {
-            cid for cid, row in candidate_by_id.items()
-            if row.get("kind") == "layout_region"
-        }
-        for path, node in iter_toc_nodes(tree["chapters"]):
-            node_id = node.get("node_id")
-            if not isinstance(node_id, str): continue
-            binding_mode = node.get("binding_mode", "visible")
-            page = node.get("start_page")
-            line = (node.get("boundary_info") or {}).get("start_line") if isinstance(node.get("boundary_info"), dict) else None
-            matching_decisions = decisions_by_node.get(node_id, [])
-            if node.get("navigation_visibility", "auto") != "auto" and not any(
-                record.get("navigation_visibility") == node.get("navigation_visibility")
-                for record in matching_decisions
-            ):
-                errors.append(f"TOC node {node_id} navigation_visibility requires a matching explicit structure decision")
-            if node.get("numbering_label") is not None and not any(
-                record.get("numbering_label") == node.get("numbering_label")
-                and record.get("numbering_evidence") == node.get("numbering_evidence")
-                for record in matching_decisions
-            ):
-                errors.append(f"TOC node {node_id} numbering_label and evidence must be copied into its structure decision")
-            if not isinstance(binding_mode, str) or binding_mode not in {"visible", "container_only"}:
-                errors.append(f"TOC node {node_id} has invalid binding_mode")
-            node_boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
-            if binding_mode == "visible" and node_boundary.get("heading_action") not in {"bind", "insert"}:
-                errors.append(f"visible TOC node {node_id} requires explicit heading_action")
-            if binding_mode == "visible" and node_boundary.get("heading_action") == "bind":
-                heading_start = node_boundary.get("start_line")
-                heading_end = node_boundary.get("heading_end_line")
-                page_record = valid_pages.get(page, {}) if type(page) is int else {}
-                line_count = page_record.get("line_count")
-                if (type(heading_start) is not int or type(heading_end) is not int
-                        or type(line_count) is not int
-                        or heading_start != line
-                        or not 1 <= heading_start < heading_end <= line_count + 1):
-                    errors.append(f"bound TOC node {node_id} requires a valid in-page exclusive heading range")
-            if binding_mode == "visible" and node_boundary.get("heading_action") == "insert" and node_id not in layout_ids:
-                errors.append(f"only reviewed layout evidence may authorize inserted heading TOC node {node_id}")
-            has_heading_prefix = "heading_prefix" in node_boundary
-            heading_prefix = node_boundary.get("heading_prefix")
-            if binding_mode == "container_only" and has_heading_prefix:
-                errors.append(f"container_only TOC node {node_id} cannot declare heading_prefix")
-            if has_heading_prefix and node_id in layout_ids:
-                errors.append(f"layout TOC node {node_id} cannot declare heading_prefix")
-            if has_heading_prefix:
-                if not isinstance(heading_prefix, str) or not heading_prefix.strip() or "\n" in heading_prefix or "\r" in heading_prefix:
-                    errors.append(f"TOC node {node_id} heading_prefix must be a non-empty single-line prefix")
-                elif type(page) is not int or type(line) is not int:
-                    errors.append(f"TOC node {node_id} heading_prefix requires a source page and line")
-                else:
-                    page_record = valid_pages.get(page, {})
-                    source_path = output_dir / str(page_record.get("path", ""))
-                    try:
-                        if not source_path.resolve().is_relative_to(output_dir.resolve()):
-                            raise ValueError("page path escapes output directory")
-                        source_line = source_path.read_text(encoding="utf-8").splitlines()[line - 1]
-                    except (OSError, ValueError, IndexError):
-                        source_line = None
-                    normalized_source_line = re.sub(r"^\s*#{1,6}\s*", "", source_line) if source_line is not None else None
-                    if normalized_source_line is None or not normalized_source_line.startswith(heading_prefix):
-                        errors.append(f"TOC node {node_id} heading_prefix does not match its source line")
-                    else:
-                        from ..toc_model import compose_numbered_title
-                        source_prefix = normalize_toc_source_label(heading_prefix, markdown_source=True)
-                        bare_title = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-                        numbering_label = node.get("numbering_label")
-                        numbered_title = normalize_toc_source_label(
-                            compose_numbered_title(str(node.get("title") or ""), numbering_label),
-                            markdown_source=False,
-                        ) if numbering_label else bare_title
-                        if source_prefix not in {bare_title, numbered_title}:
-                            errors.append(f"TOC node {node_id} heading_prefix visible text does not match its title")
-            if node.get("numbering_label") is not None:
-                evidence = node.get("numbering_evidence")
-                if not isinstance(evidence, dict):
-                    errors.append(f"TOC node {node_id} numbering_label requires numbering_evidence")
-                else:
-                    evidence_page, evidence_line = evidence.get("page"), evidence.get("line")
-                    excerpt = evidence.get("excerpt")
-                    page_record = valid_pages.get(evidence_page, {}) if type(evidence_page) is int else {}
-                    source_path = output_dir / str(page_record.get("path", ""))
-                    try:
-                        if type(evidence_line) is not int or not source_path.resolve().is_relative_to(output_dir.resolve()):
-                            raise ValueError("invalid evidence location")
-                        evidence_text = source_path.read_text(encoding="utf-8").splitlines()[evidence_line - 1]
-                    except (OSError, ValueError, IndexError):
-                        evidence_text = None
-                    if (evidence_text is None or not isinstance(excerpt, str) or excerpt not in evidence_text
-                            or not 1 <= evidence_line <= int(page_record.get("line_count") or 0)
-                            or not re.search(
-                                rf"(?<!\w){re.escape(str(node.get('numbering_label')))}(?!\w)(?!\.\d)",
-                                excerpt,
-                                re.IGNORECASE,
-                            )):
-                        errors.append(f"TOC node {node_id} numbering_evidence does not support its label")
-            if binding_mode == "container_only" and not any(
-                isinstance(r.get("reason"), str) and r["reason"].strip()
-                for r in matching_decisions
-            ):
-                errors.append(f"container_only TOC node {node_id} requires an explicit review reason")
-            if any(r.get("binding_mode", "visible") != binding_mode for r in matching_decisions):
-                errors.append(f"TOC node {node_id} binding_mode differs from its decision")
-            exact = False
-            canonical = candidate_by_id.get(node_id)
-            if canonical and canonical.get("kind") != "pdf_outline" and type(page) is int and page == canonical.get("page") and type(line) is int and line == canonical.get("line"):
-                exact = True
-                if canonical.get("kind") in {"text_line", "standalone_number", "explicit_page_label"}:
-                    page_record = valid_pages.get(page, {})
-                    source_path = output_dir / str(page_record.get("path", ""))
-                    try:
-                        if not source_path.resolve().is_relative_to(output_dir.resolve()):
-                            raise ValueError("page path escapes output directory")
-                        source_lines = source_path.read_text(encoding="utf-8").splitlines()
-                        # The reviewer may bind one visible TOC heading to a
-                        # multi-line source range (for example, a title and
-                        # subtitle on adjacent lines). The candidate inventory
-                        # records the candidate's own extent; it does not cap
-                        # the explicitly reviewed heading range.
-                        boundary_info = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
-                        reviewed_heading_end = boundary_info.get("heading_end_line")
-                        region_end = (
-                            reviewed_heading_end - 1
-                            if boundary_info.get("heading_action") == "bind"
-                            and type(reviewed_heading_end) is int
-                            and reviewed_heading_end > line
-                            else canonical.get("end_line", line)
-                        )
-                        candidate_end = canonical.get("end_line", line)
-                        if type(candidate_end) is int and candidate_end > region_end:
-                            errors.append(f"TOC node {node_id} reviewed heading range does not contain its accepted text candidate")
-                        source_region = source_lines[line - 1:region_end]
-                    except (OSError, ValueError, IndexError):
-                        source_region = []
-                    if source_region:
-                        source_region = [re.sub(r"^\s*#{1,6}\s*", "", item) for item in source_region]
-                    reviewed_prefix = (node.get("boundary_info") or {}).get("heading_prefix")
-                    source_label = normalize_toc_source_label(
-                        reviewed_prefix if isinstance(reviewed_prefix, str) else " ".join(source_region),
-                        markdown_source=True,
-                    )
-                    tree_label = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-                    numbering_label = node.get("numbering_label")
-                    if numbering_label:
-                        from ..toc_model import compose_numbered_title
-                        numbered_label = normalize_toc_source_label(
-                            compose_numbered_title(str(node.get("title") or ""), numbering_label),
-                            markdown_source=False,
-                        )
-                    else:
-                        numbered_label = tree_label
-                    if not source_label or source_label not in {tree_label, numbered_label}:
-                        errors.append(f"TOC node {node_id} title does not match its reviewed source region")
-                    boundary_info = node.get("boundary_info") or {}
-                    heading_end = boundary_info.get("heading_end_line") if isinstance(boundary_info, dict) else None
-                    expected_heading_end = region_end + 1
-                    if heading_end != expected_heading_end:
-                        errors.append(f"TOC heading {node_id} has invalid heading_end_line")
-            layout_decision = next((
-                record for record in matching_decisions
-                if record.get("candidate_id") == node_id
-                and node_id in layout_ids
-                and isinstance(record.get("evidence"), dict)
-                and record["evidence"].get("kind") == "layout_region"
-            ), None)
-            if layout_decision is not None:
-                layout_row = canonical if isinstance(canonical, dict) else {}
-                node_boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
-                heading_action = node_boundary.get("heading_action")
-                if heading_action not in {"bind", "insert"}:
-                    errors.append(f"layout TOC node {node_id} requires explicit heading_action bind or insert")
-                if heading_action == "insert" and node_boundary.get("heading_evidence_id") != node_id:
-                    errors.append(f"inserted layout TOC node {node_id} must identify its reviewed layout evidence")
-                if heading_action == "insert":
-                    checked = node_boundary.get("heading_checked_range")
-                    page_record = valid_pages.get(page, {})
-                    line_count = page_record.get("line_count")
-                    if (not isinstance(checked, dict) or type(checked.get("start_line")) is not int
-                            or type(checked.get("end_line")) is not int or type(line_count) is not int
-                            or not 1 <= checked["start_line"] < checked["end_line"] <= line_count + 1
-                            or type(line) is not int or not checked["start_line"] <= line <= checked["end_line"]):
-                        errors.append(f"inserted layout TOC node {node_id} requires an exact heading_checked_range")
-                    else:
-                        source_path = output_dir / str(page_record.get("path") or "")
-                        try:
-                            if not source_path.resolve().is_relative_to(output_dir.resolve()):
-                                raise ValueError("page path escapes output directory")
-                            page_lines = source_path.read_text(encoding="utf-8").splitlines()
-                        except (OSError, ValueError):
-                            page_lines = []
-                        if source_range_matches_title(page_lines, checked["start_line"], checked["end_line"], node.get("title", ""), anchor_line=line):
-                            errors.append(f"inserted layout TOC node {node_id} range already contains its title; bind that source range")
-                if heading_action == "bind":
-                    heading_end = node_boundary.get("heading_end_line")
-                    if type(line) is not int or type(heading_end) is not int or heading_end <= line:
-                        errors.append(f"bound layout TOC node {node_id} requires an explicit source heading range")
-                    else:
-                        source_path = output_dir / str(valid_pages.get(page, {}).get("path") or "")
-                        try:
-                            if not source_path.resolve().is_relative_to(output_dir.resolve()):
-                                raise ValueError("page path escapes output directory")
-                            raw_region = source_path.read_text(encoding="utf-8").splitlines()[line - 1:heading_end - 1]
-                        except (OSError, ValueError):
-                            raw_region = []
-                        source_title = normalize_toc_source_label(
-                            " ".join(re.sub(r"^\s*#{1,6}\s*", "", value) for value in raw_region),
-                            markdown_source=True,
-                        )
-                        if source_title != normalize_toc_source_label(node.get("title", ""), markdown_source=False):
-                            errors.append(f"bound layout TOC node {node_id} source range does not match its title")
-                title_matches = (
-                    normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-                    == normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False)
-                )
-                exact = (
-                    type(page) is int and page == layout_row.get("page")
-                    and type(line) is int
-                    and line == layout_decision["evidence"].get("start_line")
-                    and title_matches
-                )
-                if not title_matches:
-                    errors.append(f"layout TOC node {node_id} title does not match its reviewed layout region")
-            if not exact:
-                exact = any(
-                    r.get("candidate_id") == node_id
-                    and isinstance(r.get("evidence"), dict)
-                    and r["evidence"].get("page") == page
-                    and r["evidence"].get("line") == line
-                    for r in records
-                    if isinstance(r, dict)
-                )
-            reviewer_identity = any(
-                r.get("candidate_id") == node_id
-                and isinstance(r.get("evidence"), dict)
-                and isinstance(r.get("excerpt"), str)
-                for r in matching_decisions
-            )
-            if node_id not in exact_text_ids and node_id not in layout_ids and not reviewer_identity and not (binding_mode == "container_only" and any(r.get("node_id") == node_id and r.get("reason") for r in matching_decisions)):
-                errors.append(f"TOC node {node_id} needs a stable text candidate ID or a reviewed container_only reason")
-            if not exact:
-                if binding_mode != "container_only":
-                    errors.append(f"TOC node {node_id} start {page}/{line} does not match its accepted source candidate")
-        page_number_locations = {
-            (allowed[record["candidate_id"]].get("page"), allowed[record["candidate_id"]].get("line"))
-            for record in records
-            if isinstance(record, dict) and record.get("disposition") == "page_number"
-            and record.get("candidate_id") in allowed
-        }
-        for _, node in iter_toc_nodes(tree["chapters"]):
-            boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
-            if boundary.get("heading_action") != "bind":
-                continue
-            page = node.get("start_page")
-            start = boundary.get("start_line")
-            end = boundary.get("heading_end_line")
-            if type(page) is int and type(start) is int and type(end) is int:
-                if any(number_page == page and type(number_line) is int and start <= number_line < end
-                       for number_page, number_line in page_number_locations):
-                    errors.append(f"page_number disposition conflicts with bound heading range for TOC node {node.get('node_id')}")
+        return ["toc_tree.json is missing or invalid"]
+
+    errors.extend(validate_toc_node_identities(tree["chapters"]))
+    node_ids = [n.get("node_id") for _, n in iter_toc_nodes(tree["chapters"])]
+    if any(not isinstance(nid, str) or not nid.strip() for nid in node_ids):
+        errors.append("every modern TOC node must have a non-empty stable node_id")
+    valid_node_ids = [nid for nid in node_ids if isinstance(nid, str)]
+    if set(valid_node_ids) != set(toc_links.values()):
+        errors.append("tree node_id set must match accepted toc_node candidate decisions")
+
+    _validate_source_range_overlaps(tree["chapters"], errors)
+    exact_text_ids = {
+        cid for cid, row in allowed.items()
+        if row.get("kind") in {"text_line", "standalone_number", "explicit_page_label"} and row.get("line") is not None
+    }
+    layout_ids = {
+        cid for cid, row in allowed.items()
+        if row.get("kind") == "layout_region"
+    }
+    for _path, node in iter_toc_nodes(tree["chapters"]):
+        _validate_single_toc_node_correspondence(
+            node,
+            output_dir=output_dir,
+            valid_pages=valid_pages,
+            candidate_by_id=allowed,
+            exact_text_ids=exact_text_ids,
+            layout_ids=layout_ids,
+            decisions_by_node=decisions_by_node,
+            records=records,
+            errors=errors,
+        )
+
+    page_number_locations = {
+        (allowed[record["candidate_id"]].get("page"), allowed[record["candidate_id"]].get("line"))
+        for record in records
+        if isinstance(record, dict) and record.get("disposition") == "page_number"
+        and record.get("candidate_id") in allowed
+    }
+    for _, node in iter_toc_nodes(tree["chapters"]):
+        boundary = node.get("boundary_info") if isinstance(node.get("boundary_info"), dict) else {}
+        if boundary.get("heading_action") != "bind":
+            continue
+        page = node.get("start_page")
+        start = boundary.get("start_line")
+        end = boundary.get("heading_end_line")
+        if type(page) is int and type(start) is int and type(end) is int:
+            if any(number_page == page and type(number_line) is int and start <= number_line < end
+                   for number_page, number_line in page_number_locations):
+                errors.append(f"page_number disposition conflicts with bound heading range for TOC node {node.get('node_id')}")
     return errors
 
 
