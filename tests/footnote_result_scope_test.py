@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 
+from pdf2epub import ocr_correction
 from pdf2epub.refine.footnote_result_audit import audit_footnote_result
+from pdf2epub.refine.footnote_result_review import validate_result_audit_reviews
 
 
 def _audit(source_texts: dict[str, str], records: list[dict] | None = None) -> dict:
@@ -371,3 +375,136 @@ def test_target_segments_cover_consolidated_multipart_chapter_definitions():
     }
     report = audit_footnote_result(source_texts, records=records, target_texts=target_texts)
     assert _findings(report, "scoped_numbering_gap") == []
+
+
+def test_long_scoped_numbering_gap_validates_with_legitimate_non_footnote(tmp_path, monkeypatch):
+    source_text = "[^42]: Rosenkranz: Hegels Leben.\n\n[^140]: .\n"
+    source_path = tmp_path / "ocr_markdown" / "chapter_8.3.md"
+    source_path.parent.mkdir(parents=True)
+    source_path.write_text(source_text, encoding="utf-8")
+    source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
+
+    image_path = tmp_path / "ocr_review_images" / "page_040.png"
+    image_path.parent.mkdir()
+    image_path.write_bytes(b"synthetic page 40 image")
+    image_hash = hashlib.sha256(image_path.read_bytes()).hexdigest()
+    image_manifest = tmp_path / "ocr_review_images.json"
+    image_manifest.write_text(json.dumps({"source_sha256": "pdf-hash"}), encoding="utf-8")
+    image_manifest_hash = hashlib.sha256(image_manifest.read_bytes()).hexdigest()
+    monkeypatch.setattr(ocr_correction, "review_images_are_current", lambda _root: True)
+
+    records = [{
+        "name": "chapter_8.3.md",
+        "start_page": 38,
+        "end_page": 40,
+        "chapter_id": "toc-unit:chapter_8.3",
+        "part_index": 1,
+        "part_count": 1,
+    }]
+    initial = audit_footnote_result({"chapter_8.3.md": source_text}, records=records)
+    gap = _findings(initial, "scoped_numbering_gap")[0]
+    assert len(gap["evidence_excerpt"]) == 280
+
+    task = {
+        **gap,
+        "evidence_file_sha256": source_hash,
+        "context_status": "exact_adjacent_note_pages_resolved",
+        "pages": [40],
+        "visual_files": {"40": {"path": "ocr_review_images/page_040.png", "sha256": image_hash}},
+        "visual_image_manifest_sha256": image_manifest_hash,
+        "source_pdf_sha256": "pdf-hash",
+    }
+    review = {
+        "task_id": task["task_id"],
+        "evidence_sha256": task["evidence_sha256"],
+        "outcome": "legitimate_non_footnote",
+        "reason": "Page 40 scan shows 140. is a wrapped page reference inside note 42, not note 140.",
+        "evidence_pages": [40],
+    }
+
+    normalized, errors = validate_result_audit_reviews(tmp_path, [task], [review])
+    assert errors == []
+    assert len(normalized) == 1
+    assert normalized[0]["outcome"] == "legitimate_non_footnote"
+
+    suppressed = audit_footnote_result(
+        {"chapter_8.3.md": source_text},
+        records=records,
+        current_exceptions=normalized,
+    )
+    assert _findings(suppressed, "scoped_numbering_gap") == []
+
+    tampered_task = {**task, "missing_keys": task["missing_keys"][:-1]}
+    rejected, tampered_errors = validate_result_audit_reviews(tmp_path, [tampered_task], [review])
+    assert rejected == []
+    assert any("no longer identifies its exact Markdown block" in error for error in tampered_errors)
+
+    unmapped_task = {
+        **task,
+        "pages": [],
+        "visual_files": {},
+        "context_status": "adjacent_note_page_mapping_unavailable",
+    }
+    unmapped_review = {**review, "evidence_pages": []}
+    rejected_unmapped, unmapped_errors = validate_result_audit_reviews(
+        tmp_path, [unmapped_task], [unmapped_review]
+    )
+    assert rejected_unmapped == []
+    assert any("exact current page sidecar address" in error for error in unmapped_errors)
+
+
+def test_resolved_blocks_override_and_interior_split_defs_prevent_false_gaps():
+    block_35 = "[^35]: Note 35."
+    block_86 = "[^86]: OCR misread 36 as 86."
+    block_37 = "[^37]: Note 37."
+    block_38 = "[^38]: Schelling. Bd 1. 186—\n\n[^196]: ."
+    block_39 = "[^39]: Note 39."
+    source_doc = (
+        "Body [^35] [^36] [^37] [^38] [^39].\n\n"
+        f"{block_35}\n\n{block_86}\n\n{block_37}\n\n{block_38}\n\n{block_39}\n"
+    )
+    target_doc = (
+        "Body [^35] [^36] [^37] [^38] [^39].\n\n"
+        "[^35]: Note 35.\n\n[^36]: OCR misread 36 as 86.\n\n[^37]: Note 37.\n\n"
+        "[^38]: Schelling. Bd 1. 186— [^196]: .\n\n[^39]: Note 39.\n"
+    )
+    records = [{
+        "name": "ch1.md",
+        "start_page": 1,
+        "end_page": 4,
+        "chapter_id": "ch1",
+        "part_index": 1,
+        "part_count": 1,
+    }]
+
+    def _span(text: str) -> list[int]:
+        start = source_doc.index(text)
+        return [start, start + len(text)]
+
+    resolved_blocks = [
+        {"file": "ch1.md", "role": "footnote_start", "key": "35", "output_key": "35", "span": _span(block_35)},
+        {"file": "ch1.md", "role": "footnote_start", "key": "36", "output_key": "36", "span": _span(block_86)},
+        {"file": "ch1.md", "role": "footnote_start", "key": "37", "output_key": "37", "span": _span(block_37)},
+        {"file": "ch1.md", "role": "footnote_start", "key": "38", "output_key": "38", "span": _span(block_38)},
+        {"file": "ch1.md", "role": "footnote_start", "key": "39", "output_key": "39", "span": _span(block_39)},
+    ]
+
+    report = audit_footnote_result(
+        {"ch1.md": source_doc},
+        records=records,
+        target_texts={"ch1.md": target_doc},
+        resolved_blocks=resolved_blocks,
+    )
+    assert _findings(report, "scoped_numbering_gap") == []
+    assert _findings(report, "scoped_numbering_reset_uncertain") == []
+
+    # Control: an unclaimed gap in source definitions still triggers scoped_numbering_gap.
+    unclaimed_report = audit_footnote_result(
+        {"ch1.md": "[^1]: Note 1.\n\n[^3]: Note 3.\n"},
+        records=records,
+        target_texts={"ch1.md": "[^1]: Note 1.\n\n[^3]: Note 3.\n"},
+        resolved_blocks=[],
+    )
+    unclaimed_gaps = _findings(unclaimed_report, "scoped_numbering_gap")
+    assert len(unclaimed_gaps) == 1
+    assert unclaimed_gaps[0]["missing_keys"] == [2]

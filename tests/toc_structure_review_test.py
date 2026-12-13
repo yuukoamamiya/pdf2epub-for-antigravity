@@ -517,3 +517,56 @@ def test_reasoned_plain_numeral_is_not_treated_as_a_heading(tmp_path):
     assert validate_structure_review(
         tmp_path, tree, expected_snapshot=_snapshot(tmp_path, pages, outline, pdf)
     ) == []
+
+
+def test_toc_text_correspondence_accepts_ascii_apostrophe_normalized_by_smarty(tmp_path):
+    pages, outline, pdf, manifest, candidates, rows = _atx_fixture(
+        tmp_path,
+        {
+            1: (
+                "## L'ésotérisme\n\n"
+                "Body paragraph one.\n\n"
+                "## III. Die ,historische Kritik' und Hegels frühe Jenaer Metaphysik\n\n"
+                "Body paragraph two.\n"
+            ),
+        },
+    )
+    first = next(row for row in rows if row["line"] == 1)
+    second = next(row for row in rows if row["line"] == 5)
+    tree = {
+        "schema_version": 2,
+        "chapters": [
+            {
+                "title": "L'ésotérisme",
+                "level": 2,
+                "start_page": 1,
+                "end_page": 1,
+                "node_id": first["candidate_id"],
+                "binding_mode": "visible",
+                "boundary_info": {"start_line": 1, "heading_end_line": 2, "heading_action": "bind"},
+                "children": [],
+            },
+            {
+                "title": "III. Die ,historische Kritik' und Hegels frühe Jenaer Metaphysik",
+                "level": 2,
+                "start_page": 1,
+                "end_page": 1,
+                "node_id": second["candidate_id"],
+                "binding_mode": "visible",
+                "boundary_info": {"start_line": 5, "heading_end_line": 6, "heading_action": "bind"},
+                "children": [],
+            },
+        ],
+    }
+    _write_atx_review(tmp_path, manifest, candidates, rows, tree, toc_rows={(1, 1), (1, 5)})
+    assert validate_structure_review(
+        tmp_path, tree, expected_snapshot=_snapshot(tmp_path, pages, outline, pdf)
+    ) == []
+
+    mismatched_tree = json.loads(json.dumps(tree))
+    mismatched_tree["chapters"][0]["title"] = "L'esoterisme"
+    (tmp_path / "toc_tree.json").write_text(json.dumps(mismatched_tree), encoding="utf-8")
+    errors = validate_structure_review(
+        tmp_path, mismatched_tree, expected_snapshot=_snapshot(tmp_path, pages, outline, pdf)
+    )
+    assert any("title does not match its reviewed source region" in error for error in errors)

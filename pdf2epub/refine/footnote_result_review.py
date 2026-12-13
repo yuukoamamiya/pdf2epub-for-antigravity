@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,58 @@ def resolve_audit_target_dir(
             if _matches(attempt_target):
                 return attempt_target
     return default_dir
+
+
+_SCOPED_NUMBERING_GAP_RE = re.compile(
+    r"^scope=[^;]+; previous=(\d+)@([^:]+):(\d+); next=(\d+)@([^:]+):(\d+); missing=(.*)$"
+)
+
+
+def _scoped_numbering_gap_evidence_valid(
+    task: Mapping[str, Any],
+    source_line_count: int,
+) -> bool:
+    if task.get("code") != "scoped_numbering_gap":
+        return False
+    excerpt = str(task.get("evidence_excerpt") or "").strip()
+    if not excerpt.startswith("scope="):
+        return False
+    try:
+        line_number = int(task.get("line") or 0)
+    except (TypeError, ValueError):
+        return False
+    if not 1 <= line_number <= source_line_count:
+        return False
+    neighbor_keys = task.get("neighbor_keys")
+    neighbor_files = task.get("neighbor_files")
+    missing_keys = task.get("missing_keys")
+    if (
+        not isinstance(neighbor_keys, list)
+        or len(neighbor_keys) != 2
+        or any(type(item) is not int for item in neighbor_keys)
+        or not isinstance(neighbor_files, list)
+        or len(neighbor_files) != 2
+        or any(not isinstance(item, str) or not item for item in neighbor_files)
+        or neighbor_files[1] != str(task.get("file") or "")
+        or not isinstance(missing_keys, list)
+        or not missing_keys
+        or any(type(item) is not int for item in missing_keys)
+    ):
+        return False
+    match = _SCOPED_NUMBERING_GAP_RE.match(excerpt)
+    if match is None:
+        return False
+    if (
+        (int(match.group(1)), int(match.group(4))) != (neighbor_keys[0], neighbor_keys[1])
+        or (match.group(2), match.group(5)) != (neighbor_files[0], neighbor_files[1])
+        or int(match.group(6)) != line_number
+    ):
+        return False
+    reconstructed = excerpt[:match.start(7)] + repr(missing_keys)
+    return (
+        reconstructed[:280].strip() == excerpt
+        and _sha(reconstructed) == task.get("evidence_sha256")
+    )
 
 
 def _validate_review_source_evidence(
@@ -182,6 +235,8 @@ def _validate_review_source_evidence(
             body = next((body for definition_key, body in definitions.values() if str(definition_key) == key), None)
             exact_block = f"[^{key}]: {body}" if body is not None else ""
         if _sha(exact_block) != task.get("evidence_sha256"):
+            if _scoped_numbering_gap_evidence_valid(task, len(source_text.splitlines())):
+                return None
             excerpt = str(task.get("evidence_excerpt") or "").strip()
             if _sha(excerpt) == task.get("evidence_sha256") or (
                 task.get("code") == "scoped_numbering_reset_uncertain" and bool(excerpt)
@@ -373,8 +428,17 @@ def _validate_single_result_audit_review(
         and task.get("evidence_origin") != "normalized_target"
         and not (
             outcome == "legitimate_non_footnote"
-            and task.get("code") == "scoped_numbering_reset_uncertain"
-            and not task.get("candidate_refs")
+            and (
+                (
+                    task.get("code") == "scoped_numbering_reset_uncertain"
+                    and not task.get("candidate_refs")
+                )
+                or (
+                    task.get("code") == "scoped_numbering_gap"
+                    and bool(expected_pages)
+                    and task.get("context_status") != "adjacent_note_page_mapping_unavailable"
+                )
+            )
         )
     ):
         return None, [f"result audit review {task_id} needs an exact current page sidecar address for this exception"]

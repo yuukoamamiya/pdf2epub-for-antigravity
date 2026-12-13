@@ -574,6 +574,11 @@ def _validate_node_numbering_evidence(
         errors.append(f"TOC node {node_id} numbering_evidence does not support its label")
 
 
+def _normalize_label_quotes(value: str) -> str:
+    value = re.sub(r"[\u2018\u2019\u02bc]", "'", value)
+    return re.sub(r"[\u201c\u201d]", '"', value)
+
+
 def _validate_node_text_correspondence(
     node: Mapping[str, Any],
     node_id: str,
@@ -626,7 +631,10 @@ def _validate_node_text_correspondence(
         )
     else:
         numbered_label = tree_label
-    if not source_label or source_label not in {tree_label, numbered_label}:
+    if not source_label or _normalize_label_quotes(source_label) not in {
+        _normalize_label_quotes(tree_label),
+        _normalize_label_quotes(numbered_label),
+    }:
         errors.append(f"TOC node {node_id} title does not match its reviewed source region")
     boundary_info = node.get("boundary_info") or {}
     heading_end = boundary_info.get("heading_end_line") if isinstance(boundary_info, dict) else None
@@ -690,11 +698,13 @@ def _validate_node_layout_correspondence(
                 " ".join(re.sub(r"^\s*#{1,6}\s*", "", value) for value in raw_region),
                 markdown_source=True,
             )
-            if source_title != normalize_toc_source_label(node.get("title", ""), markdown_source=False):
+            if _normalize_label_quotes(source_title) != _normalize_label_quotes(
+                normalize_toc_source_label(node.get("title", ""), markdown_source=False)
+            ):
                 errors.append(f"bound layout TOC node {node_id} source range does not match its title")
     title_matches = (
-        normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-        == normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False)
+        _normalize_label_quotes(normalize_toc_source_label(node.get("title", ""), markdown_source=False))
+        == _normalize_label_quotes(normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False))
     )
     if not title_matches:
         errors.append(f"layout TOC node {node_id} title does not match its reviewed layout region")

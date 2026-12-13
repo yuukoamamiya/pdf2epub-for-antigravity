@@ -781,6 +781,43 @@ def _audit_note_numbering(
 
 
 
+def _resolved_source_line_spans(
+    source_texts: Mapping[str, str],
+    resolved_blocks: Sequence[Mapping[str, Any]],
+) -> dict[str, list[tuple[int, int, str, int | None]]]:
+    spans_by_file: dict[str, list[tuple[int, int, str, int | None]]] = defaultdict(list)
+    for block in resolved_blocks:
+        if not isinstance(block, Mapping):
+            continue
+        file = str(block.get("file") or "")
+        raw = source_texts.get(file)
+        if raw is None:
+            continue
+        span = block.get("span")
+        if not isinstance(span, Sequence) or isinstance(span, (str, bytes)) or len(span) != 2:
+            continue
+        try:
+            start, end = int(span[0]), int(span[1])
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= start < end <= len(raw)):
+            continue
+        chunk = raw[start:end]
+        if not chunk.strip():
+            continue
+        lead_ws = len(chunk) - len(chunk.lstrip())
+        trail_ws = len(chunk) - len(chunk.rstrip())
+        eff_start = start + lead_ws
+        eff_end = max(eff_start + 1, end - trail_ws)
+        start_line = raw.count("\n", 0, eff_start)
+        end_line = raw.count("\n", 0, eff_end - 1)
+        raw_key = str(block.get("output_key") or block.get("key") or "")
+        num_str = canonical_numeric_label(printed_label_from_key(raw_key))
+        effective_num = int(num_str) if num_str is not None else None
+        spans_by_file[file].append((start_line, end_line, str(block.get("role") or ""), effective_num))
+    return spans_by_file
+
+
 def audit_footnote_result(
     source_texts: Mapping[str, str],
     *,
@@ -894,6 +931,11 @@ def audit_footnote_result(
     lowercase_body_starts: dict[str, list[tuple[str, int, str, int]]] = defaultdict(list)
     source_by_scope: dict[str, str] = defaultdict(str)
     body_numeric_refs: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    resolved_spans_by_file = (
+        _resolved_source_line_spans(source_texts, resolved_blocks)
+        if target_texts is not None and resolved_blocks
+        else {}
+    )
     for file, raw in sorted(source_texts.items()):
         text = _visible(raw)
         lines = text.splitlines()
@@ -910,8 +952,25 @@ def audit_footnote_result(
         )
         part_index = int(record.get("part_index") or 1)
         source_by_scope[scope] += "\n" + text
+        file_resolved_spans = resolved_spans_by_file.get(file, ())
         for line_index, (key, body) in definitions.items():
-            if str(key).isdigit():
+            covering = [span for span in file_resolved_spans if span[0] <= line_index <= span[1]]
+            if covering:
+                matched_start = next(
+                    (
+                        span
+                        for span in covering
+                        if span[0] == line_index and span[2] in {"footnote_start", "footnote_definition"}
+                    ),
+                    None,
+                )
+                if matched_start is not None and matched_start[3] is not None:
+                    ordered_definitions[scope].append((
+                        matched_start[3], file, line_index + 1, part_index,
+                        int(record.get("start_page") or 0), int(record.get("end_page") or 0),
+                        record_order.get(file, 10**9), str(record.get("section_id") or ""),
+                    ))
+            elif str(key).isdigit():
                 ordered_definitions[scope].append((
                     int(key), file, line_index + 1, part_index,
                     int(record.get("start_page") or 0), int(record.get("end_page") or 0),
