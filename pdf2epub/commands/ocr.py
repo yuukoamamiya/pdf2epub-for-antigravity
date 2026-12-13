@@ -813,7 +813,10 @@ def ocr_correct_validate_command(args):
                 },
             )
     if not selected_file:
+        from pdf2epub.commands.markdown import _sync_subagent_manifest_progress
+
         atomic_write_json(output_dir / "ocr-correct_validation.json", report)
+        _sync_subagent_manifest_progress(output_dir, "ocr-correct", report)
     logger.info(
         f"ocr-correct 校验: {report['completed']}/{report['total']} completed, "
         f"{len(report['invalid'])} invalid"

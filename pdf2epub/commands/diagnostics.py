@@ -358,16 +358,25 @@ def _pdf_stages(
     illustration_report = _read_json(output_dir / "illustration_candidate_report.json")
     bindings = _read_json(output_dir / "illustration_bindings.json")
     binding_status = bindings.get("status")
-    report_sha_ok = (
-        "candidate_report_sha256" not in bindings
-        or bindings.get("candidate_report_sha256")
-        == _source_sha256(output_dir / "illustration_candidate_report.json")
-    )
-    illustration_current = (
-        bool(illustration_report)
-        and binding_status in {"validated", "not_applicable"}
-        and report_sha_ok
-    )
+    if illustration_report and "report_sha256" in illustration_report:
+        try:
+            from pdf2epub.refine.illustration_prepare import load_current_illustration_pages
+
+            load_current_illustration_pages(output_dir, config=config)
+            illustration_current = binding_status in {"validated", "not_applicable"}
+        except (OSError, TypeError, ValueError):
+            illustration_current = False
+    else:
+        report_sha_ok = (
+            "candidate_report_sha256" not in bindings
+            or bindings.get("candidate_report_sha256")
+            == _source_sha256(output_dir / "illustration_candidate_report.json")
+        )
+        illustration_current = (
+            bool(illustration_report)
+            and binding_status in {"validated", "not_applicable"}
+            and report_sha_ok
+        )
     stages.append(
         _status_record(
             "illustration",
@@ -868,7 +877,11 @@ def _review_gates(output_dir: Path) -> list[dict[str, Any]]:
             status = declared_status
         elif pending_reasons or pending:
             status = "pending_review"
-        elif workers:
+        elif any(
+            str(worker.get("dispatch_status") or worker.get("status") or "").strip().lower()
+            not in {"completed", "superseded"}
+            for worker in workers
+        ):
             status = "assigned"
         else:
             status = "clear"

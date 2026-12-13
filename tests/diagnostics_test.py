@@ -660,6 +660,72 @@ def test_status_reports_refine_prepare_passed_and_zero_illustration_not_applicab
     assert stale_stages["illustration"]["status"] == "pending"
 
 
+def test_status_accepts_modern_illustration_report_digest(tmp_path: Path, monkeypatch):
+    from pdf2epub.refine.illustration_prepare import _report_digest
+
+    config_path = _config(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    output_dir = tmp_path / "output" / "Diagnostics Book"
+    pages_dir = output_dir / "pages"
+    pages_dir.mkdir(parents=True)
+    source_hash = hashlib.sha256((tmp_path / "input" / "book.pdf").read_bytes()).hexdigest()
+    (output_dir / "pdf_text_probe.json").write_text(
+        json.dumps({"page_count": 1, "source_sha256": source_hash}), encoding="utf-8"
+    )
+    progress = new_progress(source_sha256=source_hash, total_pages=1, backend="chandra")
+    progress["pages_processed"] = [1]
+    progress["missing_pages"] = []
+    (pages_dir / "ocr_progress.json").write_text(json.dumps(progress), encoding="utf-8")
+    page_path = pages_dir / "page_001.md"
+    page_path.write_text("page", encoding="utf-8")
+    (output_dir / "toc_tree.json").write_text(
+        json.dumps({"schema_version": 2, "chapters": [{"node_id": "c1", "title": "Ch 1", "level": 1}]}),
+        encoding="utf-8",
+    )
+    report_payload = {
+        "schema_version": 1,
+        "task": "illustration",
+        "ocr_evidence_mode": "single_ocr",
+        "candidates": [{"page": 1}],
+        "source_page_hashes": {"pages/page_001.md": hashlib.sha256(page_path.read_bytes()).hexdigest()},
+        "source_sidecar_hashes": {},
+        "source_secondary_hashes": {},
+    }
+    digest = _report_digest(report_payload)
+    report_payload["report_sha256"] = digest
+    (output_dir / "illustration_candidate_report.json").write_text(
+        json.dumps(report_payload), encoding="utf-8"
+    )
+    (output_dir / "illustration_bindings.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "task": "illustration-apply",
+                "status": "validated",
+                "ocr_evidence_mode": "single_ocr",
+                "candidate_report_sha256": digest,
+                "source_page_hashes": report_payload["source_page_hashes"],
+                "source_sidecar_hashes": {},
+                "source_secondary_hashes": {},
+                "bindings": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    report = build_status(config_path)
+    stages = {item["name"]: item for item in report["stages"]}
+    assert stages["illustration"]["status"] == "passed"
+
+    report_payload["report_sha256"] = "0" * 64
+    (output_dir / "illustration_candidate_report.json").write_text(
+        json.dumps(report_payload), encoding="utf-8"
+    )
+    tampered_report = build_status(config_path)
+    tampered_stages = {item["name"]: item for item in tampered_report["stages"]}
+    assert tampered_stages["illustration"]["status"] == "pending"
+
+
 def test_build_receipt_tracks_translated_toc_external_output_and_blocks_escape(tmp_path: Path):
     from pdf2epub.build_receipt import PDF_TRANSLATED, receipt_status, write_build_receipt
 

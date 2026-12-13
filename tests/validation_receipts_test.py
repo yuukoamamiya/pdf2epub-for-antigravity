@@ -383,3 +383,125 @@ def test_full_validation_reconciles_parent_manifest_progress(tmp_path: Path):
     assert updated["completed_files"] == ["a.md", "b.md"]
     assert updated["pending_files"] == []
     assert all(item["status"] == "completed" for item in updated["worker_handoffs"])
+
+
+def test_full_validation_prunes_pending_reasons_and_updates_dispatch_status(tmp_path: Path):
+    manifest = tmp_path / "translate_subagent_manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "files": ["a.md", "b.md"],
+                "completed_files": [],
+                "pending_files": ["a.md", "b.md"],
+                "pending_reasons": {"a.md": "fresh_run", "b.md": "context_changed"},
+                "pending_reason_counts": {"fresh_run": 1, "context_changed": 1},
+                "worker_handoffs": [
+                    {"assigned_files": ["a.md"], "status": "pending", "dispatch_status": "available"},
+                    {"assigned_files": ["b.md"], "status": "pending", "dispatch_status": "available"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    _sync_subagent_manifest_progress(
+        tmp_path,
+        "translate",
+        {"scope": "full", "valid_files": ["a.md", "b.md"]},
+    )
+
+    updated = json.loads(manifest.read_text(encoding="utf-8"))
+    assert updated["pending_files"] == []
+    assert updated["pending_reasons"] == {}
+    assert updated["pending_reason_counts"] == {}
+    assert all(item["status"] == "completed" for item in updated["worker_handoffs"])
+    assert all(item["dispatch_status"] == "completed" for item in updated["worker_handoffs"])
+
+
+def test_package_receipt_uses_active_ocr_corrected_pages_and_fails_closed(
+    tmp_path: Path, monkeypatch
+):
+    source_dir = tmp_path / "polished_markdown" / "validated"
+    target_dir = tmp_path / "translated" / "validated"
+    raw_pages = tmp_path / "pages"
+    corrected_pages = tmp_path / "ocr_corrected_pages" / "validated"
+    (tmp_path / "ocr_markdown").mkdir()
+    source_dir.mkdir(parents=True)
+    target_dir.mkdir(parents=True)
+    raw_pages.mkdir()
+    corrected_pages.mkdir(parents=True)
+
+    (source_dir / "chapter_1.md").write_text("polished", encoding="utf-8")
+    (target_dir / "chapter_1.md").write_text("译文", encoding="utf-8")
+    (raw_pages / "page_001.md").write_text("raw 5.", encoding="utf-8")
+    (corrected_pages / "page_001.md").write_text("corrected [^5].", encoding="utf-8")
+    toc = tmp_path / "toc_tree.json"
+    toc.write_text(json.dumps({"chapters": []}), encoding="utf-8")
+    translated_toc = tmp_path / "toc_tree_translated.json"
+    translated_toc.write_text(json.dumps({"chapters": []}), encoding="utf-8")
+    (tmp_path / "toc_translation_source.json").write_text(
+        json.dumps({"toc": {"chapters": []}}), encoding="utf-8"
+    )
+    config = tmp_path / "config.yaml"
+    config.write_text("title: Book\nocr:\n  backend: chandra\n  secondary:\n    enabled: false\n", encoding="utf-8")
+    corrected_hash = _pages_fingerprint(corrected_pages)
+    (tmp_path / "ocr_markdown" / "tree_progress.json").write_text(
+        json.dumps(
+            {
+                "fingerprint": {
+                    "toc_sha256": hashlib.sha256(toc.read_bytes()).hexdigest(),
+                    "pages_sha256": corrected_hash,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        "pdf2epub.ocr_correction.select_refinement_pages",
+        lambda *_a, **_kw: (corrected_pages, "ocr_corrected"),
+    )
+    snapshot = build_input_snapshot(tmp_path, config, translated=True)
+    assert snapshot["refinement_fingerprint"]["current_pages_sha256"] == corrected_hash
+
+    report_path = tmp_path / "translate_validation.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "schema_version": MARKDOWN_VALIDATION_SCHEMA_VERSION,
+                "task": "translate",
+                "scope": "full",
+                "all_passed": True,
+                "source_sha256": markdown_directory_sha256(source_dir),
+                "target_sha256": markdown_directory_sha256(target_dir),
+                "build_inputs": snapshot,
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert validation_receipt_is_current(
+        report_path,
+        source_dir,
+        target_dir,
+        task="translate",
+        output_dir=tmp_path,
+        config_path=config,
+        require_build_inputs=True,
+    )
+
+    # Unvalidated or stale correction must fail closed instead of falling back to raw pages.
+    def _raise_stale(*_a, **_kw):
+        raise ValueError("manual OCR page review is stale")
+
+    monkeypatch.setattr("pdf2epub.ocr_correction.select_refinement_pages", _raise_stale)
+    stale_snapshot = build_input_snapshot(tmp_path, config, translated=True)
+    assert stale_snapshot["refinement_fingerprint"]["current_pages_sha256"] is None
+    assert not validation_receipt_is_current(
+        report_path,
+        source_dir,
+        target_dir,
+        task="translate",
+        output_dir=tmp_path,
+        config_path=config,
+        require_build_inputs=True,
+    )

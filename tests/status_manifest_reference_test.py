@@ -71,3 +71,32 @@ def test_review_gates_flag_manifest_validation_source_mismatch(tmp_path: Path):
     assert gate["status"] == "stale_manifest"
     assert gate["needs_subagent"] is True
     assert "rerun translate" in gate["detail"]
+
+
+def test_review_gates_report_clear_when_all_workers_completed(tmp_path: Path):
+    _write(
+        tmp_path / "translate_subagent_manifest.json",
+        {
+            "pending_files": [],
+            "pending_reasons": {},
+            "pending_reason_counts": {},
+            "source_sha256": {"chapter_1.md": "a"},
+            "worker_handoffs": [
+                {"worker_id": "w1", "status": "completed", "dispatch_status": "completed"},
+                {"worker_id": "w2", "status": "completed", "dispatch_status": "superseded"},
+            ],
+            "dispatch_plan": [{"wave": 1}],
+        },
+    )
+    _write(
+        tmp_path / "translate_validation.json",
+        {
+            "valid_files": ["chapter_1.md"],
+            "source_sha256": {"chapter_1.md": "a"},
+        },
+    )
+
+    gate = {item["name"]: item for item in _review_gates(tmp_path)}["translate"]
+
+    assert gate["status"] == "clear"
+    assert gate["needs_subagent"] is False

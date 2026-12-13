@@ -408,6 +408,59 @@ def test_parent_gap_uses_reviewed_heading_range_and_page_number_projection(tmp_p
     assert RefinedBreakdown._range_has_standalone_content(parent, pages, 1, 1) is True
 
 
+def test_children_cover_parent_resolves_book_root_from_ocr_corrected_pages(tmp_path):
+    pages = tmp_path / "ocr_corrected_pages" / "validated"
+    pages.mkdir(parents=True)
+    (pages / "page_001.md").write_text(
+        "# Parent\n\n## Subtitle\n\n2\n", encoding="utf-8"
+    )
+    (pages / "page_002.md").write_text("## Child\nChild body.\n", encoding="utf-8")
+    outline = tmp_path / "outline_toc_draft.json"
+    outline.write_text(json.dumps({"schema_version": 1, "chapters": []}), encoding="utf-8")
+    pdf = tmp_path / "input.pdf"
+    pdf.write_bytes(b"synthetic")
+    manifest = build_structure_review(tmp_path, pages, "ocr_corrected", outline, pdf)
+    candidates = json.loads((tmp_path / "toc_heading_candidates.json").read_text(encoding="utf-8"))
+    decisions = [
+        {
+            "candidate_id": candidate["candidate_id"],
+            "disposition": (
+                "page_number"
+                if candidate.get("page") == 1 and candidate.get("line") == 5
+                else "body_text"
+            ),
+        }
+        for candidate in candidates["candidates"]
+    ]
+    (tmp_path / "toc_structure_decisions.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "source_fingerprint": manifest["source_fingerprint"],
+                "candidate_inventory_sha256": candidates["inventory_sha256"],
+                "candidate_decisions": decisions,
+                "page_coverage": [
+                    {"page": 1, "reviewed": True, "evidence": ["visual"]},
+                    {"page": 2, "reviewed": True, "evidence": ["visual"]},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    parent = TOCNode(
+        "Parent Subtitle",
+        1,
+        1,
+        2,
+        boundary_info={"start_line": 1, "heading_end_line": 4},
+    )
+    parent.children = [TOCNode("Child", 2, 2, 2)]
+
+    assert RefinedBreakdown._children_cover_parent(parent, pages, output_dir=tmp_path) is True
+    assert RefinedBreakdown._children_cover_parent(parent, pages) is True
+
+
 @pytest.mark.parametrize("line", ["Theory", "*Theory*", "_Theory_"])
 def test_insert_absence_check_recognizes_plain_and_emphasized_anchor_title(line: str):
     assert source_range_matches_title([line, "Body follows."], 1, 3, "Theory", anchor_line=1)

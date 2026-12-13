@@ -33,11 +33,37 @@ def _file_sha256_or_none(path: Path) -> Optional[str]:
         return None
 
 
+def _current_refinement_pages_sha256(
+    output_dir: Path,
+    config_path: Path,
+    config: Mapping[str, Any] | None = None,
+) -> Optional[str]:
+    """Hash the active refinement page source without raw fallback."""
+    try:
+        from .ocr_correction import select_refinement_pages
+        from .utils.configuration import load_config
+
+        loaded_config = (
+            dict(config)
+            if isinstance(config, Mapping)
+            else load_config(str(config_path))
+        )
+        pages_dir, _ = select_refinement_pages(
+            output_dir,
+            require_correction=True,
+            config=loaded_config,
+        )
+    except (OSError, UnicodeError, TypeError, ValueError):
+        return None
+    return pages_fingerprint(pages_dir)
+
+
 def build_input_snapshot(
     output_dir: Path,
     config_path: Path,
     *,
     translated: bool,
+    config: Mapping[str, Any] | None = None,
 ) -> Dict[str, Any]:
     """Return hashes for every non-Markdown input consumed by EPUB packaging.
 
@@ -72,7 +98,9 @@ def build_input_snapshot(
     fingerprint: Dict[str, Any] = {
         "toc_sha256": None,
         "pages_sha256": None,
-        "current_pages_sha256": pages_fingerprint(output_dir / "pages"),
+        "current_pages_sha256": _current_refinement_pages_sha256(
+            output_dir, Path(config_path), config=config
+        ),
     }
     progress_path = output_dir / "ocr_markdown" / "tree_progress.json"
     try:
@@ -324,6 +352,7 @@ def validation_receipt_is_current(
         output_dir,
         config_path,
         translated=translated,
+        config=config,
     )
     recorded_inputs = report.get("build_inputs")
     return (

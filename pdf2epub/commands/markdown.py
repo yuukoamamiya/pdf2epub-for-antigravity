@@ -1119,6 +1119,16 @@ def _sync_subagent_manifest_progress(
     manifest["completed_files"] = [name for name in files if name in valid]
     manifest["pending_files"] = [name for name in files if name not in valid]
     pending = set(manifest["pending_files"])
+    if isinstance(manifest.get("pending_reasons"), dict):
+        from pdf2epub.markdown_handoff_resume import pending_reason_counts
+
+        pruned_reasons = {
+            str(key): value
+            for key, value in manifest["pending_reasons"].items()
+            if str(key) in pending
+        }
+        manifest["pending_reasons"] = pruned_reasons
+        manifest["pending_reason_counts"] = pending_reason_counts(pruned_reasons)
     for key in ("batch_queue", "worker_queue", "worker_handoffs", "batch_handoffs"):
         items = manifest.get(key)
         if not isinstance(items, list):
@@ -1126,11 +1136,16 @@ def _sync_subagent_manifest_progress(
         for item in items:
             if not isinstance(item, dict):
                 continue
-            assigned = {str(name) for name in item.get("files", [])}
+            assigned = {
+                str(name)
+                for name in (item.get("files") or item.get("assigned_files") or [])
+            }
             if not assigned:
                 continue
             if assigned <= valid:
                 item["status"] = "completed"
+                if "dispatch_status" in item:
+                    item["dispatch_status"] = "completed"
             elif assigned & pending:
                 item["status"] = "pending"
     atomic_write_json(manifest_path, manifest)

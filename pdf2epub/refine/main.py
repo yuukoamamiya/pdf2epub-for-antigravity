@@ -424,7 +424,12 @@ class RefinedBreakdown:
         work_units: List[Dict] = []
         for chapter_idx, chapter in enumerate(toc_tree):
             work_units.extend(
-                self._generate_units_recursive(chapter, pages_dir, [chapter_idx + 1])
+                self._generate_units_recursive(
+                    chapter,
+                    pages_dir,
+                    [chapter_idx + 1],
+                    output_dir=output_dir,
+                )
             )
 
         self._apply_inter_unit_page_boundaries(work_units)
@@ -483,6 +488,8 @@ class RefinedBreakdown:
         pages_dir: Path,
         index_path: List[int],
         inherited_start_line: int = None,
+        *,
+        output_dir: Path | None = None,
     ) -> List[Dict]:
         """
         Recursively generate work units from a node.
@@ -529,7 +536,9 @@ class RefinedBreakdown:
         # (allowing heading-only/page-furniture gaps), use leaf units so every
         # TOC leaf has a real file and EPUB navigation does not point at a
         # non-existent chapter_N.M file.
-        children_cover_parent = self._children_cover_parent(node, pages_dir)
+        children_cover_parent = self._children_cover_parent(
+            node, pages_dir, output_dir=output_dir
+        )
         if not children_cover_parent:
             # Preserve parent-only introductory material in one file.
             return [self._create_unit(node, index_path, include_children=True)]
@@ -546,6 +555,7 @@ class RefinedBreakdown:
                         pages_dir,
                         index_path + [child_idx + 1],
                         inherited_start_line=child_start_line,
+                        output_dir=output_dir,
                     )
                 )
             return units
@@ -561,12 +571,19 @@ class RefinedBreakdown:
                     pages_dir,
                     child_index_path,
                     inherited_start_line=child_start_line,
+                    output_dir=output_dir,
                 )
                 units.extend(child_units)
             return units
 
     @classmethod
-    def _children_cover_parent(cls, node: TOCNode, pages_dir: Path) -> bool:
+    def _children_cover_parent(
+        cls,
+        node: TOCNode,
+        pages_dir: Path,
+        *,
+        output_dir: Path | None = None,
+    ) -> bool:
         """Return whether a parent has no standalone content outside children.
 
         Page ranges are inclusive, so a simple range-gap check treats a
@@ -588,6 +605,7 @@ class RefinedBreakdown:
                 pages_dir,
                 cursor,
                 child.start_page - 1,
+                output_dir=output_dir,
             ):
                 return False
             cursor = max(cursor, child.end_page + 1)
@@ -597,6 +615,7 @@ class RefinedBreakdown:
             pages_dir,
             cursor,
             node.end_page,
+            output_dir=output_dir,
         ):
             return False
         return True
@@ -608,6 +627,8 @@ class RefinedBreakdown:
         pages_dir: Path,
         start_page: int,
         end_page: int,
+        *,
+        output_dir: Path | None = None,
     ) -> bool:
         """Check an uncovered page range for content owned by the parent."""
         boundary = node.boundary_info or {}
@@ -619,7 +640,14 @@ class RefinedBreakdown:
             return True
         try:
             from .toc_structure_review import reviewed_page_number_lines
-            reviewed_numbers = reviewed_page_number_lines(pages_dir.parent)
+
+            if output_dir is not None:
+                book_root = Path(output_dir)
+            elif pages_dir.name == "validated" and pages_dir.parent.name == "ocr_corrected_pages":
+                book_root = pages_dir.parent.parent
+            else:
+                book_root = pages_dir.parent
+            reviewed_numbers = reviewed_page_number_lines(book_root)
         except (OSError, ValueError, TypeError):
             # Without a current validated projection, do not infer that a gap
             # contains only page furniture.
@@ -960,7 +988,7 @@ class RefinedBreakdown:
         )
         if footnote_report["bindings"]:
             logger.info(
-                "Stitched %d safe footnote boundary binding(s)",
+                "Stitched {} safe footnote boundary binding(s)",
                 len(footnote_report["bindings"]),
             )
 
