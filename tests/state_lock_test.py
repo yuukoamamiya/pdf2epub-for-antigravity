@@ -70,3 +70,35 @@ def test_retry_until_deadline_covers_posix_contention_semantics():
         _retry_until_deadline(0.05, fatal)
     assert not isinstance(excinfo.value, TimeoutError)
     assert excinfo.value.errno == errno.ENOENT
+
+
+def test_state_lock_subtracts_thread_lock_wait_from_os_lock_timeout(tmp_path: Path, monkeypatch):
+    import os
+    from pdf2epub import state_lock as state_lock_mod
+
+    state_path = tmp_path / "budget.json"
+    observed: list[float] = []
+
+    class SlowThreadLock:
+        def acquire(self, timeout: float = -1) -> bool:
+            assert timeout == pytest.approx(0.2)
+            time.sleep(0.08)
+            return True
+
+        def release(self) -> None:
+            pass
+
+    monkeypatch.setattr(state_lock_mod, "_thread_lock_for", lambda _path: SlowThreadLock())
+    target_fn = "_acquire_windows_lock" if os.name == "nt" else "_acquire_posix_lock"
+    real_fn = getattr(state_lock_mod, target_fn)
+
+    def spy(handle, timeout: float) -> None:
+        observed.append(timeout)
+        real_fn(handle, timeout)
+
+    monkeypatch.setattr(state_lock_mod, target_fn, spy)
+    with state_lock(state_path, timeout=0.2):
+        pass
+
+    assert len(observed) == 1
+    assert 0.0 <= observed[0] < 0.16

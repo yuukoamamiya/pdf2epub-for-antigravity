@@ -13,7 +13,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from pdf2epub.workflow_contracts import sha256_bytes as _sha
+from pdf2epub.workflow_contracts import (
+    atomic_write_bytes,
+    atomic_write_json,
+    sha256_bytes as _sha,
+)
 
 MAX_JSON_BYTES = 1_000_000
 MAX_COVER_BYTES = 10 * 1024 * 1024
@@ -47,7 +51,7 @@ def _public_url(url: str) -> str:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: N802
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
@@ -183,10 +187,7 @@ def fetch_candidates(query: str, *, timeout_seconds: int, max_candidates: int, r
     result = {"schema_version": 1, "query": q, "query_sha256": query_sha, "state": state, "attempts": attempts, "sources": sources, "candidates": all_candidates, "failures": failures}
     result["candidate_evidence_sha256"] = _sha(json.dumps(all_candidates, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode())
     if cache:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp = cache.with_suffix(cache.suffix + ".tmp")
-        tmp.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        tmp.replace(cache)
+        atomic_write_json(cache, result, indent=2, sort_keys=True)
     return result
 
 
@@ -222,14 +223,17 @@ def download_cover(url: str, destination: str | Path, *, timeout_seconds: int = 
                     image = ImageOps.exif_transpose(image).convert("RGB")
                     width, height = image.size
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    fd_raw, raw_stage_name = tempfile.mkstemp(prefix=".cover-raw-", dir=dest.parent)
-                    fd_jpeg, jpeg_stage_name = tempfile.mkstemp(prefix=".cover-jpeg-", dir=dest.parent)
-                    raw_stage, jpeg_stage = Path(raw_stage_name), Path(jpeg_stage_name)
                     old_raw = raw_dest.read_bytes() if raw_dest.is_file() else None
                     old_jpeg = dest.read_bytes() if dest.is_file() else None
+                    raw_stage: Path | None = None
+                    jpeg_stage: Path | None = None
                     try:
+                        fd_raw, raw_stage_name = tempfile.mkstemp(prefix=".cover-raw-", dir=dest.parent)
+                        raw_stage = Path(raw_stage_name)
                         with os.fdopen(fd_raw, "wb") as stream:
                             stream.write(raw)
+                        fd_jpeg, jpeg_stage_name = tempfile.mkstemp(prefix=".cover-jpeg-", dir=dest.parent)
+                        jpeg_stage = Path(jpeg_stage_name)
                         with os.fdopen(fd_jpeg, "wb") as stream:
                             image.save(stream, format="JPEG", quality=92, optimize=True)
                         try:
@@ -239,15 +243,17 @@ def download_cover(url: str, destination: str | Path, *, timeout_seconds: int = 
                             if old_raw is None:
                                 raw_dest.unlink(missing_ok=True)
                             else:
-                                raw_dest.write_bytes(old_raw)
+                                atomic_write_bytes(raw_dest, old_raw)
                             if old_jpeg is None:
                                 dest.unlink(missing_ok=True)
                             else:
-                                dest.write_bytes(old_jpeg)
+                                atomic_write_bytes(dest, old_jpeg)
                             raise
                     finally:
-                        raw_stage.unlink(missing_ok=True)
-                        jpeg_stage.unlink(missing_ok=True)
+                        if raw_stage is not None:
+                            raw_stage.unlink(missing_ok=True)
+                        if jpeg_stage is not None:
+                            jpeg_stage.unlink(missing_ok=True)
             jpeg = dest.read_bytes()
             return {"status": "candidate_downloaded", "verified": False, "source_url": final_url, "raw_path": str(raw_dest), "path": str(dest), "raw_sha256": _sha(raw), "jpeg_sha256": _sha(jpeg), "width": width, "height": height, "attempts": attempts, "warning": "candidate image requires visual review before use"}
         except Exception as exc:

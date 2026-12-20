@@ -84,8 +84,10 @@ def state_lock(
     # consistently, so pair them with a per-path in-process mutex. The file
     # lock still coordinates independent processes. The timeout bounds the
     # whole wait, including contention on this in-process mutex.
+    budget = max(0.0, float(timeout))
+    deadline = time.monotonic() + budget
     thread_lock = _thread_lock_for(lock_path)
-    if not thread_lock.acquire(timeout=max(0.0, float(timeout))):
+    if not thread_lock.acquire(timeout=budget):
         raise TimeoutError(f"Timed out after {timeout:.1f}s waiting for state lock")
     try:
         try:
@@ -95,10 +97,11 @@ def state_lock(
         except FileExistsError:
             handle = lock_path.open("r+b")
         with handle:
+            remaining = max(0.0, deadline - time.monotonic())
             if os.name == "nt":
-                _acquire_windows_lock(handle, timeout)
+                _acquire_windows_lock(handle, remaining)
             else:
-                _acquire_posix_lock(handle, timeout)
+                _acquire_posix_lock(handle, remaining)
             try:
                 if os.fstat(handle.fileno()).st_size == 0:
                     handle.seek(0)

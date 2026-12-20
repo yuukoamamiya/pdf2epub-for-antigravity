@@ -12,15 +12,14 @@ by the workspace Subagent from the hand-off prepared by ``ocr-correct``.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 from pdf2epub.workflow_contracts import (
     LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION,
+    atomic_write_bytes,
     atomic_write_json,
     sha256_file,
 )
@@ -102,27 +101,6 @@ def _raw_page_hashes(output_dir: Path, evidence=None) -> Dict[str, str]:
     if report is not None:
         return dict(report.get("page_hashes") or {})
     return _page_hashes(raw_page_dir(output_dir))
-
-
-def _atomic_write_bytes(path: Path, content: bytes) -> None:
-    """Write binary output through a sibling temporary file."""
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
-    )
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_name, target)
-    except BaseException:
-        try:
-            os.unlink(temporary_name)
-        except OSError:
-            pass
-        raise
 
 
 def _load_review_manifest(output_dir: Path) -> Dict[str, Any]:
@@ -219,7 +197,7 @@ def render_review_images(
                 page_number = int(Path(image_name).stem.split("_")[-1])
                 page = document[page_number - 1]
                 pixmap = page.get_pixmap(matrix=matrix, alpha=False)
-                _atomic_write_bytes(
+                atomic_write_bytes(
                     image_dir / image_name,
                     pixmap.tobytes("png"),
                 )

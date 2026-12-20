@@ -378,3 +378,75 @@ def test_ocr_pdf_chunk_vllm_raises_instead_of_writing_error_placeholder(monkeypa
         backends_mod.ocr_pdf_chunk_vllm(
             pdf_bytes, {"ocr": {"backend": "vllm"}}, "page 1", max_retries=1, initial_backoff=0.0
         )
+
+
+def test_ocr_pdf_chunk_vllm_rejects_unsafe_data_image_format(monkeypatch, tmp_path):
+    import base64
+    import sys
+    import types
+    import pymupdf
+
+    if "tenacity" not in sys.modules:
+        fake_tenacity = types.ModuleType("tenacity")
+        fake_tenacity.retry = lambda *_a, **_k: (lambda fn: fn)
+        fake_tenacity.retry_if_exception_type = lambda *_a, **_k: None
+        fake_tenacity.stop_after_attempt = lambda *_a, **_k: None
+        fake_tenacity.wait_exponential = lambda *_a, **_k: None
+        monkeypatch.setitem(sys.modules, "tenacity", fake_tenacity)
+
+    import pdf2epub.ocr_backends as backends_mod
+
+    doc = pymupdf.open()
+    doc.new_page()
+    pdf_bytes = doc.tobytes()
+    payload = base64.b64encode(b"evil").decode("ascii")
+    malicious = f"![x](data:image/../../evil;base64,{payload})"
+    images_dir = tmp_path / "images"
+
+    fake_vllm = types.ModuleType("pdf2epub.ocr.backends.vllm")
+    fake_vllm.init_client = lambda _cfg: types.SimpleNamespace(ocr=lambda _img: malicious)
+    monkeypatch.setitem(sys.modules, "pdf2epub.ocr.backends.vllm", fake_vllm)
+
+    md, images, counter = backends_mod.ocr_pdf_chunk_vllm(
+        pdf_bytes, {"ocr": {"backend": "vllm"}}, "page 1", images_dir=images_dir, max_retries=1, initial_backoff=0.0
+    )
+    assert md == malicious
+    assert images == []
+    assert counter == 0
+    assert not (tmp_path.parent / "evil").exists()
+    assert list(images_dir.iterdir()) == []
+
+
+def test_chandra_get_client_initializes_once_under_concurrency(monkeypatch):
+    import threading
+    import time
+    from pdf2epub.ocr.backends import chandra
+
+    created = []
+    lock = threading.Lock()
+
+    class FakeClient:
+        def __init__(self, _config):
+            time.sleep(0.05)
+            with lock:
+                created.append(self)
+
+    monkeypatch.setattr(chandra, "_CLIENTS", {})
+    monkeypatch.setattr(chandra, "ChandraClient", FakeClient)
+
+    cfg = {"ocr": {"backend": "chandra", "backends": {"chandra": {"base_url": "http://127.0.0.1:9999/v1"}}}}
+    results = []
+    barrier = threading.Barrier(4)
+
+    def worker():
+        barrier.wait()
+        results.append(chandra.get_client(cfg))
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(5.0)
+
+    assert len(created) == 1
+    assert all(item is created[0] for item in results)

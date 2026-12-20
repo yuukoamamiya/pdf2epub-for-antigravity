@@ -11,6 +11,7 @@ from typing import Any, Mapping
 from lxml import etree as LET
 
 from .html_translation.package_paths import has_local_tag, safe_lxml_parser
+from .workflow_contracts import atomic_write_bytes, atomic_write_text
 
 DC = "http://purl.org/dc/elements/1.1/"
 OPF = "http://www.idpf.org/2007/opf"
@@ -60,33 +61,13 @@ def apply_package_metadata(opf_path: Path, plan: Mapping[str, Any], *, cover_pol
         _apply_package_metadata_impl(opf_path, plan, cover_policy=cover_policy)
     except Exception:
         for path, content in nav_backups.items():
-            _atomic_write_bytes(path, content)
+            atomic_write_bytes(path, content)
         for path, content in existing_member_backups.items():
-            _atomic_write_bytes(path, content)
+            atomic_write_bytes(path, content)
         for path in opf_path.parent.rglob("*"):
             if path.is_file() and path.resolve() not in before:
                 path.unlink(missing_ok=True)
         raise
-
-
-def _atomic_write_text(path: Path, content: str) -> None:
-    fd, name = tempfile.mkstemp(prefix=".metadata-member-", suffix=".tmp", dir=path.parent)
-    os.close(fd)
-    try:
-        Path(name).write_text(content, encoding="utf-8")
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
-
-
-def _atomic_write_bytes(path: Path, content: bytes) -> None:
-    fd, name = tempfile.mkstemp(prefix=".metadata-member-", suffix=".tmp", dir=path.parent)
-    os.close(fd)
-    try:
-        Path(name).write_bytes(content)
-        os.replace(name, path)
-    finally:
-        Path(name).unlink(missing_ok=True)
 
 
 def _unused_filename(directory: Path, filename: str) -> str:
@@ -385,7 +366,7 @@ def _apply_source_edition_note(
         note_file.parent.mkdir(parents=True, exist_ok=True)
         language = html.escape(str(metadata.get("language") or "en"), quote=True)
         note_text = html.escape(str(relationship_note or note), quote=False)
-        _atomic_write_text(
+        atomic_write_text(
             note_file,
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             f'<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{language}" lang="{language}">'
@@ -445,7 +426,7 @@ def _apply_verified_cover(
         raise ValueError("metadata cover page path collides with an existing package resource")
     page.parent.mkdir(parents=True, exist_ok=True)
     image_href = posixpath.relpath(f"images/{image_name}", start=posixpath.dirname(page_href) or ".")
-    _atomic_write_text(
+    atomic_write_text(
         page,
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Cover</title>'

@@ -12,13 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from ..workflow_contracts import (
+    atomic_write_bytes,
     atomic_write_json,
     atomic_write_text,
     relative_posix_path,
@@ -257,26 +256,6 @@ def _excerpt(path: Path, limit: int = 500) -> str:
     return _visible_markdown_text(path.read_text(encoding="utf-8"))[:limit]
 
 
-def _atomic_write_bytes(path: Path, content: bytes) -> None:
-    target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
-    )
-    try:
-        with os.fdopen(descriptor, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary_name, target)
-    except BaseException:
-        try:
-            os.unlink(temporary_name)
-        except OSError:
-            pass
-        raise
-
-
 def _render_candidate_images(
     output_dir: Path,
     pages: list[int],
@@ -305,7 +284,7 @@ def _render_candidate_images(
             page = document[page_number - 1]
             pixmap = page.get_pixmap(matrix=fitz.Matrix(int(dpi) / 72.0, int(dpi) / 72.0), alpha=False)
             filename = f"page_{page_number:03d}.png"
-            _atomic_write_bytes(image_dir / filename, pixmap.tobytes("png"))
+            atomic_write_bytes(image_dir / filename, pixmap.tobytes("png"))
             review_paths[str(page_number)] = relative_posix_path(image_dir / filename, output_dir)
     return review_paths
 

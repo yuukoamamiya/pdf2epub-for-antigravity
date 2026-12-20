@@ -40,7 +40,10 @@ class OCRClient:
             config = {}
             if Path(config_path).exists():
                 with open(config_path, 'r', encoding='utf-8') as f:
-                    config = yaml.safe_load(f)
+                    loaded = yaml.safe_load(f) or {}
+                if not isinstance(loaded, dict):
+                    raise ValueError(f"VLLM configuration root must be a mapping: {config_path}")
+                config = loaded
 
         if self.model_type == "gemini":
             # Try: provided key -> config.yaml -> env var
@@ -61,11 +64,12 @@ class OCRClient:
                 raise ValueError("Anthropic API key not provided in arguments, config.yaml, or ANTHROPIC_API_KEY env var")
 
             # Check if custom base URL is provided in config
+            timeout = float(config.get("ocr_timeout", 120.0))
             base_url = config.get('anthropic_base_url')
             if base_url:
-                self.client = anthropic.Anthropic(api_key=key, base_url=base_url)
+                self.client = anthropic.Anthropic(api_key=key, base_url=base_url, timeout=timeout)
             else:
-                self.client = anthropic.Anthropic(api_key=key)
+                self.client = anthropic.Anthropic(api_key=key, timeout=timeout)
 
             # Store model name from config for later use
             self.anthropic_model = config.get('anthropic_model', 'claude-sonnet-4-5-20250929')
@@ -77,11 +81,12 @@ class OCRClient:
                 raise ValueError("DeepSeek API key not provided in arguments, config.yaml, or DEEPSEEK_API_KEY env var")
 
             # Get base URL and model from config
+            timeout = float(config.get("ocr_timeout", 120.0))
             base_url = config.get('deepseek_base_url', 'https://deepseek-ocr.shenshei.fans/v1')
             self.deepseek_model = config.get('deepseek_model', 'deepseek-ai/DeepSeek-OCR')
 
             # Initialize OpenAI-compatible client for DeepSeek
-            self.client = OpenAI(api_key=key, base_url=base_url)
+            self.client = OpenAI(api_key=key, base_url=base_url, timeout=timeout)
         else:
             raise ValueError(f"Unknown model type: {model_type}. Use 'gemini', 'anthropic', or 'deepseek'")
     
@@ -276,14 +281,10 @@ def process_page(
             - columns: Column classification data (empty for VLLM)
             - viz_data: Visualization data (empty for VLLM)
     """
-    # Convert bytes to PIL Image
-    img = Image.open(io.BytesIO(img_bytes))
-    img_array = np.array(img)
-    
     # Log if verbose
     if verbose:
         logger.info(f"Processing page {page_num} with VLLM OCR (provider: {client.model_type})")
-    
+
     # Get custom prompt from config if available
     prompt = config.get('ocr_vllm_prompt', None)
     if prompt is None:
@@ -295,13 +296,15 @@ Example format: 漢字(かんじ)
 If the page contains an illustration or image (not just text), include "[illustration]" in your output at the appropriate position.
 
 Please extract the complete text maintaining the original structure."""
-    
-    # Perform OCR
-    try:
-        text = client.ocr(img, prompt)
-    except Exception as e:
-        logger.error(f"VLLM OCR failed for page {page_num}: {e}")
-        text = ""
+
+    # Convert bytes to PIL Image and keep handle scoped to OCR/array extraction
+    with Image.open(io.BytesIO(img_bytes)) as img:
+        img_array = np.array(img)
+        try:
+            text = client.ocr(img, prompt)
+        except Exception as e:
+            logger.error(f"VLLM OCR failed for page {page_num}: {e}")
+            text = ""
     
     # Extract illustrations using the illustration extractor
     # For VLLM, we pass the OCR text as text_annotation so it can check for [illustration] markers

@@ -16,6 +16,7 @@ import io
 import os
 import re
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -709,6 +710,7 @@ class ChandraClient:
 
 
 _CLIENTS: Dict[Tuple[Any, ...], ChandraClient] = {}
+_CLIENTS_LOCK = threading.Lock()
 
 
 def get_client(config: Dict[str, Any]) -> ChandraClient:
@@ -740,9 +742,10 @@ def get_client(config: Dict[str, Any]) -> ChandraClient:
         os.environ.get("CHANDRA_ACCESS_CREDENTIALS", ""),
         str(config.get("_config_dir") or ""),
     )
-    if key not in _CLIENTS:
-        _CLIENTS[key] = ChandraClient(config)
-    return _CLIENTS[key]
+    with _CLIENTS_LOCK:
+        if key not in _CLIENTS:
+            _CLIENTS[key] = ChandraClient(config)
+        return _CLIENTS[key]
 
 
 def process_pdf_page(

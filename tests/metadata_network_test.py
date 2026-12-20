@@ -180,3 +180,34 @@ def test_failed_cover_attempt_preserves_previous_success(tmp_path, monkeypatch):
     assert result["status"] == "request_failed"
     assert out.read_bytes() == b"previous normalized cover"
     assert raw_out.read_bytes() == b"previous source image"
+
+
+def test_download_cover_rollback_uses_atomic_write_and_handles_replace_failure(tmp_path, monkeypatch):
+    import io
+    import os
+    from PIL import Image
+
+    buff = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buff, format="PNG")
+    raw = buff.getvalue()
+    out = tmp_path / "cover.jpg"
+    raw_out = tmp_path / "cover.original.jpg"
+    out.write_bytes(b"old jpeg")
+    raw_out.write_bytes(b"old raw")
+
+    monkeypatch.setattr(network, "_request", lambda *a, **kw: (raw, "https://covers.example/new.png"))
+    real_replace = os.replace
+    calls = {"count": 0}
+
+    def fail_second_replace(src, dst):
+        calls["count"] += 1
+        if calls["count"] == 2 and Path(dst) == out:
+            raise OSError("simulated replace failure")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_second_replace)
+    result = network.download_cover("https://covers.example/new.png", out)
+    assert result["status"] == "request_failed"
+    assert out.read_bytes() == b"old jpeg"
+    assert raw_out.read_bytes() == b"old raw"
+    assert not list(tmp_path.glob(".cover-*"))
