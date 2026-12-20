@@ -46,15 +46,15 @@ translation:
 # 单书覆盖示例（默认值见 config.base.yaml）：
 # subagent:
 #   models:
-#     translation: gemini-4-hydrogen
-#     default: gemini-4-hydrogen
+#     translation: gemini-4-neon
+#     default: gemini-4-helium
 #   batching:
 #     max_files: 8
 #     max_source_tokens: 15000
 #     max_concurrency: 4
 #   task_models:
-#     refine: gemini-4-hydrogen
-#     footnote-prepare: gemini-4-hydrogen
-#     polish: gemini-4-hydrogen
-#     extract-entities: gemini-4-hydrogen
-#     illustration-prepare: gemini-4-hydrogen
+#     refine: gemini-4-helium
+#     footnote-prepare: gemini-4-helium
+#     polish: gemini-4-helium
+#     extract-entities: gemini-4-helium
+#     illustration-prepare: gemini-4-helium

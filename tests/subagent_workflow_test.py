@@ -57,27 +57,27 @@ from pdf2epub.commands.toc import (
 
 
 def test_resolve_subagent_model_uses_translation_and_default_defaults():
-    assert DEFAULT_TRANSLATION_MODEL == "gemini-4-hydrogen"
+    assert DEFAULT_TRANSLATION_MODEL == "gemini-4-neon"
     assert DEFAULT_SUBAGENT_MODEL == "inherit"
     assert resolve_subagent_model({}, "translate") == DEFAULT_TRANSLATION_MODEL
     assert resolve_subagent_model({}, "translate-html") == DEFAULT_TRANSLATION_MODEL
-    assert resolve_subagent_model({}, "refine") == "gemini-4-hydrogen"
-    assert resolve_subagent_model({}, "footnote-prepare") == "gemini-4-hydrogen"
-    assert resolve_subagent_model({}, "polish") == "gemini-4-hydrogen"
-    assert resolve_subagent_model({}, "extract-entities") == "gemini-4-hydrogen"
-    assert resolve_subagent_model({}, "illustration-prepare") == "gemini-4-hydrogen"
+    assert resolve_subagent_model({}, "refine") == "gemini-4-helium"
+    assert resolve_subagent_model({}, "footnote-prepare") == "gemini-4-helium"
+    assert resolve_subagent_model({}, "polish") == "gemini-4-helium"
+    assert resolve_subagent_model({}, "extract-entities") == "gemini-4-helium"
+    assert resolve_subagent_model({}, "illustration-prepare") == "gemini-4-helium"
     assert resolve_subagent_model({}, "unknown-task") == DEFAULT_SUBAGENT_MODEL
 
 
-def test_metadata_translation_prompt_defaults_to_hydrogen():
+def test_metadata_translation_prompt_defaults_to_neon():
     from pdf2epub.html_translation.metadata_preparation import MetadataTranslationPreparer
 
     prompt = MetadataTranslationPreparer._metadata_translation_prompt("metadata.json")
-    assert "Recommended Antigravity model: `gemini-4-hydrogen`" in prompt
+    assert "Recommended Antigravity model: `gemini-4-neon`" in prompt
     assert "Recommended Antigravity model: `gemini-3.1-pro-preview`" not in prompt
 
     compatibility_prompt = HTMLEpubPipeline._metadata_translation_prompt("metadata.json")
-    assert "Recommended Antigravity model: `gemini-4-hydrogen`" in compatibility_prompt
+    assert "Recommended Antigravity model: `gemini-4-neon`" in compatibility_prompt
 
 
 def test_resolve_subagent_model_supports_configured_and_task_overrides():

@@ -53,7 +53,7 @@ def test_warnings_normalize_whitespace():
 def _identity(task: str = "translate") -> PromptIdentity:
     return PromptIdentity(
         task=task,
-        model="gemini-4-hydrogen",
+        model="gemini-4-helium",
         source_language="German",
         target_language="Chinese",
         source_dir="ocr_markdown",

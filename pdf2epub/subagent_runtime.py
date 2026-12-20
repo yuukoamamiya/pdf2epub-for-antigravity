@@ -52,14 +52,14 @@ from .subagent_safety import untrusted_fence_warnings
 
 from loguru import logger
 
-DEFAULT_TRANSLATION_MODEL = "gemini-4-hydrogen"
+DEFAULT_TRANSLATION_MODEL = "gemini-4-neon"
 DEFAULT_SUBAGENT_MODEL = "inherit"
 DEFAULT_TASK_MODELS = {
-    "refine": "gemini-4-hydrogen",
-    "footnote-prepare": "gemini-4-hydrogen",
-    "polish": "gemini-4-hydrogen",
-    "extract-entities": "gemini-4-hydrogen",
-    "illustration-prepare": "gemini-4-hydrogen",
+    "refine": "gemini-4-helium",
+    "footnote-prepare": "gemini-4-helium",
+    "polish": "gemini-4-helium",
+    "extract-entities": "gemini-4-helium",
+    "illustration-prepare": "gemini-4-helium",
 }
 
 _TRANSLATION_TASKS = {

@@ -22,13 +22,13 @@ translation:
 
 # Antigravity Subagent 模型（只作为 IDE 子 Agent 的任务提示，不调用任何 API）。
 # 翻译优先级：task_models -> models[task] -> models.translation -> models.default。
-# 如需单书覆盖默认模型（默认均为 gemini-4-hydrogen），可取消注释并设置：
+# 如需单书覆盖默认模型（翻译默认 gemini-4-neon，非翻译任务默认 gemini-4-helium），可取消注释并设置：
 # subagent:
 #   models:
-#     translation: gemini-4-hydrogen
+#     translation: gemini-4-neon
 #     default: inherit
 #   task_models:
-#     extract-entities: gemini-4-hydrogen
+#     extract-entities: gemini-4-helium
 
 # EPUB 构建与校验选项
 html_translation:

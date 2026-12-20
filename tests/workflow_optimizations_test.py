@@ -1244,7 +1244,8 @@ def test_worker_context_keeps_matching_fields_but_drops_audit_metadata(tmp_path:
                 "kind": "domain",
                 "source": "Baldur's Gate",
                 "target": "《博德之门》",
-                "policy": "fixed",
+                "entry_type": "work",
+                "usage": "fixed_name",
                 "variants": ["Baldur's Gate series"],
                 "aliases": ["BG"],
                 "id": "crpg.baldurs-gate",
@@ -1280,7 +1281,8 @@ def test_worker_context_keeps_matching_fields_but_drops_audit_metadata(tmp_path:
         "source": "Baldur's Gate",
         "target": "《博德之门》",
         "kind": "domain",
-        "policy": "fixed",
+        "entry_type": "work",
+        "usage": "fixed_name",
         "variants": ["Baldur's Gate series"],
         "aliases": ["BG"],
     }
@@ -1302,7 +1304,7 @@ def test_resume_only_invalidates_units_with_changed_context(tmp_path: Path):
         path.write_text(json.dumps({"entries": [{"source": term, "target": term}]}), encoding="utf-8")
         context_files[name] = path
 
-    first = prepare_markdown_subagent(
+    prepare_markdown_subagent(
         MarkdownHandoffRequest(
             output_dir=tmp_path,
             task="translate",

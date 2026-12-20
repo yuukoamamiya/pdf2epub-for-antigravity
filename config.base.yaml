@@ -25,7 +25,7 @@ pipeline: translation
 # 翻译优先级：task_models -> models[task] -> models.translation -> models.default。
 subagent:
   models:
-    translation: gemini-4-hydrogen
+    translation: gemini-4-neon
     default: inherit
   # Subagent 批处理建议；仅生成 manifest 和提示，不由 Python 自动调用模型。
   batching:
@@ -38,11 +38,11 @@ subagent:
     max_chapters_per_worker: 3
     pack_tiny_special_units: false
   task_models:
-    refine: gemini-4-hydrogen
-    footnote-prepare: gemini-4-hydrogen
-    polish: gemini-4-hydrogen
-    extract-entities: gemini-4-hydrogen
-    illustration-prepare: gemini-4-hydrogen
+    refine: gemini-4-helium
+    footnote-prepare: gemini-4-helium
+    polish: gemini-4-helium
+    extract-entities: gemini-4-helium
+    illustration-prepare: gemini-4-helium
 
 # 本地凭据目录（整个目录已加入 .gitignore；不要把密钥写入 YAML）
 credentials:
