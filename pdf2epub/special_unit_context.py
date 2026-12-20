@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from pdf2epub.glossary import (
+    _entry_priority,
     _find_term_matches,
     _normalize_match_text,
     _term_forms,
+    entry_usage,
     sort_glossary_entries,
 )
 from pdf2epub.workflow_contracts import sha256_file
@@ -259,6 +261,7 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
     needle = _normalize_match_text(term)
     if not needle:
         return []
+    partial_pattern = re.compile(r"(?<!\w)" + re.escape(needle).replace(r"\ ", r"\s+"))
     matches = []
     for entry in context.get("entries", []) or []:
         if not isinstance(entry, Mapping):
@@ -296,7 +299,6 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
         if not exact_type:
             # A partial hint must start and end on token boundaries. Permit a
             # shorter prefix fragment, while never finding `art` inside `cart`.
-            partial_pattern = re.compile(r"(?<!\w)" + re.escape(needle).replace(r"\ ", r"\s+"))
             partial = any(
                 bool(partial_pattern.search(_normalize_match_text(form)))
                 or bool(_find_term_matches(needle, _normalize_match_text(form)))
@@ -312,7 +314,8 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
                 "source": source,
                 "target": target,
                 "kind": entry.get("kind", "domain"),
-                "policy": entry.get("policy"),
+                "entry_type": entry.get("entry_type"),
+                "usage": entry_usage(entry),
                 "match_type": exact_type or "partial",
                 "ambiguous": False,
             })
@@ -323,10 +326,12 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
     exact = [item for item in matches if item["kind"] != "reference" and item["match_type"] != "partial"]
     candidates = exact or [item for item in matches if item["kind"] != "reference"]
     if candidates:
-        from pdf2epub.glossary import _entry_priority
-
         def priority(item):
-            return _entry_priority({"kind": item.get("kind"), "policy": item.get("policy")})
+            return _entry_priority({
+                "kind": item.get("kind"),
+                "usage": item.get("usage"),
+                "entry_type": item.get("entry_type"),
+            })
 
         priority_value = max(priority(item) for item in candidates)
         highest = [item for item in candidates if priority(item) == priority_value]

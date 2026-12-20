@@ -21,19 +21,50 @@ from pdf2epub.markdown_handoff import prepare_markdown_subagent
 from pdf2epub.markdown_handoff_context import MarkdownHandoffRequest
 
 
-def test_v2_concepts_project_by_language_pair_and_target_policy():
+def test_v2_concepts_project_by_language_pair_and_entry_type():
     glossary = normalize_glossary({
         "schema_version": 2,
         "metadata": {"id": "concepts", "name": "Concepts", "domain": "philosophy", "version": "2"},
-        "entries": [{"id": "c1", "terms": {
-            "en": {"preferred": "sublation", "variants": ["sublate"]},
-            "de": {"preferred": "Aufhebung"},
-            "fr": {"preferred": "dépassement"},
-            "zh-Hans": {"preferred": "扬弃", "policy": "fixed"},
-        }}],
+        "entries": [
+            {
+                "id": "c1",
+                "terms": {
+                    "en": {"preferred": "sublation", "variants": ["sublate"]},
+                    "de": {"preferred": "Aufhebung"},
+                    "fr": {"preferred": "dépassement"},
+                    "zh-Hans": {"preferred": "扬弃"},
+                },
+            },
+            {
+                "id": "w1",
+                "entry_type": "work",
+                "terms": {
+                    "de": {"preferred": "Phänomenologie des Geistes"},
+                    "zh-Hans": {"preferred": "《精神现象学》"},
+                },
+            },
+        ],
     })
     projected = project_glossary(glossary, "French", "Chinese")
-    assert projected["entries"] == [{"id": "c1", "source": "dépassement", "target": "扬弃", "policy": "fixed"}]
+    assert projected["entries"] == [
+        {
+            "id": "c1",
+            "source": "dépassement",
+            "target": "扬弃",
+            "entry_type": "term",
+            "usage": "term_reference",
+        }
+    ]
+    projected_de = project_glossary(glossary, "German", "Chinese")["entries"]
+    assert projected_de[1] == {
+        "id": "w1",
+        "source": "Phänomenologie des Geistes",
+        "target": "《精神现象学》",
+        "entry_type": "work",
+        "usage": "fixed_name",
+    }
+    projected_ref = project_glossary(glossary, "German", "Chinese", reference=True)["entries"]
+    assert all(entry["usage"] == "background_reference" for entry in projected_ref)
     assert project_glossary(glossary, "German", "French")["entries"][0]["target"] == "dépassement"
 
 
@@ -58,23 +89,27 @@ def test_v2_preserves_distinct_chinese_scripts_and_rejects_malformed_values():
     native = normalize_glossary({
         "schema_version": 2,
         "metadata": {"id": "scripts", "name": "scripts", "domain": "test", "version": "1"},
-        "entries": [{"id": "concept", "terms": {
-            "en-US": {"preferred": "term", "policy": "fixed"},
+        "entries": [{"id": "concept", "entry_type": "term", "terms": {
+            "en-US": {"preferred": "term"},
             "zh-Hans": {"preferred": "简体"},
             "zh-TW": {"preferred": "繁體"},
         }}],
     })
     assert set(native["entries"][0]["terms"]) == {"en", "zh-Hans", "zh-Hant"}
-    assert project_glossary(native, "English", "Chinese") ["entries"][0]["target"] == "简体"
+    assert project_glossary(native, "English", "Chinese")["entries"][0]["target"] == "简体"
     assert project_glossary(native, "English", "zh-TW")["entries"][0]["target"] == "繁體"
-    invalid = {"schema_version": 2, "metadata": {"id": "x", "name": "x", "domain": "x", "version": "1"},
-               "entries": [{"id": "x", "terms": {"en": {"preferred": "a", "policy": []}}}]}
-    with pytest.raises(GlossaryError, match="policy must be fixed or preferred"):
-        normalize_glossary(invalid)
-    invalid["entries"][0]["terms"]["en"]["policy"] = "preferred"
-    invalid["entries"][0]["policy"] = "fixed"
+    legacy_policy = {"schema_version": 2, "metadata": {"id": "x", "name": "x", "domain": "x", "version": "1"},
+                     "entries": [{"id": "x", "terms": {"en": {"preferred": "a", "policy": "fixed"}}}]}
+    with pytest.raises(GlossaryError, match="policy is no longer supported"):
+        normalize_glossary(legacy_policy)
+    invalid_type = {"schema_version": 2, "metadata": {"id": "x", "name": "x", "domain": "x", "version": "1"},
+                    "entries": [{"id": "x", "entry_type": "fixed", "terms": {"en": {"preferred": "a"}}}]}
+    with pytest.raises(GlossaryError, match="entry_type must be one of"):
+        normalize_glossary(invalid_type)
+    misplaced = {"schema_version": 2, "metadata": {"id": "x", "name": "x", "domain": "x", "version": "1"},
+                 "entries": [{"id": "x", "policy": "fixed", "terms": {"en": {"preferred": "a"}}}]}
     with pytest.raises(GlossaryError, match="fields outside terms"):
-        normalize_glossary(invalid)
+        normalize_glossary(misplaced)
 
 
 def test_language_display_aliases_and_unknown_spaced_keys():
@@ -114,11 +149,14 @@ def test_unit_context_hash_records_language_pair_even_when_terms_are_identical(t
     )["unit.md"].read_bytes()
     assert en_context != fr_context
 def _write_glossary(path: Path, entries=None, name="domain", source_code="de"):
-    entries = entries or [{"source": "Aufhebung", "variants": ["aufheben"], "target": "扬弃", "policy": "fixed"}]
+    entries = entries or [{"source": "Aufhebung", "variants": ["aufheben"], "target": "扬弃", "entry_type": "term"}]
     native = {"schema_version": 2, "metadata": {"id": name, "name": name, "domain": "test domain", "version": "1"}, "entries": []}
     for index, entry in enumerate(entries):
         src = {"preferred": entry["source"], **({"variants": entry["variants"]} if entry.get("variants") else {})}
-        native["entries"].append({"id": str(index + 1), "terms": {source_code: src, "zh-Hans": {"preferred": entry["target"], "policy": entry.get("policy", "preferred")}}})
+        record = {"id": str(index + 1), "terms": {source_code: src, "zh-Hans": {"preferred": entry["target"]}}}
+        if entry.get("entry_type"):
+            record["entry_type"] = entry["entry_type"]
+        native["entries"].append(record)
     import yaml
     path.write_text(yaml.safe_dump(native, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
@@ -349,8 +387,8 @@ def test_unit_glossary_context_contains_only_matching_entries(tmp_path: Path):
         source,
         name="domain",
         entries=[
-            {"source": "Aufhebung", "target": "扬弃", "policy": "fixed"},
-            {"source": "Dasein", "target": "定在", "policy": "fixed"},
+            {"source": "Aufhebung", "target": "扬弃"},
+            {"source": "Dasein", "target": "定在"},
         ],
     )
     bundle = load_selected_glossaries(
@@ -401,6 +439,8 @@ def test_unit_glossary_context_is_compact_and_omits_empty_entity_notes(tmp_path:
         {
             "kind": "book_entity",
             "category": "characters",
+            "entry_type": "person",
+            "usage": "fixed_name",
             "original": "Hegel",
             "target": "黑格尔",
         }
@@ -452,7 +492,7 @@ def test_unit_glossary_matching_normalizes_unicode_allows_short_terms_and_writes
         "  domain: test\n"
         "  version: '1'\n"
         "entries:\n"
-        "  - {id: ai, terms: {en: {preferred: AI, allow_short: true}, zh-Hans: {preferred: 人工智能, policy: fixed}}}\n"
+        "  - {id: ai, entry_type: proper_name, terms: {en: {preferred: AI, allow_short: true}, zh-Hans: {preferred: 人工智能}}}\n"
         "  - {id: hegel-name, terms: {en: {preferred: Hegel's name}, zh-Hans: {preferred: 黑格尔之名}}}\n"
         "  - {id: machine-learning, terms: {en: {preferred: machine learning}, zh-Hans: {preferred: 机器学习}}}\n"
         "  - {id: learning, terms: {en: {preferred: learning}, zh-Hans: {preferred: 学习}}}\n"
@@ -524,6 +564,8 @@ def test_entity_aliases_and_variants_are_used_for_unit_matching(tmp_path: Path):
         {
             "kind": "book_entity",
             "category": "characters",
+            "entry_type": "person",
+            "usage": "fixed_name",
             "original": "Hegel",
             "target": "黑格尔",
             "variants": ["Hegelian"],
@@ -539,8 +581,8 @@ def test_metadata_glossary_context_selects_only_matching_entries(tmp_path: Path)
         glossary,
         name="domain",
         entries=[
-            {"source": "Aufhebung", "target": "扬弃", "policy": "fixed"},
-            {"source": "Dasein", "target": "定在", "policy": "fixed"},
+            {"source": "Aufhebung", "target": "扬弃"},
+            {"source": "Dasein", "target": "定在"},
         ],
     )
     bundle = load_selected_glossaries(
@@ -592,7 +634,7 @@ def test_selected_glossaries_reject_conflicting_source_forms(tmp_path: Path):
     _write_glossary(
         second,
         name="second",
-        entries=[{"source": "Aufhebung", "target": "保留", "policy": "fixed"}],
+        entries=[{"source": "Aufhebung", "target": "保留"}],
     )
 
     with pytest.raises(GlossaryError, match="conflict"):
@@ -608,7 +650,7 @@ def test_selected_reference_glossaries_reject_pair_conflicts(tmp_path: Path):
     first, second = tmp_path / "first.yaml", tmp_path / "second.yaml"
     _write_glossary(first, name="first")
     _write_glossary(second, name="second", entries=[
-        {"source": "Aufhebung", "target": "保留", "policy": "fixed"}
+        {"source": "Aufhebung", "target": "保留"}
     ])
     with pytest.raises(GlossaryError, match="selected reference glossaries conflict"):
         load_selected_glossaries(
@@ -734,3 +776,94 @@ def test_context_change_invalidates_resume_checkpoint(tmp_path: Path):
 
     assert manifest["completed_files"] == []
     assert manifest["pending_files"] == ["unit.md"]
+
+
+def test_fixed_name_and_term_reference_priority_and_rules(tmp_path: Path):
+    source_dir = tmp_path / "source"
+    source_dir.mkdir()
+    (source_dir / "unit.md").write_text(
+        "Phänomenologie des Geistes and Geist appear here.\n", encoding="utf-8"
+    )
+    glossary = tmp_path / "terms.yaml"
+    _write_glossary(
+        glossary,
+        name="philosophy",
+        entries=[
+            {"source": "Geist", "target": "精神"},
+            {"source": "Kant", "target": "康德", "entry_type": "person"},
+        ],
+    )
+    output = tmp_path / "output"
+    bundle = load_selected_glossaries(
+        {"translation": {"glossaries": [str(glossary)]}},
+        output,
+        "German",
+        "Chinese",
+    )
+    joined_rules = "\n".join(bundle.rules)
+    assert "usage: fixed_name" in joined_rules
+    assert "usage: term_reference" in joined_rules
+    assert "high-weight reference" in joined_rules
+    assert "policy" not in joined_rules.lower()
+
+    entity_path = output / "translation_entities.json"
+    entity_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "metadata": {
+                    "book_title": "Book",
+                    "source_language": "German",
+                    "target_language": "Chinese",
+                    "extraction_complete": True,
+                },
+                "characters": [],
+                "places": [],
+                "organizations": [],
+                "works": [
+                    {
+                        "original": "Phänomenologie des Geistes",
+                        "suggested_translation": "《精神现象学》",
+                    }
+                ],
+                "terms": [{"original": "Begriff", "suggested_translation": "概念"}],
+                "races": [],
+                "items": [],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    contexts = build_unit_glossary_contexts(
+        output, source_dir, bundle.context_files, entity_path, source_language="German"
+    )
+    entries = json.loads(contexts["unit.md"].read_text(encoding="utf-8"))["entries"]
+    assert entries[0]["original"] == "Phänomenologie des Geistes"
+    assert entries[0]["usage"] == "fixed_name"
+    assert entries[0]["entry_type"] == "work"
+    assert entries[1]["source"] == "Geist"
+    assert entries[1]["usage"] == "term_reference"
+    assert entries[1]["entry_type"] == "term"
+
+    # Legacy entity validation remains valid without works, and accepts works when present.
+    legacy = {
+        "schema_version": 1,
+        "metadata": {
+            "book_title": "Book",
+            "source_language": "German",
+            "target_language": "Chinese",
+            "extraction_complete": True,
+        },
+        "characters": [],
+        "places": [],
+        "organizations": [],
+        "terms": [{"original": "Begriff", "suggested_translation": "概念"}],
+        "races": [],
+        "items": [],
+    }
+    assert validate_entities(legacy, "Book", "German", "Chinese") == []
+    with_works = {
+        **legacy,
+        "works": [{"original": "Phänomenologie des Geistes", "suggested_translation": "《精神现象学》"}],
+    }
+    assert validate_entities(with_works, "Book", "German", "Chinese") == []

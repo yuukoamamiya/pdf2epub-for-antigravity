@@ -22,7 +22,8 @@ def test_reviewed_supplement_has_twenty_new_concepts_and_seven_german_extensions
     additions = {key: value for key, value in entries.items() if key.startswith("marxism:")}
     assert len(data["entries"]) == 306
     assert len(additions) == 20
-    assert all(value["terms"]["zh-Hans"]["policy"] == "preferred" for value in additions.values())
+    assert all("policy" not in value["terms"]["zh-Hans"] for value in additions.values())
+    assert all(value.get("entry_type", "term") == "term" for value in additions.values())
     assert all("de" in value["terms"] and "en" not in value["terms"] for value in additions.values())
 
     extended = {
@@ -42,7 +43,8 @@ def test_real_abstraction_has_reviewed_chinese_preference_and_german_source():
     assert entry["terms"]["de"]["preferred"] == "Realabstraktion"
     assert entry["terms"]["zh-Hans"]["preferred"] == "真实抽象"
     assert "现实抽象" in entry["terms"]["zh-Hans"]["variants"]
-    assert entry["terms"]["zh-Hans"]["policy"] == "preferred"
+    assert "policy" not in entry["terms"]["zh-Hans"]
+    assert entry.get("entry_type", "term") == "term"
     assert entry["provenance"]["original_record"]["target"] == "现实抽象"
 
 

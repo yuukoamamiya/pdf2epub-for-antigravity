@@ -26,8 +26,8 @@ def _prepared(tmp_path: Path):
                 "schema_version": 1,
                 "source_file": "index.md",
                 "entries": [
-                    {"kind": "domain", "source": "Aufhebung", "target": "扬弃", "policy": "fixed"},
-                    {"kind": "domain", "source": "Aufhebung", "target": "扬弃（偏好）", "policy": "preferred"},
+                    {"kind": "domain", "source": "Aufhebung", "target": "扬弃", "entry_type": "work", "usage": "fixed_name"},
+                    {"kind": "domain", "source": "Aufhebung", "target": "扬弃（参考）", "entry_type": "term", "usage": "term_reference"},
                     {"kind": "book_entity", "original": "sub", "suggested_translation": "子"},
                     {"kind": "reference", "source": "sublation", "target": "扬弃概念"},
                 ],
@@ -116,7 +116,7 @@ def test_build_context_uses_scoped_context_and_freshness_hash(tmp_path: Path):
     )
     assert context["heading_binding"]["toc_title"] == "Index"
     assert context["language"] == {"source": "German", "target": "Chinese"}
-    assert [entry.get("policy") for entry in context["entries"][:2]] == ["fixed", "preferred"]
+    assert [entry.get("usage") for entry in context["entries"][:2]] == ["fixed_name", "term_reference"]
     assert context["entries"][-1]["kind"] == "reference"
     assert context["contract_sha256"]
     assert context["unit_context_sha256"]
@@ -205,7 +205,7 @@ def test_contract_changes_with_this_units_heading_or_projection(tmp_path: Path):
     )
     context_data = json.loads(context_path.read_text(encoding="utf-8"))
     context_data["entries"].append(
-        {"kind": "domain", "source": "neue", "target": "新", "policy": "preferred"}
+        {"kind": "domain", "source": "neue", "target": "新", "entry_type": "term", "usage": "term_reference"}
     )
     context_path.write_text(json.dumps(context_data, ensure_ascii=False), encoding="utf-8")
     manifest["unit_context_sha256"]["index.md"] = hashlib.sha256(context_path.read_bytes()).hexdigest()
@@ -272,7 +272,7 @@ def test_term_candidates_are_suggestions_and_respect_authority(tmp_path: Path):
     assert len(candidates) == 2
     assert all(candidate["match_type"] == "exact_source" for candidate in candidates)
     assert candidates[0]["kind"] == "domain"
-    assert candidates[0]["policy"] == "fixed"
+    assert candidates[0]["usage"] == "fixed_name"
     assert candidates[0]["ambiguous"] is False
     assert candidates[1]["ambiguous"] is False
     partial = term_candidates("subl", context)
@@ -282,9 +282,9 @@ def test_term_candidates_are_suggestions_and_respect_authority(tmp_path: Path):
         "Aufhebung",
         {
             "entries": [
-                {"kind": "domain", "source": "Aufhebung", "target": "甲", "policy": "fixed"},
-                {"kind": "domain", "source": "Aufhebung", "target": "乙", "policy": "fixed"},
-                {"kind": "domain", "source": "Aufhebung", "target": "丙", "policy": "preferred"},
+                {"kind": "domain", "source": "Aufhebung", "target": "甲", "entry_type": "work", "usage": "fixed_name"},
+                {"kind": "domain", "source": "Aufhebung", "target": "乙", "entry_type": "work", "usage": "fixed_name"},
+                {"kind": "domain", "source": "Aufhebung", "target": "丙", "entry_type": "term", "usage": "term_reference"},
                 {"kind": "reference", "source": "Aufhebung", "target": "丁"},
             ]
         },
@@ -296,8 +296,8 @@ def test_term_candidates_use_word_boundaries_and_projected_source_aliases():
     context = {
         "language": {"source": "English", "target": "Chinese"},
         "entries": [
-            {"kind": "domain", "source": "art", "target": "艺术", "policy": "fixed"},
-            {"kind": "domain", "source": "term", "target": "术语", "policy": "preferred", "aliases": ["concept"]},
+            {"kind": "domain", "source": "art", "target": "艺术", "entry_type": "term", "usage": "term_reference"},
+            {"kind": "domain", "source": "term", "target": "术语", "entry_type": "term", "usage": "term_reference", "aliases": ["concept"]},
             {"kind": "reference", "source": "concept", "target": "概念"},
         ],
     }
@@ -309,7 +309,7 @@ def test_term_candidates_use_word_boundaries_and_projected_source_aliases():
 
     list_source = term_candidates(
         "sublatio",
-        {"entries": [{"kind": "domain", "source": ["Aufhebung", "sublatio"], "target": "扬弃", "policy": "fixed"}]},
+        {"entries": [{"kind": "domain", "source": ["Aufhebung", "sublatio"], "target": "扬弃", "entry_type": "term", "usage": "term_reference"}]},
     )
     assert list_source[0]["match_type"] == "exact_source"
 
@@ -318,8 +318,8 @@ def test_term_candidates_apply_authority_before_canonical_form():
     alias_wins = term_candidates(
         "Alpha",
         {"entries": [
-            {"kind": "book_entity", "source": "Alpha", "target": "书译"},
-            {"kind": "domain", "source": "Other", "aliases": ["Alpha"], "target": "固定译", "policy": "fixed"},
+            {"kind": "book_entity", "source": "Alpha", "target": "书译", "entry_type": "term"},
+            {"kind": "domain", "source": "Other", "aliases": ["Alpha"], "target": "固定译", "entry_type": "work", "usage": "fixed_name"},
         ]},
     )
     assert [item["ambiguous"] for item in alias_wins] == [False, False]
@@ -329,9 +329,9 @@ def test_term_candidates_apply_authority_before_canonical_form():
     fixed_conflict = term_candidates(
         "Alpha",
         {"entries": [
-            {"kind": "book_entity", "source": "Alpha", "target": "书译"},
-            {"kind": "domain", "source": "One", "aliases": ["Alpha"], "target": "固定译一", "policy": "fixed"},
-            {"kind": "domain", "source": "Two", "aliases": ["Alpha"], "target": "固定译二", "policy": "fixed"},
+            {"kind": "book_entity", "source": "Alpha", "target": "书译", "entry_type": "work"},
+            {"kind": "domain", "source": "One", "aliases": ["Alpha"], "target": "固定译一", "entry_type": "work", "usage": "fixed_name"},
+            {"kind": "domain", "source": "Two", "aliases": ["Alpha"], "target": "固定译二", "entry_type": "work", "usage": "fixed_name"},
         ]},
     )
     assert [item["ambiguous"] for item in fixed_conflict] == [False, True, True]

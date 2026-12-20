@@ -124,7 +124,11 @@ class MemoryAuthority:
         if not isinstance(data, dict):
             raise ValueError("book entity file must contain an object")
         result = []
-        for category in ("characters", "places", "organizations", "terms", "races", "items"):
+        from pdf2epub.entity_extractor import ENTITY_COLLECTIONS, OPTIONAL_ENTITY_COLLECTIONS
+
+        for category in ENTITY_COLLECTIONS:
+            if category not in data and category in OPTIONAL_ENTITY_COLLECTIONS:
+                continue
             values = data.get(category, [])
             if not isinstance(values, list):
                 raise ValueError(f"book entity collection {category} must be an array")

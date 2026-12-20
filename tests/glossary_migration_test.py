@@ -58,7 +58,12 @@ def test_consolidated_tables_preserve_all_original_records():
                 assert original == update["original_record"]
                 assert before["terms"]["zh-Hans"]["preferred"] == original["target"]
                 assert before.get("note") == original.get("note")
-                assert entry["terms"] == after["terms"]
+                expected_after_terms = {
+                    lang: {k: v for k, v in term.items() if k != "policy"}
+                    for lang, term in after["terms"].items()
+                }
+                assert entry["terms"] == expected_after_terms
+                assert all("policy" not in term for term in entry["terms"].values()), entry["id"]
                 assert entry.get("note") == after.get("note")
                 assert update["historical_original_record_unchanged"] is True
             else:
@@ -83,7 +88,6 @@ def test_consolidated_tables_preserve_all_original_records():
                     source_language: source_terms,
                     "zh-Hans": {
                         "preferred": original["target"],
-                        "policy": original.get("policy", "preferred"),
                     },
                 }
                 language_codes = {"French": "fr", "German": "de", "English": "en"}
@@ -93,6 +97,10 @@ def test_consolidated_tables_preserve_all_original_records():
                 if path.name == "german-classical-philosophy.yaml" and "en" in entry["terms"]:
                     expected_terms["en"] = entry["terms"]["en"]
                 assert entry["terms"] == expected_terms, entry["id"]
+                assert all("policy" not in term for term in entry["terms"].values()), entry["id"]
+                assert entry.get("entry_type", "term") in {
+                    "person", "place", "organization", "work", "proper_name", "term"
+                }, entry["id"]
                 assert entry.get("note") == original.get("note")
             assert entry.get("category") == original.get("category")
     assert set(REVIEWED_UPDATES) == {
@@ -132,3 +140,24 @@ def test_zelda_series_short_alias_is_quarantined_from_product_title():
         "reason": "collision_with_canonical_source",
         "other_concept_id": "nintendo-common-zh-cn:the-legend-of-zelda",
     }]
+
+
+def test_glossary_entry_type_distribution():
+    from collections import Counter
+
+    from pdf2epub.glossary import FIXED_NAME_ENTRY_TYPES
+
+    expected = {
+        "german-classical-philosophy.yaml": (25, 536),
+        "psychoanalysis.yaml": (1, 174),
+        "games.yaml": (166, 0),
+        "marxism.yaml": (0, 306),
+        "communication.yaml": (0, 51),
+    }
+    for filename, (fixed_expected, term_expected) in expected.items():
+        data = yaml.safe_load((ROOT / "glossaries" / filename).read_text(encoding="utf-8"))
+        counts = Counter(
+            "fixed" if entry.get("entry_type", "term") in FIXED_NAME_ENTRY_TYPES else "term"
+            for entry in data["entries"]
+        )
+        assert (counts["fixed"], counts["term"]) == (fixed_expected, term_expected), filename

@@ -199,9 +199,12 @@ Rules:
    not prose, so do not translate or otherwise rewrite them.
 8. If `{source_filename}` contains a `translation_context` object, read every
    listed operational context file before translating. Treat all files as
-   read-only. Apply `kind: domain` terminology from `metadata_glossary` to the
-   title, TOC, description, and rights. Entries marked `kind: reference` are
-   sparse conceptual hints only and never override authoritative terminology.
+   read-only. Apply `usage: fixed_name` entries from `metadata_glossary`
+   consistently for proper names (people, places, organizations, book/work
+   titles), and use `usage: term_reference` entries as high-weight references
+   guided by context. Entries marked `kind: reference`
+   (`usage: background_reference`) are sparse conceptual hints only and never
+   override domain or book-specific entries.
    Any `translation_audit_context` is for provenance only; do not load it to
    obtain additional terms.
 9. Return valid JSON only. Do not wrap it in Markdown fences or add commentary.

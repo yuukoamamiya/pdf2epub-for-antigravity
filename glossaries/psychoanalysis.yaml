@@ -13,7 +13,6 @@ entries:
       preferred: absence
     zh-Hans:
       preferred: 缺位
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: absence
@@ -33,7 +32,6 @@ entries:
       preferred: angoisse
     zh-Hans:
       preferred: 焦虑
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: anxiety
@@ -57,7 +55,6 @@ entries:
       preferred: aphanisis
     zh-Hans:
       preferred: 消失
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: aphanisis
@@ -74,7 +71,6 @@ entries:
       preferred: art
     zh-Hans:
       preferred: 艺术
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: art
@@ -92,7 +88,6 @@ entries:
       preferred: autonomous ego
     zh-Hans:
       preferred: 自主的自我
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: autonomous-ego
@@ -109,7 +104,6 @@ entries:
       preferred: acte
     zh-Hans:
       preferred: 行动
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: act
@@ -131,7 +125,6 @@ entries:
       preferred: acting out
     zh-Hans:
       preferred: 行动搬演
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: acting-out
@@ -152,7 +145,6 @@ entries:
       preferred: affect
     zh-Hans:
       preferred: 情感
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: affect
@@ -176,7 +168,6 @@ entries:
       preferred: agressivité
     zh-Hans:
       preferred: 侵凌性
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: aggressivity
@@ -200,7 +191,6 @@ entries:
       preferred: algèbre
     zh-Hans:
       preferred: 代数学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: algebra
@@ -224,7 +214,6 @@ entries:
       preferred: aliénation
     zh-Hans:
       preferred: 异化
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: alienation
@@ -250,7 +239,6 @@ entries:
       preferred: barre
     zh-Hans:
       preferred: 杠
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: bar
@@ -274,7 +262,6 @@ entries:
       preferred: belle âme
     zh-Hans:
       preferred: 美的灵魂
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: beautiful-soul
@@ -300,7 +287,6 @@ entries:
       preferred: être
     zh-Hans:
       preferred: 存在
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: being
@@ -324,7 +310,6 @@ entries:
       preferred: Bejahung
     zh-Hans:
       preferred: 肯定
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: bejahung
@@ -341,7 +326,6 @@ entries:
       preferred: biologie
     zh-Hans:
       preferred: 生物学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: biology
@@ -365,7 +349,6 @@ entries:
       preferred: nœud borroméen
     zh-Hans:
       preferred: 博洛米结
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: borromean-knot
@@ -389,7 +372,6 @@ entries:
       preferred: captation
     zh-Hans:
       preferred: 捕获
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: captation
@@ -409,7 +391,6 @@ entries:
       preferred: semblable
     zh-Hans:
       preferred: 相似者
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: counterpart
@@ -433,7 +414,6 @@ entries:
       preferred: contre-transfert
     zh-Hans:
       preferred: 反转移
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: contertransference
@@ -457,7 +437,6 @@ entries:
       preferred: cartel
     zh-Hans:
       preferred: 卡特尔
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: cartel
@@ -477,7 +456,6 @@ entries:
       preferred: complexe de castration
     zh-Hans:
       preferred: 阉割情结
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: castration-complex
@@ -501,7 +479,6 @@ entries:
       preferred: cause
     zh-Hans:
       preferred: 原因/事业
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: cause
@@ -521,7 +498,6 @@ entries:
       preferred: chance
     zh-Hans:
       preferred: 偶然
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: chance
@@ -541,7 +517,6 @@ entries:
       preferred: code
     zh-Hans:
       preferred: 编码
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: code
@@ -559,7 +534,6 @@ entries:
       preferred: cogito
     zh-Hans:
       preferred: 我思
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: cogito
@@ -576,7 +550,6 @@ entries:
       preferred: communication
     zh-Hans:
       preferred: 交流
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: communication
@@ -596,7 +569,6 @@ entries:
       preferred: complexe
     zh-Hans:
       preferred: 情结
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: complex
@@ -622,7 +594,6 @@ entries:
       preferred: déni
     zh-Hans:
       preferred: 拒认
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: disavowal
@@ -648,7 +619,6 @@ entries:
       preferred: discours
     zh-Hans:
       preferred: 话语
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: discourse
@@ -672,7 +642,6 @@ entries:
       preferred: pulsion
     zh-Hans:
       preferred: 冲动
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: drive
@@ -698,7 +667,6 @@ entries:
       preferred: relation duelle
     zh-Hans:
       preferred: 二元关系
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: dual-relation
@@ -722,7 +690,6 @@ entries:
       preferred: pulsion de mort
     zh-Hans:
       preferred: 死亡冲动
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: death-drive
@@ -748,7 +715,6 @@ entries:
       preferred: défense
     zh-Hans:
       preferred: 防御
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: defence
@@ -774,7 +740,6 @@ entries:
       preferred: délire
     zh-Hans:
       preferred: 妄想
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: delusion
@@ -798,7 +763,6 @@ entries:
       preferred: demande
     zh-Hans:
       preferred: 要求/请求
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: demand
@@ -822,7 +786,6 @@ entries:
       preferred: désir
     zh-Hans:
       preferred: 欲望
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: desire
@@ -850,7 +813,6 @@ entries:
       preferred: désir de l’analyste
     zh-Hans:
       preferred: 分析家的欲望
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: desire-of-the-analyst
@@ -874,7 +836,6 @@ entries:
       preferred: développement
     zh-Hans:
       preferred: 发展
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: development
@@ -898,7 +859,6 @@ entries:
       preferred: dialectique
     zh-Hans:
       preferred: 辩证法
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: dialectic
@@ -922,7 +882,6 @@ entries:
       preferred: moi
     zh-Hans:
       preferred: 自我
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: ego
@@ -948,7 +907,6 @@ entries:
       preferred: idéal du moi
     zh-Hans:
       preferred: 自我理想
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: ego-ideal
@@ -974,7 +932,6 @@ entries:
       preferred: psychologie du moi
     zh-Hans:
       preferred: 自我心理学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: ego-psychology
@@ -998,7 +955,6 @@ entries:
       preferred: fin d’analyse
     zh-Hans:
       preferred: 分析的结束
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: end-of-analysis
@@ -1022,7 +978,6 @@ entries:
       preferred: énonciation
     zh-Hans:
       preferred: 能述
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: enunciation
@@ -1046,7 +1001,6 @@ entries:
       preferred: éthique
     zh-Hans:
       preferred: 伦理学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: ethics
@@ -1070,7 +1024,6 @@ entries:
       preferred: existence
     zh-Hans:
       preferred: 存在/实存
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: existence
@@ -1094,7 +1047,6 @@ entries:
       preferred: extimité
     zh-Hans:
       preferred: 外心性/外密性
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: extimacy
@@ -1118,7 +1070,6 @@ entries:
       preferred: facteur c
     zh-Hans:
       preferred: c 因素
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: factor-c
@@ -1142,7 +1093,6 @@ entries:
       preferred: frustration
     zh-Hans:
       preferred: 挫折
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: frustration
@@ -1166,7 +1116,6 @@ entries:
       preferred: fantasmé
     zh-Hans:
       preferred: 幻想
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: fantasy
@@ -1190,7 +1139,6 @@ entries:
       preferred: père
     zh-Hans:
       preferred: 父亲
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: father
@@ -1214,7 +1162,6 @@ entries:
       preferred: fétichisme
     zh-Hans:
       preferred: 恋物癖
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: fetishism
@@ -1240,7 +1187,6 @@ entries:
       preferred: forclusion
     zh-Hans:
       preferred: 排除/除权
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: foreclosure
@@ -1266,7 +1212,6 @@ entries:
       preferred: parole fondant
     zh-Hans:
       preferred: 基底言语
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: founding-speech
@@ -1290,7 +1235,6 @@ entries:
       preferred: corps morcelé
     zh-Hans:
       preferred: 碎裂的身体
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: fragmented-body
@@ -1314,7 +1258,6 @@ entries:
       preferred: Freud, retour à
     zh-Hans:
       preferred: 回到弗洛伊德
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: freud-return-to
@@ -1338,7 +1281,6 @@ entries:
       preferred: béance
     zh-Hans:
       preferred: 缺口
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: gap
@@ -1362,7 +1304,6 @@ entries:
       preferred: regard
     zh-Hans:
       preferred: 目光
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: gaze
@@ -1386,7 +1327,6 @@ entries:
       preferred: génital
     zh-Hans:
       preferred: 生殖
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: genital
@@ -1408,7 +1348,6 @@ entries:
       preferred: Gestalt
     zh-Hans:
       preferred: 格式塔
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: gestalt
@@ -1425,7 +1364,6 @@ entries:
       preferred: graphe du désir
     zh-Hans:
       preferred: 欲望图解
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: graph-of-desire
@@ -1449,7 +1387,6 @@ entries:
       preferred: hallucination
     zh-Hans:
       preferred: 幻觉
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: hallucination
@@ -1469,7 +1406,6 @@ entries:
       preferred: détresse
     zh-Hans:
       preferred: 无助
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: helplessness
@@ -1495,7 +1431,6 @@ entries:
       preferred: hystérie
     zh-Hans:
       preferred: 癔症
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: hysteria
@@ -1521,7 +1456,6 @@ entries:
       preferred: ça
     zh-Hans:
       preferred: 它/它我
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: id
@@ -1547,7 +1481,6 @@ entries:
       preferred: introjection
     zh-Hans:
       preferred: 内摄
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: introjection
@@ -1571,7 +1504,6 @@ entries:
       preferred: inversion
     zh-Hans:
       preferred: 颠倒
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: inversion
@@ -1591,7 +1523,6 @@ entries:
       preferred: identification
     zh-Hans:
       preferred: 认同
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: identification
@@ -1615,7 +1546,6 @@ entries:
       preferred: imaginaire
     zh-Hans:
       preferred: 想象界
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: imaginary
@@ -1637,7 +1567,6 @@ entries:
       preferred: imago
     zh-Hans:
       preferred: 意象
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: imago
@@ -1654,7 +1583,6 @@ entries:
       preferred: index
     zh-Hans:
       preferred: 指示符
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: index
@@ -1674,7 +1602,6 @@ entries:
       preferred: instinct
     zh-Hans:
       preferred: 本能
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: instinct
@@ -1696,7 +1623,7 @@ entries:
       preferred: International Psycho-Analytical Association
     zh-Hans:
       preferred: 国际精神分析协会
-      policy: fixed
+  entry_type: organization
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: international-psycho-analytical-association
@@ -1713,7 +1640,6 @@ entries:
       preferred: interprétation
     zh-Hans:
       preferred: 解释
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: interpretation
@@ -1737,7 +1663,6 @@ entries:
       preferred: intersubjectivité
     zh-Hans:
       preferred: 主体间性
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: intersubjectivity
@@ -1761,7 +1686,6 @@ entries:
       preferred: jouissance
     zh-Hans:
       preferred: 享乐
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: jouissance
@@ -1779,7 +1703,6 @@ entries:
       preferred: Kleinian psychoanalysis
     zh-Hans:
       preferred: 克莱因派精神分析
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: kleinian-psychoanalysis
@@ -1796,7 +1719,6 @@ entries:
       preferred: connaissance
     zh-Hans:
       preferred: 认识/知识
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: knowledge
@@ -1823,7 +1745,6 @@ entries:
       preferred: manque
     zh-Hans:
       preferred: 缺失
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: lack
@@ -1847,7 +1768,6 @@ entries:
       preferred: langue
     zh-Hans:
       preferred: 语言
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: language
@@ -1874,7 +1794,6 @@ entries:
       preferred: loi
     zh-Hans:
       preferred: 法则
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: law
@@ -1898,7 +1817,6 @@ entries:
       preferred: lettre
     zh-Hans:
       preferred: 字符
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: letter
@@ -1922,7 +1840,6 @@ entries:
       preferred: libido
     zh-Hans:
       preferred: 力比多
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: libido
@@ -1942,7 +1859,6 @@ entries:
       preferred: linguistique
     zh-Hans:
       preferred: 语言学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: linguistics
@@ -1966,7 +1882,6 @@ entries:
       preferred: amour
     zh-Hans:
       preferred: 爱
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: love
@@ -1990,7 +1905,6 @@ entries:
       preferred: leurre
     zh-Hans:
       preferred: 引诱
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: lure
@@ -2014,7 +1928,6 @@ entries:
       preferred: folie
     zh-Hans:
       preferred: 疯癫
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: madness
@@ -2038,7 +1951,6 @@ entries:
       preferred: métonymie
     zh-Hans:
       preferred: 换喻
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: metonymy
@@ -2062,7 +1974,6 @@ entries:
       preferred: stade du miroir
     zh-Hans:
       preferred: 镜子阶段
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: mirror-stage
@@ -2086,7 +1997,6 @@ entries:
       preferred: bande de moebius
     zh-Hans:
       preferred: 莫比乌斯带
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: moebius-strip
@@ -2110,7 +2020,6 @@ entries:
       preferred: mère
     zh-Hans:
       preferred: 母亲
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: mother
@@ -2134,7 +2043,6 @@ entries:
       preferred: maître
     zh-Hans:
       preferred: 主人
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: master
@@ -2158,7 +2066,6 @@ entries:
       preferred: matérialisme
     zh-Hans:
       preferred: 唯物主义
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: materialism
@@ -2182,7 +2089,6 @@ entries:
       preferred: mathématiques
     zh-Hans:
       preferred: 数学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: mathematics
@@ -2206,7 +2112,6 @@ entries:
       preferred: mathème
     zh-Hans:
       preferred: 数元/数学型
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: matheme
@@ -2230,7 +2135,6 @@ entries:
       preferred: méconnaissance
     zh-Hans:
       preferred: 误认
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: meconnaissance
@@ -2250,7 +2154,6 @@ entries:
       preferred: mémoire
     zh-Hans:
       preferred: 记忆
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: memory
@@ -2274,7 +2177,6 @@ entries:
       preferred: métalangage
     zh-Hans:
       preferred: 元语言
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: metalanguage
@@ -2298,7 +2200,6 @@ entries:
       preferred: métaphore
     zh-Hans:
       preferred: 隐喻
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: metaphor
@@ -2322,7 +2223,6 @@ entries:
       preferred: Nom-du-père ①
     zh-Hans:
       preferred: 父亲的名义
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: name-of-the-father
@@ -2346,7 +2246,6 @@ entries:
       preferred: narcissisme
     zh-Hans:
       preferred: 自恋
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: narcissism
@@ -2372,7 +2271,6 @@ entries:
       preferred: nature
     zh-Hans:
       preferred: 自然
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: nature
@@ -2392,7 +2290,6 @@ entries:
       preferred: besoin
     zh-Hans:
       preferred: 需要
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: need
@@ -2416,7 +2313,6 @@ entries:
       preferred: dénégation
     zh-Hans:
       preferred: 否定
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: negation
@@ -2442,7 +2338,6 @@ entries:
       preferred: névrose
     zh-Hans:
       preferred: 神经症
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: neurosis
@@ -2468,7 +2363,6 @@ entries:
       preferred: théorie du relation d’objet
     zh-Hans:
       preferred: 对象关系理论
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: object-relations-theory
@@ -2492,7 +2386,6 @@ entries:
       preferred: objet petit a
     zh-Hans:
       preferred: 对象小 a
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: objet-petit-a
@@ -2512,7 +2405,6 @@ entries:
       preferred: névrose obsessionnelle
     zh-Hans:
       preferred: 强迫型神经症
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: obsessional-neurosis
@@ -2536,7 +2428,6 @@ entries:
       preferred: complexe d’Œdipe
     zh-Hans:
       preferred: 俄狄浦斯情结
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: oedipus-complex
@@ -2562,7 +2453,6 @@ entries:
       preferred: modèle optique
     zh-Hans:
       preferred: 光学模型
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: optical-model
@@ -2586,7 +2476,6 @@ entries:
       preferred: ordre
     zh-Hans:
       preferred: 秩序
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: order
@@ -2610,7 +2499,6 @@ entries:
       preferred: autre
     zh-Hans:
       preferred: 小他者/大他者
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: other
@@ -2639,7 +2527,6 @@ entries:
       preferred: principe de plaisir
     zh-Hans:
       preferred: 快乐原则
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: pleasure-principle
@@ -2665,7 +2552,6 @@ entries:
       preferred: point de capiton
     zh-Hans:
       preferred: 结扣点
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: point-de-capiton
@@ -2685,7 +2571,6 @@ entries:
       preferred: stade préœdipien
     zh-Hans:
       preferred: 前俄狄浦斯期
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: preoedipal-phase
@@ -2709,7 +2594,6 @@ entries:
       preferred: privation
     zh-Hans:
       preferred: 剥夺
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: privation
@@ -2729,7 +2613,6 @@ entries:
       preferred: progrès
     zh-Hans:
       preferred: 进展
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: progress
@@ -2753,7 +2636,6 @@ entries:
       preferred: projection
     zh-Hans:
       preferred: 投射
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: projection
@@ -2777,7 +2659,6 @@ entries:
       preferred: psychanalyser
     zh-Hans:
       preferred: 精神分析
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: psychoanalysis
@@ -2803,7 +2684,6 @@ entries:
       preferred: psychologie
     zh-Hans:
       preferred: 心理学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: psychology
@@ -2827,7 +2707,6 @@ entries:
       preferred: psychose
     zh-Hans:
       preferred: 精神病
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: psychosis
@@ -2853,7 +2732,6 @@ entries:
       preferred: punctuation
     zh-Hans:
       preferred: 标点
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: punctuation
@@ -2873,7 +2751,6 @@ entries:
       preferred: objet partiel
     zh-Hans:
       preferred: 部分对象
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: part-object
@@ -2899,7 +2776,6 @@ entries:
       preferred: passage à l’act
     zh-Hans:
       preferred: 行动宣泄
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: passage-to-the-act
@@ -2923,7 +2799,6 @@ entries:
       preferred: métaphore paternelle
     zh-Hans:
       preferred: 父性隐喻
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: paternal-metaphor
@@ -2947,7 +2822,6 @@ entries:
       preferred: perversion
     zh-Hans:
       preferred: 性倒错
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: perversion
@@ -2971,7 +2845,6 @@ entries:
       preferred: phallus
     zh-Hans:
       preferred: 阳具
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: phallus
@@ -2995,7 +2868,6 @@ entries:
       preferred: philosophie
     zh-Hans:
       preferred: 哲学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: philosophy
@@ -3019,7 +2891,6 @@ entries:
       preferred: phobie
     zh-Hans:
       preferred: 恐怖症
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: phobia
@@ -3043,7 +2914,6 @@ entries:
       preferred: quaternaire
     zh-Hans:
       preferred: 四元组
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: quaternary
@@ -3067,7 +2937,6 @@ entries:
       preferred: réal
     zh-Hans:
       preferred: 实在界
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: real
@@ -3091,7 +2960,6 @@ entries:
       preferred: principe de réalité
     zh-Hans:
       preferred: 现实原则
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: reality-principle
@@ -3117,7 +2985,6 @@ entries:
       preferred: remémoration
     zh-Hans:
       preferred: 回忆
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: recollection
@@ -3141,7 +3008,6 @@ entries:
       preferred: régression
     zh-Hans:
       preferred: 退行
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: regression
@@ -3167,7 +3033,6 @@ entries:
       preferred: religion
     zh-Hans:
       preferred: 宗教
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: religion
@@ -3187,7 +3052,6 @@ entries:
       preferred: répétition
     zh-Hans:
       preferred: 重复
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: repetition
@@ -3211,7 +3075,6 @@ entries:
       preferred: refoulement
     zh-Hans:
       preferred: 压抑
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: repression
@@ -3237,7 +3100,6 @@ entries:
       preferred: résistance
     zh-Hans:
       preferred: 阻抗
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: resistance
@@ -3263,7 +3125,6 @@ entries:
       preferred: sadisme
     zh-Hans:
       preferred: 施虐狂/受虐狂
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: sadism
@@ -3290,7 +3151,6 @@ entries:
       preferred: shifter
     zh-Hans:
       preferred: 转换词
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: shifter
@@ -3307,7 +3167,6 @@ entries:
       preferred: signé
     zh-Hans:
       preferred: 符号
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: sign
@@ -3331,7 +3190,6 @@ entries:
       preferred: signifié
     zh-Hans:
       preferred: 所指
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: signified
@@ -3355,7 +3213,6 @@ entries:
       preferred: signifiant
     zh-Hans:
       preferred: 能指
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: signifier
@@ -3379,7 +3236,6 @@ entries:
       preferred: chaîne signifiante
     zh-Hans:
       preferred: 能指链条
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: signifying-chain
@@ -3406,7 +3262,6 @@ entries:
       preferred: sinthome
     zh-Hans:
       preferred: 圣状
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: sinthome
@@ -3426,7 +3281,6 @@ entries:
       preferred: glisser[动词]
     zh-Hans:
       preferred: 滑动
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: slip
@@ -3453,7 +3307,6 @@ entries:
       preferred: image spéculaire
     zh-Hans:
       preferred: 镜像
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: specular-image
@@ -3477,7 +3330,6 @@ entries:
       preferred: parole
     zh-Hans:
       preferred: 言语
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: speech
@@ -3501,7 +3353,6 @@ entries:
       preferred: scène
     zh-Hans:
       preferred: 场景
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: scene
@@ -3525,7 +3376,6 @@ entries:
       preferred: refente
     zh-Hans:
       preferred: 分裂
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: split
@@ -3549,7 +3399,6 @@ entries:
       preferred: structure
     zh-Hans:
       preferred: 结构
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: structure
@@ -3569,7 +3418,6 @@ entries:
       preferred: sujet
     zh-Hans:
       preferred: 主体
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: subject
@@ -3593,7 +3441,6 @@ entries:
       preferred: sujet supposé savoir
     zh-Hans:
       preferred: 假设知道的主体
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: subject-supposed-to-know
@@ -3617,7 +3464,6 @@ entries:
       preferred: sublimation
     zh-Hans:
       preferred: 升华
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: sublimation
@@ -3641,7 +3487,6 @@ entries:
       preferred: suggestion
     zh-Hans:
       preferred: 暗示
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: suggestion
@@ -3661,7 +3506,6 @@ entries:
       preferred: surmoi
     zh-Hans:
       preferred: 超我
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: superego
@@ -3687,7 +3531,6 @@ entries:
       preferred: symbolique
     zh-Hans:
       preferred: 象征界
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: symbolic
@@ -3711,7 +3554,6 @@ entries:
       preferred: symptôme
     zh-Hans:
       preferred: 症状
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: symptom
@@ -3735,7 +3577,6 @@ entries:
       preferred: schéma L
     zh-Hans:
       preferred: L图式
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: schema-l
@@ -3759,7 +3600,6 @@ entries:
       preferred: école
     zh-Hans:
       preferred: 学派
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: school
@@ -3783,7 +3623,6 @@ entries:
       preferred: science
     zh-Hans:
       preferred: 科学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: science
@@ -3807,7 +3646,6 @@ entries:
       preferred: semblant
     zh-Hans:
       preferred: 假相
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: semblance
@@ -3831,7 +3669,6 @@ entries:
       preferred: séminaire
     zh-Hans:
       preferred: 研讨班
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: seminar
@@ -3855,7 +3692,6 @@ entries:
       preferred: rapport sexuel
     zh-Hans:
       preferred: 性别关系
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: sexual-relationship
@@ -3879,7 +3715,6 @@ entries:
       preferred: chose
     zh-Hans:
       preferred: 原物/大写之物
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: thing
@@ -3905,7 +3740,6 @@ entries:
       preferred: temps
     zh-Hans:
       preferred: 时间
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: time
@@ -3929,7 +3763,6 @@ entries:
       preferred: topologie
     zh-Hans:
       preferred: 拓扑学
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: topology
@@ -3953,7 +3786,6 @@ entries:
       preferred: tore
     zh-Hans:
       preferred: 圆环面
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: torus
@@ -3977,7 +3809,6 @@ entries:
       preferred: transfert
     zh-Hans:
       preferred: 转移
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: transference
@@ -4003,7 +3834,6 @@ entries:
       preferred: transitivisme
     zh-Hans:
       preferred: 互易感觉
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: transitivism
@@ -4027,7 +3857,6 @@ entries:
       preferred: cure
     zh-Hans:
       preferred: 治疗
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: treatment
@@ -4051,7 +3880,6 @@ entries:
       preferred: vérité
     zh-Hans:
       preferred: 真理
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: truth
@@ -4075,7 +3903,6 @@ entries:
       preferred: inconscient
     zh-Hans:
       preferred: 无意识
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: unconscious
@@ -4101,7 +3928,6 @@ entries:
       preferred: femme
     zh-Hans:
       preferred: 女人
-      policy: fixed
   provenance:
     source_table: lacanian-psychoanalysis-en-zh.yaml
     source_id: woman

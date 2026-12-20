@@ -15,7 +15,7 @@ entries:
       - Dungeons &amp; Dragons
     zh-Hans:
       preferred: 《龙与地下城》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeons-and-dragons
@@ -39,7 +39,7 @@ entries:
       - Advanced Dungeons &amp; Dragons
     zh-Hans:
       preferred: 《高级龙与地下城》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: advanced-dungeons-and-dragons
@@ -59,7 +59,7 @@ entries:
       preferred: Gold Box Games
     zh-Hans:
       preferred: 金盒系列游戏
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: gold-box-games
@@ -77,7 +77,7 @@ entries:
       - Ultima
     zh-Hans:
       preferred: 《创世纪》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: ultima-series
@@ -97,7 +97,7 @@ entries:
       - Wizardry
     zh-Hans:
       preferred: 《巫术》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: wizardry-series
@@ -119,7 +119,7 @@ entries:
       - Might &amp; Magic
     zh-Hans:
       preferred: 《魔法门》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: might-and-magic-series
@@ -142,7 +142,7 @@ entries:
       - Bard's Tale
     zh-Hans:
       preferred: 《冰城传奇》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: the-bards-tale-series
@@ -161,7 +161,7 @@ entries:
       preferred: Wasteland
     zh-Hans:
       preferred: 《废土》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: wasteland
@@ -179,7 +179,7 @@ entries:
       - Fallout
     zh-Hans:
       preferred: 《辐射》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-series
@@ -199,7 +199,7 @@ entries:
       - Baldur's Gate
     zh-Hans:
       preferred: 《博德之门》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: baldurs-gate-series
@@ -217,7 +217,7 @@ entries:
       preferred: 'Planescape: Torment'
     zh-Hans:
       preferred: 《异域镇魂曲》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: planescape-torment
@@ -235,7 +235,7 @@ entries:
       - Icewind Dale
     zh-Hans:
       preferred: 《冰风谷》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: icewind-dale-series
@@ -255,7 +255,7 @@ entries:
       - Diablo
     zh-Hans:
       preferred: 《暗黑破坏神》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: diablo-series
@@ -275,7 +275,7 @@ entries:
       - The Elder Scrolls
     zh-Hans:
       preferred: 《上古卷轴》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-series
@@ -293,7 +293,7 @@ entries:
       preferred: Neverwinter Nights
     zh-Hans:
       preferred: 《无冬之夜》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: neverwinter-nights
@@ -309,7 +309,7 @@ entries:
       preferred: System Shock
     zh-Hans:
       preferred: 《网络奇兵》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: system-shock
@@ -325,7 +325,7 @@ entries:
       preferred: Deus Ex
     zh-Hans:
       preferred: 《杀出重围》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: deus-ex
@@ -341,7 +341,7 @@ entries:
       preferred: 'Arcanum: Of Steamworks and Magick Obscura'
     zh-Hans:
       preferred: 《奥秘：蒸汽与魔法》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: arcanum
@@ -359,7 +359,7 @@ entries:
       - 'Vampire: The Masquerade - Bloodlines'
     zh-Hans:
       preferred: 《吸血鬼：避世血族》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: vampire-the-masquerade-bloodlines
@@ -377,7 +377,7 @@ entries:
       preferred: 'Star Wars: Knights of the Old Republic'
     zh-Hans:
       preferred: 《星球大战：旧共和国武士》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: knights-of-the-old-republic
@@ -395,7 +395,7 @@ entries:
       - Mass Effect
     zh-Hans:
       preferred: 《质量效应》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: mass-effect-series
@@ -413,7 +413,7 @@ entries:
       preferred: 'Dragon Age: Origins'
     zh-Hans:
       preferred: 《龙腾世纪：起源》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragon-age-origins
@@ -431,7 +431,7 @@ entries:
       - The Witcher
     zh-Hans:
       preferred: 《巫师》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: witcher-series
@@ -451,7 +451,7 @@ entries:
       - Pillars of Eternity
     zh-Hans:
       preferred: 《永恒之柱》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: pillars-of-eternity-series
@@ -471,7 +471,7 @@ entries:
       - 'Divinity: Original Sin'
     zh-Hans:
       preferred: 《神界：原罪》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: divinity-original-sin-series
@@ -489,7 +489,7 @@ entries:
       preferred: 'Torment: Tides of Numenera'
     zh-Hans:
       preferred: 《折磨：扭蒙拉之潮》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: torment-tides-of-numenera
@@ -505,7 +505,7 @@ entries:
       preferred: World of Warcraft
     zh-Hans:
       preferred: 《魔兽世界》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: world-of-warcraft
@@ -521,7 +521,7 @@ entries:
       preferred: EverQuest
     zh-Hans:
       preferred: 《无尽的任务》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: everquest
@@ -539,7 +539,7 @@ entries:
       - Final Fantasy
     zh-Hans:
       preferred: 《最终幻想》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: final-fantasy-series
@@ -559,7 +559,7 @@ entries:
       - Dragon Quest
     zh-Hans:
       preferred: 《勇者斗恶龙》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragon-quest-series
@@ -577,7 +577,7 @@ entries:
       preferred: The Legend of Zelda series
     zh-Hans:
       preferred: 《塞尔达传说》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: legend-of-zelda-series
@@ -602,7 +602,7 @@ entries:
       - Dark Souls
     zh-Hans:
       preferred: 《黑暗之魂》系列
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dark-souls-series
@@ -620,7 +620,7 @@ entries:
       preferred: Aion
     zh-Hans:
       preferred: 《永恒之塔》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: aion
@@ -636,7 +636,7 @@ entries:
       preferred: 'Baldur''s Gate II: Shadows of Amn'
     zh-Hans:
       preferred: 《博德之门 II：安姆的阴影》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: baldurs-gate-ii-shadows-of-amn
@@ -654,7 +654,7 @@ entries:
       - Baldur's Gate 3
     zh-Hans:
       preferred: 《博德之门 3》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: baldurs-gate-iii
@@ -674,7 +674,7 @@ entries:
       - The Banner Saga
     zh-Hans:
       preferred: 《旗帜的传说》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: banner-saga
@@ -692,7 +692,7 @@ entries:
       preferred: Broken Age
     zh-Hans:
       preferred: 《破碎时代》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: broken-age
@@ -708,7 +708,7 @@ entries:
       preferred: Call of Cthulhu
     zh-Hans:
       preferred: 《克苏鲁的呼唤》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: call-of-cthulhu
@@ -724,7 +724,7 @@ entries:
       preferred: Chrono Trigger
     zh-Hans:
       preferred: 《时空之轮》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: chrono-trigger
@@ -742,7 +742,7 @@ entries:
       - Command &amp; Conquer
     zh-Hans:
       preferred: 《命令与征服》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: command-and-conquer
@@ -760,7 +760,7 @@ entries:
       preferred: Cyberpunk 2077
     zh-Hans:
       preferred: 《赛博朋克 2077》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: cyberpunk-2077
@@ -776,7 +776,7 @@ entries:
       preferred: Darkest Dungeon
     zh-Hans:
       preferred: 《暗黑地牢》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: darkest-dungeon
@@ -792,7 +792,7 @@ entries:
       preferred: Das Schwarze Auge
     zh-Hans:
       preferred: 《黑暗之眼》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: das-schwarze-auge
@@ -810,7 +810,7 @@ entries:
       - Dragon Age series
     zh-Hans:
       preferred: 《龙腾世纪》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragon-age
@@ -828,7 +828,7 @@ entries:
       preferred: Dragon Age II
     zh-Hans:
       preferred: 《龙腾世纪 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragon-age-ii
@@ -844,7 +844,7 @@ entries:
       preferred: 'Dragon Age: Inquisition'
     zh-Hans:
       preferred: 《龙腾世纪：审判》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragon-age-inquisition
@@ -860,7 +860,7 @@ entries:
       preferred: Dragon's Dogma
     zh-Hans:
       preferred: 《龙之信条》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragons-dogma
@@ -876,7 +876,7 @@ entries:
       preferred: 'Dragon''s Dogma: Dark Arisen'
     zh-Hans:
       preferred: 《龙之信条：黑暗觉者》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dragons-dogma-dark-arisen
@@ -892,7 +892,7 @@ entries:
       preferred: Dungeon Keeper
     zh-Hans:
       preferred: 《地下城守护者》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-keeper
@@ -908,7 +908,7 @@ entries:
       preferred: Dungeon Keeper 2
     zh-Hans:
       preferred: 《地下城守护者 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-keeper-2
@@ -924,7 +924,7 @@ entries:
       preferred: Dungeon Master
     zh-Hans:
       preferred: 《地下城主》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-master
@@ -940,7 +940,7 @@ entries:
       preferred: Dungeon Siege
     zh-Hans:
       preferred: 《地牢围攻》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-siege
@@ -956,7 +956,7 @@ entries:
       preferred: Dungeon Siege II
     zh-Hans:
       preferred: 《地牢围攻 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-siege-ii
@@ -972,7 +972,7 @@ entries:
       preferred: Dungeon Siege III
     zh-Hans:
       preferred: 《地牢围攻 3》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: dungeon-siege-iii
@@ -990,7 +990,7 @@ entries:
       - 'The Elder Scrolls: Arena'
     zh-Hans:
       preferred: 《上古卷轴：竞技场》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-arena
@@ -1010,7 +1010,7 @@ entries:
       - 'The Elder Scrolls II: Daggerfall'
     zh-Hans:
       preferred: 《上古卷轴 II：匕首雨》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-ii-daggerfall
@@ -1031,7 +1031,7 @@ entries:
       - Morrowind
     zh-Hans:
       preferred: 《上古卷轴 III：晨风》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-iii-morrowind
@@ -1053,7 +1053,7 @@ entries:
       - Oblivion
     zh-Hans:
       preferred: 《上古卷轴 IV：湮没》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-iv-oblivion
@@ -1074,7 +1074,7 @@ entries:
       - 'The Elder Scrolls V: Skyrim'
     zh-Hans:
       preferred: 《上古卷轴 V：天际》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: elder-scrolls-v-skyrim
@@ -1092,7 +1092,7 @@ entries:
       preferred: EverQuest II
     zh-Hans:
       preferred: 《无尽的任务 II》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: everquest-ii
@@ -1108,7 +1108,7 @@ entries:
       preferred: Fable
     zh-Hans:
       preferred: 《神鬼寓言》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fable
@@ -1124,7 +1124,7 @@ entries:
       preferred: Fallout 2
     zh-Hans:
       preferred: 《辐射 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-2
@@ -1140,7 +1140,7 @@ entries:
       preferred: Fallout 3
     zh-Hans:
       preferred: 《辐射 3》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-3
@@ -1156,7 +1156,7 @@ entries:
       preferred: Fallout 4
     zh-Hans:
       preferred: 《辐射 4》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-4
@@ -1172,7 +1172,7 @@ entries:
       preferred: 'Fallout: New Vegas'
     zh-Hans:
       preferred: 《辐射：新维加斯》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-new-vegas
@@ -1188,7 +1188,7 @@ entries:
       preferred: 'Fallout Tactics: Brotherhood of Steel'
     zh-Hans:
       preferred: 《辐射战略版：钢铁兄弟会》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fallout-tactics
@@ -1204,7 +1204,7 @@ entries:
       preferred: Fighting Fantasy
     zh-Hans:
       preferred: 《战斗幻想》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: fighting-fantasy
@@ -1220,7 +1220,7 @@ entries:
       preferred: Forgotten Realms
     zh-Hans:
       preferred: 《被遗忘的国度》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: forgotten-realms
@@ -1236,7 +1236,7 @@ entries:
       preferred: Gothic
     zh-Hans:
       preferred: 《哥特王朝》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: gothic
@@ -1252,7 +1252,7 @@ entries:
       preferred: Grim Dawn
     zh-Hans:
       preferred: 《恐怖黎明》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: grim-dawn
@@ -1268,7 +1268,7 @@ entries:
       preferred: Guild Wars
     zh-Hans:
       preferred: 《激战》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: guild-wars
@@ -1284,7 +1284,7 @@ entries:
       preferred: Icewind Dale II
     zh-Hans:
       preferred: 《冰风谷 II》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: icewind-dale-ii
@@ -1300,7 +1300,7 @@ entries:
       preferred: Jade Empire
     zh-Hans:
       preferred: 《翡翠帝国》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: jade-empire
@@ -1316,7 +1316,7 @@ entries:
       preferred: 'Kingdom Come: Deliverance'
     zh-Hans:
       preferred: 《天国：拯救》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: kingdom-come-deliverance
@@ -1334,7 +1334,7 @@ entries:
       - 'Kingdoms of Amular: Reckoning'
     zh-Hans:
       preferred: 《阿玛拉王国：惩罚》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: kingdoms-of-amalur-reckoning
@@ -1352,7 +1352,7 @@ entries:
       preferred: Legend of Grimrock
     zh-Hans:
       preferred: 《魔岩山传说》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: legend-of-grimrock
@@ -1368,7 +1368,7 @@ entries:
       preferred: Mass Effect 2
     zh-Hans:
       preferred: 《质量效应 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: mass-effect-2
@@ -1384,7 +1384,7 @@ entries:
       preferred: Mass Effect 3
     zh-Hans:
       preferred: 《质量效应 3》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: mass-effect-3
@@ -1400,7 +1400,7 @@ entries:
       preferred: 'Mass Effect: Andromeda'
     zh-Hans:
       preferred: 《质量效应：仙女座》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: mass-effect-andromeda
@@ -1416,7 +1416,7 @@ entries:
       preferred: 'Might and Magic II: Gates to Another World'
     zh-Hans:
       preferred: 《魔法门 II：异界之门》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: might-and-magic-ii
@@ -1432,7 +1432,7 @@ entries:
       preferred: 'Might and Magic III: Isles of Terra'
     zh-Hans:
       preferred: 《魔法门 III：泰坦岛》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: might-and-magic-iii
@@ -1448,7 +1448,7 @@ entries:
       preferred: 'Might and Magic VI: The Mandate of Heaven'
     zh-Hans:
       preferred: 《魔法门 VI：天堂之令》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: might-and-magic-vi
@@ -1464,7 +1464,7 @@ entries:
       preferred: 'Might and Magic VIII: Day of the Destroyer'
     zh-Hans:
       preferred: 《魔法门 VIII：毁灭者之日》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: might-and-magic-viii
@@ -1480,7 +1480,7 @@ entries:
       preferred: Nox
     zh-Hans:
       preferred: 《诺克斯》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: nox
@@ -1498,7 +1498,7 @@ entries:
       - The Ocarina of Time
     zh-Hans:
       preferred: 《塞尔达传说：时之笛》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: ocarina-of-time
@@ -1516,7 +1516,7 @@ entries:
       preferred: Path of Exile
     zh-Hans:
       preferred: 《流放之路》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: path-of-exile
@@ -1532,7 +1532,7 @@ entries:
       preferred: 'Pathfinder: Kingmaker'
     zh-Hans:
       preferred: 《开拓者：拥王者》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: pathfinder-kingmaker
@@ -1548,7 +1548,7 @@ entries:
       preferred: Persona
     zh-Hans:
       preferred: 《女神异闻录》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: persona
@@ -1564,7 +1564,7 @@ entries:
       preferred: Phantasy Star
     zh-Hans:
       preferred: 《梦幻之星》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: phantasy-star
@@ -1580,7 +1580,7 @@ entries:
       preferred: 'Pillars of Eternity II: Deadfire'
     zh-Hans:
       preferred: 《永恒之柱 2：死亡之火》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: pillars-of-eternity-ii
@@ -1596,7 +1596,7 @@ entries:
       preferred: Pool of Radiance
     zh-Hans:
       preferred: 《光芒之池》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: pool-of-radiance
@@ -1612,7 +1612,7 @@ entries:
       preferred: Ragnarok
     zh-Hans:
       preferred: 《仙境传说》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: ragnarok
@@ -1628,7 +1628,7 @@ entries:
       preferred: Sacred
     zh-Hans:
       preferred: 《圣域》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: sacred
@@ -1644,7 +1644,7 @@ entries:
       preferred: Secret of Mana
     zh-Hans:
       preferred: 《圣剑传说》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: secret-of-mana
@@ -1660,7 +1660,7 @@ entries:
       preferred: Shadowrun
     zh-Hans:
       preferred: 《暗影狂奔》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: shadowrun
@@ -1676,7 +1676,7 @@ entries:
       preferred: Shadowrun Returns
     zh-Hans:
       preferred: 《暗影狂奔：归来》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: shadowrun-returns
@@ -1692,7 +1692,7 @@ entries:
       preferred: 'Shadowrun: Dragonfall'
     zh-Hans:
       preferred: 《暗影狂奔：龙陨》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: shadowrun-dragonfall
@@ -1708,7 +1708,7 @@ entries:
       preferred: 'Shadowrun: Hong Kong'
     zh-Hans:
       preferred: 《暗影狂奔：香港》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: shadowrun-hong-kong
@@ -1724,7 +1724,7 @@ entries:
       preferred: Shenmue
     zh-Hans:
       preferred: 《莎木》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: shenmue
@@ -1740,7 +1740,7 @@ entries:
       preferred: Sid Meier's Pirates!
     zh-Hans:
       preferred: 《席德·梅尔的海盗》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: sid-meiers-pirates
@@ -1756,7 +1756,7 @@ entries:
       preferred: System Shock 2
     zh-Hans:
       preferred: 《网络奇兵 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: system-shock-2
@@ -1774,7 +1774,7 @@ entries:
       - The Temple of Elemental Evil
     zh-Hans:
       preferred: 《元素邪神的神殿》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: temple-of-elemental-evil
@@ -1792,7 +1792,7 @@ entries:
       preferred: 'Thief: The Dark Project'
     zh-Hans:
       preferred: 《神偷：黑暗计划》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: thief-the-dark-project
@@ -1808,7 +1808,7 @@ entries:
       preferred: Titan Quest
     zh-Hans:
       preferred: 《泰坦之旅》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: titan-quest
@@ -1824,7 +1824,7 @@ entries:
       preferred: Torchlight
     zh-Hans:
       preferred: 《火炬之光》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: torchlight
@@ -1840,7 +1840,7 @@ entries:
       preferred: Torchlight II
     zh-Hans:
       preferred: 《火炬之光 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: torchlight-ii
@@ -1856,7 +1856,7 @@ entries:
       preferred: Tyranny
     zh-Hans:
       preferred: 《暴政》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: tyranny
@@ -1872,7 +1872,7 @@ entries:
       preferred: Undertale
     zh-Hans:
       preferred: 《传说之下》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: undertale
@@ -1890,7 +1890,7 @@ entries:
       - 'Vampire: The Masquerade - Redemption'
     zh-Hans:
       preferred: 《吸血鬼：避世血族——救赎》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: vampire-the-masquerade-redemption
@@ -1908,7 +1908,7 @@ entries:
       preferred: Wasteland 2
     zh-Hans:
       preferred: 《废土 2》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: wasteland-2
@@ -1924,7 +1924,7 @@ entries:
       preferred: Wasteland 3
     zh-Hans:
       preferred: 《废土 3》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: wasteland-3
@@ -1942,7 +1942,7 @@ entries:
       - 'The Witcher 2: Assassins of Kings'
     zh-Hans:
       preferred: 《巫师 2：国王刺客》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: witcher-2
@@ -1962,7 +1962,7 @@ entries:
       - 'The Witcher 3: Wild Hunt'
     zh-Hans:
       preferred: 《巫师 3：狂猎》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: witcher-3
@@ -1982,7 +1982,7 @@ entries:
       - 'X-COM: Enemy Unknown'
     zh-Hans:
       preferred: 《幽浮：未知敌人》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: x-com-enemy-unknown
@@ -2003,7 +2003,7 @@ entries:
       - GURPS (Generic Universal RolePlaying System
     zh-Hans:
       preferred: 《泛用无界角色扮演系统》
-      policy: fixed
+  entry_type: work
   provenance:
     source_table: crpg-common-zh-cn.yaml
     source_id: gurps
@@ -2022,7 +2022,7 @@ entries:
       preferred: Yoshitaka Amano
     zh-Hans:
       preferred: 天野喜孝
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2040,7 +2040,7 @@ entries:
       preferred: Yoshinori Kitase
     zh-Hans:
       preferred: 北濑佳范
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2058,7 +2058,7 @@ entries:
       preferred: Eiji Aonuma
     zh-Hans:
       preferred: 青沼英二
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2076,7 +2076,7 @@ entries:
       preferred: Takashi Tezuka
     zh-Hans:
       preferred: 手冢卓志
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2094,7 +2094,7 @@ entries:
       preferred: Kensuke Tanabe
     zh-Hans:
       preferred: 田边贤辅
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2112,7 +2112,7 @@ entries:
       preferred: Shuhei Yoshida
     zh-Hans:
       preferred: 吉田修平
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2130,7 +2130,7 @@ entries:
       preferred: Osamu Tezuka
     zh-Hans:
       preferred: 手冢治虫
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2148,7 +2148,7 @@ entries:
       preferred: Mario
     zh-Hans:
       preferred: 马力欧
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2166,7 +2166,7 @@ entries:
       preferred: Luigi
     zh-Hans:
       preferred: 路易吉
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2184,7 +2184,7 @@ entries:
       preferred: Princess Peach
     zh-Hans:
       preferred: 碧姬公主
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2202,7 +2202,7 @@ entries:
       preferred: Princess Toadstool
     zh-Hans:
       preferred: 桃花公主
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2220,7 +2220,7 @@ entries:
       preferred: Bowser
     zh-Hans:
       preferred: 酷霸王
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2238,7 +2238,7 @@ entries:
       preferred: Donkey Kong Jr.
     zh-Hans:
       preferred: 小森喜刚
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2256,7 +2256,7 @@ entries:
       preferred: Toad
     zh-Hans:
       preferred: 奇诺比奥
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2274,7 +2274,7 @@ entries:
       preferred: Yoshi
     zh-Hans:
       preferred: 耀西
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2292,7 +2292,7 @@ entries:
       preferred: Link
     zh-Hans:
       preferred: 林克
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2310,7 +2310,7 @@ entries:
       preferred: Princess Zelda
     zh-Hans:
       preferred: 塞尔达公主
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2328,7 +2328,7 @@ entries:
       preferred: Ganon
     zh-Hans:
       preferred: 加侬
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2346,7 +2346,7 @@ entries:
       preferred: Ganondorf
     zh-Hans:
       preferred: 加侬多夫
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2364,7 +2364,7 @@ entries:
       preferred: Blinky
     zh-Hans:
       preferred: 红鬼 Blinky
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2382,7 +2382,7 @@ entries:
       preferred: Slippy Toad
     zh-Hans:
       preferred: 斯利比
-      policy: fixed
+  entry_type: person
   category: character
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2400,7 +2400,7 @@ entries:
       preferred: Super Mario Bros.
     zh-Hans:
       preferred: 《超级马力欧兄弟》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2418,7 +2418,7 @@ entries:
       preferred: Super Mario Bros. 2
     zh-Hans:
       preferred: 《超级马力欧兄弟 2》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2436,7 +2436,7 @@ entries:
       preferred: Super Mario Bros. 2 For Super Players
     zh-Hans:
       preferred: 《超级马力欧兄弟 2：金牌选手》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2454,7 +2454,7 @@ entries:
       preferred: Super Mario Bros. 3
     zh-Hans:
       preferred: 《超级马力欧兄弟 3》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2472,7 +2472,7 @@ entries:
       preferred: Super Mario World
     zh-Hans:
       preferred: 《超级马力欧世界》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2490,7 +2490,7 @@ entries:
       preferred: Super Mario 64
     zh-Hans:
       preferred: 《超级马力欧 64》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2508,7 +2508,7 @@ entries:
       preferred: Super Mario Sunshine
     zh-Hans:
       preferred: 《超级马力欧 阳光》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2526,7 +2526,7 @@ entries:
       preferred: Super Mario Kart
     zh-Hans:
       preferred: 《超级马力欧卡丁车》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2544,7 +2544,7 @@ entries:
       preferred: Super Mario Land
     zh-Hans:
       preferred: 《超级马力欧乐园》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2562,7 +2562,7 @@ entries:
       preferred: Donkey Kong
     zh-Hans:
       preferred: 森喜刚
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2580,7 +2580,7 @@ entries:
       preferred: Donkey Kong Junior
     zh-Hans:
       preferred: 《小森喜刚街机版》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2598,7 +2598,7 @@ entries:
       preferred: Donkey Kong Country
     zh-Hans:
       preferred: 《超级大金刚》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2616,7 +2616,7 @@ entries:
       preferred: Donkey Konga
     zh-Hans:
       preferred: 《大金刚鼓》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2634,7 +2634,7 @@ entries:
       preferred: The Legend of Zelda
     zh-Hans:
       preferred: 《塞尔达传说》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2652,7 +2652,7 @@ entries:
       preferred: 'Zelda II: The Adventure of Link'
     zh-Hans:
       preferred: 《塞尔达传说 2：林克的冒险》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2670,7 +2670,7 @@ entries:
       preferred: A Link to the Past
     zh-Hans:
       preferred: 《塞尔达传说：众神的三角力量》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2688,7 +2688,7 @@ entries:
       preferred: Mario Bros.
     zh-Hans:
       preferred: 《马力欧兄弟》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2706,7 +2706,7 @@ entries:
       preferred: Nintendogs
     zh-Hans:
       preferred: 《任天狗》
-      policy: fixed
+  entry_type: work
   category: title
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2724,7 +2724,7 @@ entries:
       preferred: Famicom
     zh-Hans:
       preferred: 红白机
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2742,7 +2742,7 @@ entries:
       preferred: Nintendo Entertainment System
     zh-Hans:
       preferred: 任天堂娱乐系统
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2760,7 +2760,7 @@ entries:
       preferred: Super Famicom
     zh-Hans:
       preferred: 超级任天堂
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2778,7 +2778,7 @@ entries:
       preferred: Nintendo 64
     zh-Hans:
       preferred: 任天堂 64
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2796,7 +2796,7 @@ entries:
       preferred: Nintendo GameCube
     zh-Hans:
       preferred: 任天堂 GameCube
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2814,7 +2814,7 @@ entries:
       preferred: Nintendo DS
     zh-Hans:
       preferred: 任天堂 DS
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2832,7 +2832,7 @@ entries:
       preferred: Famicom Disk System
     zh-Hans:
       preferred: 红白机磁碟机
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2850,7 +2850,7 @@ entries:
       preferred: Game Boy Link Cable
     zh-Hans:
       preferred: Game Boy 通信连接线
-      policy: fixed
+  entry_type: proper_name
   category: hardware
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2868,7 +2868,7 @@ entries:
       preferred: Triforce
     zh-Hans:
       preferred: 三角力量
-      policy: fixed
+  entry_type: proper_name
   category: item
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2886,7 +2886,7 @@ entries:
       preferred: Nintendo
     zh-Hans:
       preferred: 任天堂
-      policy: fixed
+  entry_type: organization
   category: organization
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2904,7 +2904,7 @@ entries:
       preferred: Nintendo of America
     zh-Hans:
       preferred: 美国任天堂
-      policy: fixed
+  entry_type: organization
   category: organization
   provenance:
     source_table: nintendo-common-zh-cn.yaml
@@ -2922,7 +2922,7 @@ entries:
       preferred: Nintendo Power
     zh-Hans:
       preferred: 任天堂力量杂志
-      policy: fixed
+  entry_type: organization
   category: organization
   provenance:
     source_table: nintendo-common-zh-cn.yaml

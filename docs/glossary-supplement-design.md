@@ -67,7 +67,7 @@ inputs. A changed glossary, reference snapshot, or evidence source makes the
 candidate stale and requires regeneration or a fresh review. Acceptance applies
 only to the exact concept and language form shown in the diff. It does not
 authorize edits to neighboring concepts, infer additional language forms, or
-alter `fixed`/`preferred` priority.
+alter `entry_type`/`usage` classification (`fixed_name` vs `term_reference`).
 
 Existing configuration already permits selecting multiple authoritative
 glossaries; that is implemented behavior for independent entries and explicit

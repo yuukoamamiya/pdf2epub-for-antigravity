@@ -11,7 +11,6 @@ entries:
       preferred: audience commodity
     zh-Hans:
       preferred: 受众商品
-      policy: preferred
   note: 达拉斯·斯麦思传播政治经济学的核心概念：广告支持型媒介将被组织和测量的受众注意力、观看时间及其相关特征作为商品出售给广告主。
   category: Political Economy of Communication
   provenance:
@@ -32,7 +31,6 @@ entries:
       - audience labor
     zh-Hans:
       preferred: 受众劳动
-      policy: preferred
   note: 传播政治经济学中对受众媒介使用活动的称呼，强调受众的观看、参与和注意力如何被纳入媒介商品化过程。
   category: Political Economy of Communication
   provenance:
@@ -55,7 +53,6 @@ entries:
       - audience power
     zh-Hans:
       preferred: 受众力
-      policy: preferred
   note: 杰哈利与利万特关于受众作为媒介生产要素的理论术语，指受众被商业媒介组织、动员并投入观看活动的能力。
   category: Political Economy of Communication
   provenance:
@@ -78,7 +75,6 @@ entries:
       - watching power
     zh-Hans:
       preferred: 观看力
-      policy: preferred
   note: 指受众进行观看、从而为商业媒介提供可售观看时间的能力；是“受众商品”理论中与观看活动相关的核心术语。
   category: Political Economy of Communication
   provenance:
@@ -99,7 +95,6 @@ entries:
       preferred: necessary watching time
     zh-Hans:
       preferred: 必要观看时间
-      policy: preferred
   note: 杰哈利与利万特理论中的观看时间部分：用于补偿媒介节目生产成本的观看时间。
   category: Political Economy of Communication
   provenance:
@@ -118,7 +113,6 @@ entries:
       preferred: surplus watching time
     zh-Hans:
       preferred: 剩余观看时间
-      policy: preferred
   note: 超出必要观看时间、主要通过观看广告而为商业媒介带来额外价值的观看时间。
   category: Political Economy of Communication
   provenance:
@@ -140,7 +134,6 @@ entries:
       - watching as labor
     zh-Hans:
       preferred: 观看即工作
-      policy: preferred
   note: 杰哈利与利万特关于商业电视观看活动的核心命题；中文学术译名采用《观看即工作：受众意识的价值增殖》的正式题名。
   category: Political Economy of Communication
   provenance:
@@ -162,7 +155,6 @@ entries:
       preferred: commercial media
     zh-Hans:
       preferred: 商业媒体
-      policy: preferred
   note: 以广告、受众商品或其他商业收入为主要运行基础的媒介组织和媒介系统。
   category: Political Economy of Communication
   provenance:
@@ -181,7 +173,6 @@ entries:
       preferred: broadcasting
     zh-Hans:
       preferred: 广播
-      policy: preferred
   note: 面向广泛大众进行点对面传播的广播形态；在本书语境中与 narrowcasting（窄播）相对。
   category: Media Industry / Political Economy of Communication
   provenance:
@@ -200,7 +191,6 @@ entries:
       preferred: narrowcasting
     zh-Hans:
       preferred: 窄播
-      policy: preferred
   note: 面向特定、细分受众进行的定向传播形态；在媒介经营中通常与受众细分和广告市场定位相联系。
   category: Media Industry / Political Economy of Communication
   provenance:
@@ -219,7 +209,6 @@ entries:
       preferred: ratings
     zh-Hans:
       preferred: 收视率
-      policy: preferred
   note: 电视媒介语境下特定时段或节目收看人数占总体推及人口的比例，是广告定价和媒介竞争的重要指标。
   category: Media Economics / Audience Measurement
   provenance:
@@ -238,7 +227,6 @@ entries:
       preferred: psychographics
     zh-Hans:
       preferred: 心理统计学
-      policy: preferred
   note: 依据受众的生活方式、价值观、兴趣、态度和个性等心理变量进行的受众分析或细分。
   category: Audience Research / Advertising
   provenance:
@@ -257,7 +245,6 @@ entries:
       preferred: demographics
     zh-Hans:
       preferred: 人口统计学
-      policy: preferred
   note: 依据年龄、性别、收入、教育程度等人口统计变量描述或细分受众。
   category: Audience Research / Advertising
   provenance:
@@ -276,7 +263,6 @@ entries:
       preferred: market segmentation
     zh-Hans:
       preferred: 市场细分
-      policy: preferred
   note: 依据消费者或受众的需求、特征和行为，将整体市场划分为若干细分群体的营销与媒介经营方法。
   category: Media Economics / Advertising
   provenance:
@@ -297,7 +283,6 @@ entries:
       - The Codes of Advertising
     zh-Hans:
       preferred: 广告符码
-      policy: preferred
   note: 苏特·杰哈利著作 The Codes of Advertising 的正式中文书名，也是本书讨论广告如何组织商品意义与受众关系的核心概念。
   category: Advertising / Political Economy of Communication
   provenance:
@@ -320,7 +305,6 @@ entries:
       - informational capitalism
     zh-Hans:
       preferred: 信息化资本主义
-      policy: preferred
   note: 丹·席勒的核心理论范畴：资本主义市场逻辑与商品化机制全面渗透并重塑信息、通信网络与知识生产的历史性发展阶段。
   category: Political Economy of Communication
   provenance:
@@ -343,7 +327,6 @@ entries:
       - commodification of information
     zh-Hans:
       preferred: 信息商品化
-      policy: preferred
   note: 资本通过法律、技术与制度屏障，把社会共享的知识、符号、数据和文化创造转化为专有营利商品的演进过程。
   category: Political Economy of Communication
   provenance:
@@ -364,7 +347,6 @@ entries:
       preferred: information society
     zh-Hans:
       preferred: 信息社会
-      policy: preferred
   note: 以信息和知识为核心资源的后工业阶段论述；传播政治经济学通常强调其与资本主义商品化逻辑的连续性而非断裂。
   category: Social Theory / Political Economy of Communication
   provenance:
@@ -383,7 +365,6 @@ entries:
       preferred: digital capitalism
     zh-Hans:
       preferred: 数字资本主义
-      policy: preferred
   note: 丹·席勒使用的范畴：计算机网络并非脱离现实的中立空间，而是全球资本扩张与市场网络重构的前沿。
   category: Political Economy of Communication
   provenance:
@@ -402,7 +383,6 @@ entries:
       preferred: culture industry
     zh-Hans:
       preferred: 文化工业
-      policy: preferred
   note: 阿多诺与霍克海默提出的批判概念，指高度标准化、商业化与集中化的文化生产机制。
   category: Critical Theory / Media Studies
   provenance:
@@ -424,7 +404,6 @@ entries:
       - IPR
     zh-Hans:
       preferred: 知识产权
-      policy: preferred
   note: 包括专利、版权与商标在内的专有权利体系，是把公共知识与非物质产品圈围为私有商品的关键制度工具。
   category: Law / Political Economy of Communication
   provenance:
@@ -446,7 +425,6 @@ entries:
       preferred: media convergence
     zh-Hans:
       preferred: 媒介融合
-      policy: preferred
   note: 数字化条件下电信、计算机网络与大众传媒在技术平台、产业所有权和内容分发上的整合。
   category: Communication Technology / Media Policy
   provenance:
@@ -465,7 +443,6 @@ entries:
       preferred: digital divide
     zh-Hans:
       preferred: 数字鸿沟
-      policy: preferred
   note: 不同社会群体、阶级、性别和地区在获取与使用信息通信技术及网络资源方面的结构性不平等。
   category: Information Policy / Political Economy of Communication
   provenance:
@@ -484,7 +461,6 @@ entries:
       preferred: cultural imperialism
     zh-Hans:
       preferred: 文化帝国主义
-      policy: preferred
   note: 赫伯特·席勒等学者提出的批判概念，指核心资本主义国家借助媒介垄断向外围国家输出商业消费主义与文化依赖。
   category: Critical Communication Studies
   provenance:
@@ -505,7 +481,6 @@ entries:
       - public service broadcasting
     zh-Hans:
       preferred: 公共服务广播
-      policy: preferred
   note: 以公共利益、公民文化和民主讨论为宗旨，独立于商业广告与政党私利的公共媒介制度。
   category: Media Policy / Political Economy of Communication
   provenance:
@@ -526,7 +501,6 @@ entries:
       preferred: product placement
     zh-Hans:
       preferred: 植入式广告
-      policy: preferred
   note: 把特定品牌、商品或服务嵌入电影、电视剧或游戏叙事中的隐性广告形式。
   category: Advertising / Media Economics
   provenance:
@@ -545,7 +519,6 @@ entries:
       preferred: deregulation
     zh-Hans:
       preferred: 放松管制
-      policy: preferred
   note: 新自由主义政策取向：削减国家对电信、媒体等关键公共事业的准入、定价与公用事业义务限制。
   category: Media Policy / Political Economy of Communication
   provenance:
@@ -566,7 +539,6 @@ entries:
       - free flow of information doctrine
     zh-Hans:
       preferred: 信息自由流动
-      policy: preferred
   note: 二战后美国推动的国际传播主张，常被批评为跨国媒介和通讯社的全球扩张提供合法性。
   category: International Communication / Political Economy of Communication
   provenance:
@@ -587,7 +559,6 @@ entries:
       preferred: monopoly capital
     zh-Hans:
       preferred: 垄断资本
-      policy: preferred
   note: 巴兰与斯威齐的范畴：现代资本主义由少数巨型寡头企业支配市场与剩余吸收的结构性特征。
   category: Marxist Political Economy / Media Studies
   provenance:
@@ -606,7 +577,6 @@ entries:
       preferred: telecommunications policy
     zh-Hans:
       preferred: 电信政策
-      policy: preferred
   note: 国家关于电信网络建设、频谱划分、市场准入、反垄断与互联互通的制度安排和法律规则。
   category: Telecommunications / Public Policy
   provenance:
@@ -627,7 +597,6 @@ entries:
       - private-wire
     zh-Hans:
       preferred: 专用线路
-      policy: preferred
   note: 企业或特定机构租用、专供内部封闭通信使用的点对点专线。
   category: Telecommunications / Political Economy of Communication
   provenance:
@@ -650,7 +619,6 @@ entries:
       - transnationalisation
     zh-Hans:
       preferred: 跨国化
-      policy: preferred
   note: 媒介与文化资本跨越民族国家边界，通过跨国并购、合资和全球分销网络扩展资本循环的过程。
   category: Global Political Economy / Media Studies
   provenance:
@@ -673,7 +641,6 @@ entries:
       - public goods
     zh-Hans:
       preferred: 公共品
-      policy: preferred
   note: 具有非排他性和非竞争性消费特征的产品或服务；信息常被讨论为具有公共品特征，但资本通过法律制造稀缺性以实现商品化。
   category: Economics / Information Policy
   provenance:
@@ -697,7 +664,6 @@ entries:
       - information labour
     zh-Hans:
       preferred: 信息劳动
-      policy: preferred
   note: 以产生、处理、编码、传输和解释符号、数据及思想为内容的劳动形态。
   category: Sociology of Work / Political Economy of Communication
   provenance:
@@ -719,7 +685,6 @@ entries:
       preferred: cultural diversity
     zh-Hans:
       preferred: 文化多样性
-      policy: preferred
   note: 各民族与社群文化表现形式的总和；常作为反抗跨国文化垄断与全球同质化的政策依据。
   category: Cultural Policy / International Communication
   provenance:
@@ -738,7 +703,6 @@ entries:
       preferred: communicative capitalism
     zh-Hans:
       preferred: 传播资本主义
-      policy: preferred
   note: 指网络交互、意见表达和传播活动本身被商品化并纳入资本循环的理论范畴；中文文献亦见“交往资本主义”，本表采用“传播资本主义”。
   category: Political Economy of Communication
   provenance:
@@ -759,7 +723,6 @@ entries:
       - free labour
     zh-Hans:
       preferred: 无偿劳动
-      policy: preferred
   note: 用户、玩家和网络受众在自愿或享受状态下提供的无偿内容、数据与注意力生产；中文文献亦见“免费劳动”，本表采用“无偿劳动”。
   category: Digital Labour / Political Economy of Communication
   provenance:
@@ -780,7 +743,6 @@ entries:
       preferred: information exceptionalism
     zh-Hans:
       preferred: 信息例外主义
-      policy: preferred
   note: 认为信息因零边际成本等特性而脱离一般资本积累规律的理论假定；亦译“信息例外论”。
   category: Information Political Economy
   provenance:
@@ -801,7 +763,6 @@ entries:
       - digital labor
     zh-Hans:
       preferred: 数字劳动
-      policy: preferred
   note: 在数字媒体、平台和信息通信技术环境下生产或加工信息与数据的劳动，包含受薪与无偿形态。
   category: Political Economy of Communication / Digital Labour
   provenance:
@@ -822,7 +783,6 @@ entries:
       preferred: copyleft
     zh-Hans:
       preferred: copyleft
-      policy: preferred
   note: 利用版权法反向保障使用者自由、要求衍生作品按同许可分发的机制；中文文献常译“著佐权”“版权左”，本表按编辑决定保留原词。
   category: Information Politics / Law
   provenance:
@@ -841,7 +801,6 @@ entries:
       preferred: public domain
     zh-Hans:
       preferred: 公有领域
-      policy: preferred
   note: 不受专有版权或专利保护、任何人可自由使用的知识空间，是信息公地与知识产权边界的关键概念。
   category: Information Politics / Law
   provenance:
@@ -862,7 +821,6 @@ entries:
       - digital common
     zh-Hans:
       preferred: 数字公地
-      policy: preferred
   note: 数字网络空间中由社群协同创造、维护并向所有人开放的信息、知识、软件与文化资源池。
   category: Information Politics
   provenance:
@@ -883,7 +841,6 @@ entries:
       preferred: political economy of communication
     zh-Hans:
       preferred: 传播政治经济学
-      policy: preferred
   note: 从生产、流通、所有权集中和阶级权力结构出发批判性考察媒介、电信与信息系统的学术范式。
   category: Communication Studies
   provenance:
@@ -905,7 +862,6 @@ entries:
       - play-bour
     zh-Hans:
       preferred: 玩工
-      policy: preferred
   note: 指游戏或游玩与劳动边界模糊、玩家的创造性游玩被平台无偿抽取价值的现象；亦见“游玩劳动”等译法，本表采用“玩工”。
   category: Digital Labour
   provenance:
@@ -929,7 +885,6 @@ entries:
       - the Californian ideology
     zh-Hans:
       preferred: 加州意识形态
-      policy: preferred
   note: 硅谷将反主流文化自由想象与新自由主义市场崇拜混合的技术乌托邦意识形态；亦见“加利福尼亚意识形态”。
   category: Critical Theory / Media Studies
   provenance:
@@ -950,7 +905,6 @@ entries:
       preferred: noble savage
     zh-Hans:
       preferred: 高贵的野蛮人
-      policy: preferred
   note: 指殖民主义话语中将原住民理想化为“高贵野蛮人”的叙事母题。
   category: Cultural Theory
   provenance:
@@ -969,7 +923,6 @@ entries:
       preferred: paternalism
     zh-Hans:
       preferred: 家长主义
-      policy: preferred
   note: 指以保护或照料为名正当化对他者的监护与支配；“父爱主义”为异译。
   category: Political / Cultural Theory
   provenance:
@@ -988,7 +941,6 @@ entries:
       preferred: mass culture
     zh-Hans:
       preferred: 大众文化
-      policy: preferred
   note: 指面向大众传播和消费的文化形态；不与popular culture或culture industry等同。
   category: Cultural Theory
   provenance:
@@ -1009,7 +961,6 @@ entries:
       - Disneyfication
     zh-Hans:
       preferred: 迪士尼化
-      policy: preferred
   note: 指迪士尼式文化生产与呈现机制的扩展；不与Disneyization无条件等同。
   category: Cultural Theory / Media Studies
   provenance:
@@ -1030,7 +981,6 @@ entries:
       preferred: consumerism
     zh-Hans:
       preferred: 消费主义
-      policy: preferred
   note: 指将消费及商品占有塑造成生活目标或幸福标准的意识形态与社会取向。
   category: Cultural / Political Economy
   provenance:
@@ -1049,7 +999,6 @@ entries:
       preferred: fair use
     zh-Hans:
       preferred: 合理使用
-      policy: preferred
   note: 指版权法中满足法定条件的有限使用或侵权抗辩；具体范围取决于法域，不等同于fair dealing、免版权或任意复制。
   category: Copyright / Media Studies
   provenance:

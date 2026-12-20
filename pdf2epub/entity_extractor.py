@@ -18,10 +18,12 @@ ENTITY_COLLECTIONS = (
     "characters",
     "places",
     "organizations",
+    "works",
     "terms",
     "races",
     "items",
 )
+OPTIONAL_ENTITY_COLLECTIONS = frozenset({"works"})
 
 
 def preserve_completed_entries(
@@ -53,6 +55,17 @@ def preserve_completed_entries(
     updated: list[str] = []
     for collection in ENTITY_COLLECTIONS:
         proposed, previous = result.get(collection), accepted.get(collection)
+        if collection in OPTIONAL_ENTITY_COLLECTIONS and not isinstance(proposed, list) and not isinstance(previous, list):
+            continue
+        if isinstance(proposed, list) and not isinstance(previous, list):
+            result[collection] = proposed
+            continue
+        if not isinstance(proposed, list) and isinstance(previous, list):
+            result[collection] = list(previous)
+            for entry in previous:
+                if isinstance(entry, dict) and isinstance(entry.get("original"), str):
+                    restored.append(f"{collection}:{entry['original']}")
+            continue
         if not isinstance(proposed, list) or not isinstance(previous, list):
             continue
         key_of = lambda value: " ".join(unicodedata.normalize("NFKC", value).casefold().split())
@@ -150,11 +163,16 @@ def create_entity_extraction_prompt(
 {scope}
 Read only assigned files from `entity_subagent_manifest.json` and any explicitly listed bounded context files.
 For a bootstrap task, review the listed files and the existing template entries as a proposed baseline.
-Extract recurring people, places, organizations, terms, species, and items
+Extract recurring people, places, organizations, book/work titles, terms, species, and items
 from {source_language} for consistent {target_language} translation.
+For `characters`, `places`, `organizations`, `works` (books, essays, periodicals,
+and other titled works), `races`, and `items`, these fixed proper names establish
+stable target names that must be used consistently across the book.
 For `terms`, include recurring secondary concepts as well as headline concepts;
 include meaningful compound words and fixed multiword phrases when their
 meaning or translation is not safely recoverable from the individual words.
+Conceptual `terms` serve as high-weight contextual references during translation
+rather than rigid 1:1 replacements: wording may adapt to surrounding context.
 Keep semantic boundaries explicit: distinguish an abstract concept from a
 similarly named organization, movement, group, or member; preserve differences
 in grammatical number and category. Do not invent aliases across those
@@ -184,6 +202,7 @@ Use this shape:
   "characters": [],
   "places": [],
   "organizations": [],
+  "works": [],
   "terms": [],
   "races": [],
   "items": []
@@ -194,10 +213,12 @@ When applicable, also include aliases or variants for source-language forms,
 along with a reading, romanization, category, and short description. Keep
 aliases and variants as arrays of non-empty strings. For ambiguous two-letter
 or two-character entities, `allow_short: true` may be added explicitly.
-The `suggested_translation` values form the canonical terminology reference for
-the later translation task. Prefer one stable translation for the same entity;
-record meaningful variants in a separate note rather than creating duplicate
-entries.
+The `suggested_translation` values provide the canonical reference for the later
+translation task: fixed proper names (`characters`, `places`, `organizations`,
+`works`, `races`, `items`) should stay fixed consistently, while conceptual
+`terms` serve as high-weight references guided by context. Prefer one stable
+translation for the same entity; record meaningful variants in a separate note
+rather than creating duplicate entries.
 Omitting a prior entry does not remove it: local validation restores omitted
 accepted entries. To intentionally remove an accepted entry, include
 `metadata.reviewed_removals` with an object containing its `collection`, exact
@@ -248,7 +269,8 @@ def validate_entities(
             )
     for collection in ENTITY_COLLECTIONS:
         if collection not in data:
-            errors.append(f"{collection} must be present")
+            if collection not in OPTIONAL_ENTITY_COLLECTIONS:
+                errors.append(f"{collection} must be present")
             continue
         if not isinstance(data[collection], list):
             errors.append(f"{collection} must be an array")

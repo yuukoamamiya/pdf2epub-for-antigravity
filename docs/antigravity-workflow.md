@@ -79,7 +79,7 @@ subagent:
   #   refine: <configured task model>
 ```
 
-默认规则是：先读取 `task_models[task]`、`models[task]`；翻译任务随后读取 `models.translation`、`models.default`，其他任务随后读取 `models.default`。配置均未命中时，翻译、`refine`（TOC/结构判断）、`footnote-prepare`、`polish`、`extract-entities` 和 `illustration-prepare` 统一推荐 `gemini-4-hydrogen`；其他任务推荐 `inherit`。显式配置仍可覆盖相应任务。每个生成的 `*_subagent_manifest.json` 和提示词都会写出推荐模型，供 Antigravity 中的 Subagent 选择。这里是任务合同，不是 Python 对模型 API 的调用或强制切换。
+默认规则是：先读取 `task_models[task]`、`models[task]`；翻译任务随后读取 `models.translation`、`models.default`，其他任务随后读取 `models.default`。配置均未命中时，翻译任务推荐 `gemini-4-neon`，`refine`（TOC/结构判断）、`footnote-prepare`、`polish`、`extract-entities` 和 `illustration-prepare` 统一推荐 `gemini-4-helium`；其他任务推荐 `inherit`。显式配置仍可覆盖相应任务。每个生成的 `*_subagent_manifest.json` 和提示词都会写出推荐模型，供 Antigravity 中的 Subagent 选择。这里是任务合同，不是 Python 对模型 API 的调用或强制切换。
 
 ## 额度耗尽与断点续传
 
@@ -1321,14 +1321,14 @@ polish handoff 会附带源语言 TOC 标签保护清单。唯一出现且匹配
 外部领域术语表通过同一配置中的 `translation.glossaries` 按书选择。它们与当前书
 实体表分开管理，可以不配置，也可以同时配置多个；可先运行 `glossary-candidates`
 生成候选报告，程序不会仅凭文件名自动选择。每次明确选择会记录在
-`glossary_selection.json` 中；外部表中的 `fixed` 译法优先，不同外部表对同一源词
+`glossary_selection.json` 中；术语表不再使用 `fixed`/`preferred` 策略字段，而是按条目类型区分：仅人名、地名、组织名、书名/作品名等固定专名（`entry_type`: `person`/`place`/`organization`/`work`/`proper_name`，投影为 `usage: fixed_name`）要求定死译名；所有概念术语（默认 `entry_type: term`，投影为 `usage: term_reference`）仅作为高权重参考，允许模型依据上下文调整译法。优先级为：外部领域固定专名 > 书内实体固定专名 > 外部领域术语 > 书内实体术语 / 动态记忆。不同外部表对同一源词
 产生冲突时，准备阶段会拒绝继续。翻译任务会先为每个源单元生成精简术语上下文，再由
 worker handoff 按 TOC 顺序装箱；普通单章节使用章节级 `entries`，相邻短章节使用按文件
 分区的直接上下文，大章节拆分使用 `shared_entries`/`local_entries`，完整快照只保留作审计。
 外部表使用 schema 2 多语言概念格式。顶层包含 `schema_version: 2` 及
-`metadata.id/name/domain/version`；每个 entry 有稳定 `id`
+`metadata.id/name/domain/version`；每个 entry 有稳定 `id`、可选条目级 `entry_type`
 和 `terms`，其语言键可为 `en`、`de`、`fr`、`zh-Hans`，语言值按需包含
-`preferred`、`variants`、`aliases`、`policy` 和 `allow_short`。按当前配置的源语言与目标语言
+`preferred`、`variants`、`aliases` 和 `allow_short`。按当前配置的源语言与目标语言
 直接选取对应两端；部分概念可不含某个语言，缺少直接词形时不作跨语言推断。法语或德语
 只要配置的语言对有直接词形，即可作为权威表使用，无须降为 reference glossary。游戏术语
 应保留具体子域（如电子游戏、桌游或博彩）以避免不同规则体系的概念混并。改名后的术语表
@@ -1377,7 +1377,7 @@ heading context 失效，按上文先刷新、验证现有译文、再次 resume
 稀疏 reference 上下文，用于概念对照和既有目标语定名参考，不能覆盖正式术语表，也不能修改
 原始 YAML 或快照。需要从英文正文命中德文概念时，在多语言条目的 `terms.en.aliases` 中明确
 声明英文源文形式（如 `sublation`）；不根据德语或法语词形推断英文等价词。命中只作为
-`kind: reference` 使用，不参与 fixed/preferred/entity 优先级。
+`kind: reference`（`usage: background_reference`）使用，不参与权威固定专名或术语优先级。
 
 目录翻译保持独立的 JSON 合同，可使用：
 
@@ -1478,5 +1478,5 @@ uv run pdf2epub -c config.yaml term-memory-review-prepare --task translate --con
 最终 validation checkpoint，也不要求先生成全书最终 validation receipt。独立 Antigravity Reviewer 完成一致性复核并 publish
 后，运行 `translate --resume` 或 `html-prepare --resume` 刷新 scoped context；不要继续派发旧 handoff。源、目标和上下文哈希
 未变化且已有当前校验的单元可复用。随后对待处理单元运行正式单文件校验，再运行全量校验。记忆快照不可原地编辑；后续批准会生成以父快照为基准的新快照。book entity 与 memory
-同优先级，冲突会阻断；外部领域表的 `fixed` / `preferred` 项优先。会话确认是操作者 attestation，
+同优先级，冲突会阻断；外部领域固定专名 > 书内实体固定专名 > 外部领域术语（高权重参考） > 书内实体术语 / 动态记忆。会话确认是操作者 attestation，
 不能用过期 lease 文件推断会话已停止。

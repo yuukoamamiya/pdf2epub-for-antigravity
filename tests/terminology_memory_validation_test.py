@@ -234,11 +234,11 @@ def test_publication_inventory_requires_review_even_without_resume_manifest_stat
     assert any("lacks consistency review" in item["error"] for item in report["errors"])
 
 
-def test_static_fixed_or_preferred_entry_suppresses_memory_obligation(tmp_path, monkeypatch):
+def test_static_domain_entry_suppresses_memory_obligation(tmp_path, monkeypatch):
     # The effective projection is the precedence-resolved result. A static
-    # preferred/fixed term with this source wins, so no memory entry is gated.
+    # domain entry with this source wins, so no memory entry is gated.
     args = _workspace(tmp_path, monkeypatch, target="Static translation.")
-    static = {"kind": "domain", "source": "term", "target": "Static translation", "status": "fixed"}
+    static = {"kind": "domain", "source": "term", "target": "Static translation", "entry_type": "term", "usage": "term_reference"}
     _set_prepared_entries(args, [static])
     monkeypatch.setattr(validation, "current_effective_projection", lambda *a, **k: {
         "entries": [static], "memory_entries": [], "projection_sha256": "b" * 64,
@@ -331,7 +331,7 @@ def test_real_projection_honors_static_priority_and_chapter_scope(tmp_path):
     (source / "b.md").write_text("shared term occurs", encoding="utf-8")
     base = output / "translation_glossaries" / "unit_contexts" / "a.json"
     base.parent.mkdir(parents=True)
-    fixed = {"kind": "domain", "policy": "fixed", "source": "shared term", "target": "fixed target"}
+    fixed = {"kind": "domain", "entry_type": "work", "usage": "fixed_name", "source": "shared term", "target": "fixed target"}
     base.write_text(json.dumps({"schema_version": 1, "entries": [fixed]}), encoding="utf-8")
     memory_root = output / "dynamic_terminology"
     snapshots = memory_root / "snapshots"

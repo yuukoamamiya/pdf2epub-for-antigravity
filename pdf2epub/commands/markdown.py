@@ -307,12 +307,12 @@ def _prepare_task_source(
             )
         else:
             rules.append(
-                "Read the chapter-scoped terminology context before translating. It contains only terms matched in this chapter; apply its direct entries consistently to every assigned unit. Full entity and domain snapshots are audit-only; consult them only to resolve an explicit context gap or conflict, not as routine input. Do not modify any context file."
+                "Read the chapter-scoped terminology context before translating. It contains only entries matched in this chapter. Use `usage: fixed_name` entries (people, places, organizations, book/work titles, and other fixed proper names) consistently across every assigned unit; treat `usage: term_reference` entries (all conceptual terms) as high-weight contextual references and adapt wording to fit the surrounding context. Full entity and domain snapshots are audit-only; consult them only to resolve an explicit context gap or conflict, not as routine input. Do not modify any context file."
             )
         if glossary_bundle and glossary_bundle.rules:
             rules.extend(glossary_bundle.rules)
             rules.append(
-                "When book-specific entities and domain glossary entries overlap, apply domain fixed, then domain preferred, then book-entity precedence; prefer the longest matching source form and report any unresolved conflict instead of silently inventing a third translation."
+                "When book-specific entities and domain glossary entries overlap, apply domain `fixed_name` > book-entity `fixed_name` > domain `term_reference` > book-entity `term_reference`; prefer the longest matching source form and report any unresolved fixed-name conflict instead of silently inventing a third name."
             )
         context_files = dict(glossary_bundle.context_files if glossary_bundle else {})
         if task == "translate" and not skip_entities and entity_path.is_file():
@@ -447,7 +447,6 @@ def _prepare_pdf_markdown_task(args, task: str):
         return 1
     book_title = context.book_title
     output_dir = context.output_dir
-    translation = config.get("translation", {})
     source_language = getattr(args, "source_language", None) or policy.source_language or (
         "Original" if conversion_pipeline else "English"
     )
@@ -455,7 +454,6 @@ def _prepare_pdf_markdown_task(args, task: str):
         "Original" if conversion_pipeline else "Chinese"
     )
     dynamic_snapshot_sha256 = None
-    dynamic_entries = []
     if task == "translate" and policy.dynamic_terminology_enabled:
         from pdf2epub.dynamic_terminology import verify_session_attestation
         verify_session_attestation(output_dir, dynamic_attestation)
@@ -535,7 +533,6 @@ def _prepare_pdf_markdown_task(args, task: str):
     base_unit_context_files = prepared["base_unit_context_files"]
     preexisting_dynamic_targets = prepared["preexisting_dynamic_targets"]
     dynamic_snapshot_sha256 = prepared["dynamic_snapshot_sha256"]
-    dynamic_entries = prepared["dynamic_entries"]
     chapter_groups = prepared["chapter_groups"]
     footnote_change_hints = prepared.get("footnote_change_hints", {})
     footnote_translation_change_hints = prepared.get("footnote_translation_change_hints", {})
@@ -789,7 +786,6 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
     if context is None:
         return 1
     config = context.config
-    book_title = context.book_title
     output_dir = context.output_dir
     policy = PipelinePolicy.from_config(config)
     target_language = (

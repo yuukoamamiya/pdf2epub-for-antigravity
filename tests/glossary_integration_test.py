@@ -26,10 +26,10 @@ def _write_multilingual_glossary(path: Path) -> None:
                     {
                         "id": "concept-1",
                         "terms": {
-                            "en": {"preferred": "concept", "policy": "fixed"},
-                            "fr": {"preferred": "notion", "policy": "fixed"},
-                            "de": {"preferred": "Begriff", "policy": "fixed"},
-                            "zh-Hans": {"preferred": "概念", "policy": "fixed"},
+                            "en": {"preferred": "concept"},
+                            "fr": {"preferred": "notion"},
+                            "de": {"preferred": "Begriff"},
+                            "zh-Hans": {"preferred": "概念"},
                         },
                     }
                 ],
@@ -105,14 +105,13 @@ def test_metadata_handoff_uses_sparse_projected_context_and_keeps_snapshots_audi
     source_table["entries"][0]["terms"]["en"] = {
         "preferred": "notion",
         "aliases": ["concept"],
-        "policy": "preferred",
     }
     source_table["entries"].append(
         {
             "id": "reference-only",
             "terms": {
-                "fr": {"preferred": "référence", "policy": "preferred"},
-                "de": {"preferred": "Hinweis", "policy": "preferred"},
+                "fr": {"preferred": "référence"},
+                "de": {"preferred": "Hinweis"},
             },
         }
     )
@@ -156,7 +155,9 @@ def test_metadata_handoff_uses_sparse_projected_context_and_keeps_snapshots_audi
     domain_entry = next(entry for entry in projected["entries"] if entry["kind"] == "domain")
     reference_entry = next(entry for entry in projected["entries"] if entry["kind"] == "reference")
     assert (domain_entry["source"], domain_entry["target"]) == ("notion", "Begriff")
+    assert domain_entry["usage"] == "term_reference"
     assert (reference_entry["source"], reference_entry["target"]) == ("référence", "Hinweis")
+    assert reference_entry["usage"] == "background_reference"
     assert set(source["translation_audit_context"]["files"]) == {
         "domain_glossary_001",
         "reference_glossary_001",

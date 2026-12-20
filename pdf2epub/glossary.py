@@ -24,8 +24,41 @@ from pdf2epub.workflow_contracts import atomic_write_text, sha256_file
 
 
 SUPPORTED_SUFFIXES = {".yaml", ".yml", ".json"}
-DEFAULT_POLICY = "preferred"
-POLICIES = {"fixed", "preferred"}
+TERM_ENTRY_TYPE = "term"
+FIXED_NAME_ENTRY_TYPES = frozenset(
+    {"person", "place", "organization", "work", "proper_name"}
+)
+VALID_ENTRY_TYPES = FIXED_NAME_ENTRY_TYPES | {TERM_ENTRY_TYPE}
+ENTITY_COLLECTION_ENTRY_TYPES = {
+    "characters": "person",
+    "places": "place",
+    "organizations": "organization",
+    "works": "work",
+    "races": "proper_name",
+    "items": "proper_name",
+    "terms": "term",
+}
+_FIXED_CATEGORY_ALIASES = FIXED_NAME_ENTRY_TYPES | {"character", "title", "book"}
+
+
+def entry_usage(entry: Mapping[str, Any]) -> str:
+    """Classify how strictly a translator should apply a terminology entry."""
+    if entry.get("kind") == "reference":
+        return "background_reference"
+    explicit_usage = entry.get("usage")
+    if explicit_usage in {"fixed_name", "term_reference", "background_reference"}:
+        return str(explicit_usage)
+    entry_type = entry.get("entry_type")
+    if isinstance(entry_type, str) and entry_type in FIXED_NAME_ENTRY_TYPES:
+        return "fixed_name"
+    if entry_type == TERM_ENTRY_TYPE:
+        return "term_reference"
+    category = entry.get("category")
+    if isinstance(category, str):
+        mapped = ENTITY_COLLECTION_ENTRY_TYPES.get(category)
+        if mapped in FIXED_NAME_ENTRY_TYPES or category in _FIXED_CATEGORY_ALIASES:
+            return "fixed_name"
+    return "term_reference"
 
 
 class GlossaryError(ValueError):
@@ -147,9 +180,12 @@ def _optional_match_forms(value: Any) -> List[str]:
 def _entry_priority(entry: Mapping[str, Any]) -> int:
     if entry.get("kind") == "reference":
         return 0
+    usage = entry_usage(entry)
     if entry.get("kind") == "domain":
-        return 3 if entry.get("policy") == "fixed" else 2
-    if entry.get("kind") in {"book_entity", "memory"}:
+        return 4 if usage == "fixed_name" else 2
+    if entry.get("kind") == "book_entity":
+        return 3 if usage == "fixed_name" else 1
+    if entry.get("kind") == "memory":
         return 1
     return 0
 
@@ -234,7 +270,6 @@ def _normalize_v2_glossary(data: Mapping[str, Any], source_path: Optional[Path])
         value = metadata.get(field_name)
         if not isinstance(value, str) or not value.strip():
             raise GlossaryError(f"glossary metadata.{field_name} is required and must be a non-empty string")
-    name = metadata["name"].strip()
     entries = data.get("entries")
     if not isinstance(entries, list):
         raise GlossaryError("glossary entries must be an array")
@@ -266,16 +301,25 @@ def _normalize_v2_glossary(data: Mapping[str, Any], source_path: Optional[Path])
                 if field_name in term:
                     item[field_name] = _as_string_list(term[field_name], field_name, i)
             if "policy" in term:
-                policy = term["policy"]
-                if not isinstance(policy, str) or policy not in POLICIES:
-                    raise GlossaryError(f"entries[{i}].terms[{lang!r}].policy must be fixed or preferred")
-                item["policy"] = policy
+                raise GlossaryError(
+                    f"entries[{i}].terms[{lang!r}].policy is no longer supported; "
+                    "remove fixed/preferred policy and use entry-level entry_type "
+                    f"({', '.join(sorted(VALID_ENTRY_TYPES))})"
+                )
             if "allow_short" in term:
                 if not isinstance(term["allow_short"], bool):
                     raise GlossaryError(f"entries[{i}].terms[{lang!r}].allow_short must be a boolean")
                 item["allow_short"] = term["allow_short"]
             canonical[code] = item
         entry = {"id": ident, "terms": canonical}
+        if "entry_type" in raw:
+            entry_type = raw["entry_type"]
+            if not isinstance(entry_type, str) or entry_type not in VALID_ENTRY_TYPES:
+                raise GlossaryError(
+                    f"entries[{i}].entry_type must be one of "
+                    f"{', '.join(sorted(VALID_ENTRY_TYPES))}"
+                )
+            entry["entry_type"] = entry_type
         for field_name in ("note", "category", "scope"):
             if field_name in raw:
                 if not isinstance(raw[field_name], str):
@@ -308,7 +352,23 @@ def project_glossary(glossary: Mapping[str, Any], source_language: str, target_l
         terms = concept.get("terms", {})
         src, dst = terms.get(source), terms.get(target)
         if not src or not dst: continue
-        item = {"id": concept["id"], "source": src["preferred"], "target": dst["preferred"], "policy": dst.get("policy", DEFAULT_POLICY)}
+        entry_type = concept.get("entry_type", TERM_ENTRY_TYPE)
+        if entry_type not in VALID_ENTRY_TYPES:
+            raise GlossaryError(
+                f"concept {concept.get('id')!r} has invalid entry_type {entry_type!r}"
+            )
+        usage = (
+            "background_reference"
+            if reference
+            else ("fixed_name" if entry_type in FIXED_NAME_ENTRY_TYPES else "term_reference")
+        )
+        item = {
+            "id": concept["id"],
+            "source": src["preferred"],
+            "target": dst["preferred"],
+            "entry_type": entry_type,
+            "usage": usage,
+        }
         if reference:
             item["kind"] = "reference"
         for key in ("variants", "aliases", "allow_short"):
@@ -680,14 +740,22 @@ def build_unit_glossary_contexts(
     entity_authority_present = bool(entity_path and Path(entity_path).is_file())
     if entity_path and Path(entity_path).is_file():
         try:
+            from pdf2epub.entity_extractor import ENTITY_COLLECTIONS
+
             data = json.loads(Path(entity_path).read_text(encoding="utf-8"))
-            for collection in ("characters", "places", "organizations", "terms", "races", "items"):
+            for collection in ENTITY_COLLECTIONS:
+                mapped_type = ENTITY_COLLECTION_ENTRY_TYPES[collection]
+                mapped_usage = (
+                    "fixed_name" if mapped_type in FIXED_NAME_ENTRY_TYPES else "term_reference"
+                )
                 for entry in data.get(collection, []) or []:
                     if isinstance(entry, dict) and entry.get("original") and entry.get("suggested_translation"):
                         entity_entries.append(
                             {
                                 "kind": "book_entity",
                                 "category": collection,
+                                "entry_type": mapped_type,
+                                "usage": mapped_usage,
                                 "original": entry["original"],
                                 "target": entry["suggested_translation"],
                                 **(
@@ -799,17 +867,16 @@ def build_metadata_glossary_context(
                 candidates.append({"kind": "reference" if reference else "domain", **entry})
         elif str(name) == "translation_entities":
             try:
+                from pdf2epub.entity_extractor import ENTITY_COLLECTIONS
+
                 data = json.loads(Path(path).read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError, TypeError):
                 continue
-            for collection in (
-                "characters",
-                "places",
-                "organizations",
-                "terms",
-                "races",
-                "items",
-            ):
+            for collection in ENTITY_COLLECTIONS:
+                mapped_type = ENTITY_COLLECTION_ENTRY_TYPES[collection]
+                mapped_usage = (
+                    "fixed_name" if mapped_type in FIXED_NAME_ENTRY_TYPES else "term_reference"
+                )
                 for entry in data.get(collection, []) or []:
                     if not isinstance(entry, dict):
                         continue
@@ -819,6 +886,8 @@ def build_metadata_glossary_context(
                         item = {
                             "kind": "book_entity",
                             "category": collection,
+                            "entry_type": mapped_type,
+                            "usage": mapped_usage,
                             "original": original,
                             "target": target,
                         }
@@ -1030,12 +1099,12 @@ def load_selected_glossaries(
                             )
                         seen_reference_sources[key] = entry["target"]
     rules = [
-        "Selected domain glossaries are read-only authoritative terminology context; never modify them.",
+        "Selected domain glossaries are read-only terminology context; never modify them.",
         "Apply glossary entries to prose, titles, TOC labels, descriptions, and other translatable metadata.",
-        "For entries marked `fixed`, use the listed target translation whenever the source term is used, while respecting grammar and the entry note.",
-        "For entries marked `preferred`, use the listed target translation unless the surrounding context clearly requires another form.",
+        "For entries marked `usage: fixed_name` (people, places, organizations, book/work titles, and other fixed proper names), use the listed target name consistently whenever the source name appears, while respecting grammar and any entry note.",
+        "For entries marked `usage: term_reference` (all conceptual and domain terms, whether from external glossaries or book-specific `terms`), treat the listed translation as a high-weight reference rather than a rigid 1:1 rule: prefer it when it fits the context, and choose a more accurate or natural contextual translation when surrounding context, argument, or idiom requires it.",
         "Use variants and aliases to recognize source word forms, but do not translate glossary files themselves.",
-        "Terminology precedence is: domain `fixed`, domain `preferred`, then book-specific entities; prefer the longest matching source form and report unresolved conflicts.",
+        "Terminology precedence is: domain `fixed_name` > book-entity `fixed_name` > domain `term_reference` > book-entity `term_reference`; prefer the longest matching source form and report unresolved fixed-name conflicts.",
         "Never replace text mechanically in a way that changes HTML tags, attributes, entities, anchors, formulas, or LaTeX commands.",
     ]
     if reference_items:
@@ -1044,7 +1113,7 @@ def load_selected_glossaries(
                 "Reference-only glossaries are read-only background material; never modify the original files or their snapshots.",
                 "Reference-only glossaries do not establish terminology precedence and must never override an authoritative glossary or book-specific entity.",
                 "Consult reference-only glossaries for conceptual correspondences and established target-language names when relevant, especially across source languages; do not mechanically apply a reference entry when the source text does not support the correspondence.",
-                "Reference entries are sparse concepts projected through the requested source and target languages; they are never fixed translations and never override domain or book-specific entries.",
+                "Reference entries are sparse concepts projected through the requested source and target languages (`usage: background_reference`); they are background hints only, never fixed names, and never override domain or book-specific entries.",
                 "Do not add inferred variants, translations, or corrections back into any glossary file. If a reference is ambiguous, use normal translation judgment and keep the glossary unchanged.",
             ]
         )

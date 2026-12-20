@@ -60,8 +60,7 @@ EPUB manifest 的 `href` 按相对 URI 解析：百分号编码只解码一次�
 外部领域术语表通过配置中的 `translation.glossaries` 按书选择。它们不会默认全局
 生效，可以选择零个、一个或多个 YAML/JSON 文件。原文件只读，程序会把规范化快照
 放入当前书的 `output/<title>/translation_glossaries/` 并记录 SHA-256。Subagent
-正文 worker 读取按 TOC 分支裁剪并聚合的稀疏上下文；外部领域术语表中的 `fixed`
-译法优先级更高。相邻短分支可以装入同一个 worker，但合并 worker 改用按文件分区的
+正文 worker 读取按 TOC 分支裁剪并聚合的稀疏上下文；仅有固定专名类别（人名、地名、组织名、书名/作品名等，`usage: fixed_name`）要求定死译名，所有概念术语（`usage: term_reference`）仅作为高权重参考，允许模型依据上下文选用合适译法；优先级为外部领域固定专名 > 书内实体固定专名 > 外部领域术语 > 书内实体术语。相邻短分支可以装入同一个 worker，但合并 worker 改用按文件分区的
 直接上下文；普通单分支使用一次章节级条目，大分支拆分时使用跨分片的共享条目和
 当前分片的局部条目，不把其他分支的术语表错误广播。
 跨语言的学派术语表应配置在 `translation.reference_glossaries`，只作为只读概念参考，

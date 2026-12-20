@@ -12,7 +12,8 @@ def test_compact_entry_keeps_worker_fields_and_drops_audit_noise():
             "source": "Geist",
             "target": "精神",
             "kind": "term",
-            "policy": "fixed",
+            "entry_type": "term",
+            "usage": "term_reference",
             "note": "  Hegelian sense  ",
             "audit": {"origin": "external"},
             "empty_list": [],
@@ -23,7 +24,8 @@ def test_compact_entry_keeps_worker_fields_and_drops_audit_noise():
         "source": "Geist",
         "target": "精神",
         "kind": "term",
-        "policy": "fixed",
+        "entry_type": "term",
+        "usage": "term_reference",
         "note": "Hegelian sense",
     }
 

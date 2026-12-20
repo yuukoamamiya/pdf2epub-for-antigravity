@@ -135,10 +135,10 @@ def test_controlled_handoff_stays_in_the_isolated_worker_channel(tmp_path):
     assert manifest["special_unit_modes"] == {"refs.md": "bibliography"}
 
 
-def test_index_fixed_mapping_and_cross_reference_are_enforced(tmp_path):
+def test_index_fixed_name_mapping_and_cross_reference_are_enforced(tmp_path):
     source = tmp_path / "index.md"
     source.write_text("Alpha, 1\nBeta see Alpha\n", encoding="utf-8")
-    context = context_for("index", source) | {"entries": [{"kind": "domain", "policy": "fixed", "source": "Alpha", "target": "阿尔法"}]}
+    context = context_for("index", source) | {"entries": [{"kind": "domain", "entry_type": "person", "usage": "fixed_name", "source": "Alpha", "target": "阿尔法"}]}
     out = tmp_path
     target = tmp_path / "translated"
     prepare("index", source, out, target, context=context)
@@ -151,18 +151,44 @@ def test_index_fixed_mapping_and_cross_reference_are_enforced(tmp_path):
     result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     applied = apply("index", source, out, target, context=context)
     assert applied.read_text(encoding="utf-8") == "阿尔法, 1\n贝塔 see 阿尔法\n"
+    result["translations"][0].update(term="另一译名")
+    result["translations"][1].update(term="贝塔", cross_target="另一译名")
+    result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="fixed-name glossary mapping"):
+        apply("index", source, out, target, context=context)
+    result["translations"][0].update(term="阿尔法")
     result["translations"][1]["cross_target"] = "不存在"
     result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(ValueError, match="cross-reference"):
         apply("index", source, out, target, context=context)
 
 
-def test_index_rejects_ambiguous_fixed_mapping_and_markdown_injection(tmp_path):
+def test_index_term_reference_allows_contextual_translation(tmp_path):
+    source = tmp_path / "index.md"
+    source.write_text("Geist, 1\n", encoding="utf-8")
+    context = context_for("index", source) | {
+        "entries": [
+            {"kind": "domain", "entry_type": "term", "usage": "term_reference", "source": "Geist", "target": "精神"}
+        ]
+    }
+    out = tmp_path
+    target = tmp_path / "translated"
+    prepare("index", source, out, target, context=context)
+    manifest = json.loads((out / "special_unit_index_index_manifest.json").read_text(encoding="utf-8"))
+    result_path = out / manifest["result_file"]
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    result["translations"][0]["term"] = "心灵"
+    result_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    applied = apply("index", source, out, target, context=context)
+    assert applied.read_text(encoding="utf-8") == "心灵, 1\n"
+
+
+def test_index_rejects_ambiguous_fixed_name_mapping_and_markdown_injection(tmp_path):
     source = tmp_path / "index.md"
     source.write_text("Alpha, 12\n", encoding="utf-8")
     ambiguous = context_for("index", source) | {"entries": [
-        {"kind": "domain", "policy": "fixed", "source": "Alpha", "target": "甲"},
-        {"kind": "domain", "policy": "fixed", "source": "Alpha", "target": "乙"},
+        {"kind": "domain", "entry_type": "work", "usage": "fixed_name", "source": "Alpha", "target": "甲"},
+        {"kind": "domain", "entry_type": "work", "usage": "fixed_name", "source": "Alpha", "target": "乙"},
     ]}
     out, target = tmp_path, tmp_path / "translated"
     with pytest.raises(ValueError, match="strict controlled structure"):

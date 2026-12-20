@@ -479,8 +479,7 @@ worker `dispatch_status` 计数与波次数，用于判断是否需要开 Subage
   Reviewer packet 和不可变快照发布。候选绑定 worker assignment、语言对、源/目标哈希和章节；
   本地流程不批准候选。worker 默认提交章节 scope；只有显式提出 book scope 且 Reviewer 批准后才跨章节
   生效，review packet 会枚举所有命中的现存目标。发布时重验 candidate sidecar、worker manifest、基础上下文、书内实体和当前
-  文件证据，并用父快照 CAS 避免并发覆盖。单元上下文只记录实际命中的有效条目；领域 fixed/preferred
-  高于书内实体和记忆，同优先级冲突阻断。历史 review 记录既有目标的一致性。`retranslate_required` 目标修复后，
+  文件证据，并用父快照 CAS 避免并发覆盖。单元上下文只记录实际命中的有效条目；领域固定专名 > 书内实体固定专名 > 领域术语（高权重参考） > 书内实体术语和记忆，同优先级冲突阻断。历史 review 记录既有目标的一致性。`retranslate_required` 目标修复后，
   可用普通单文件校验定位结构错误；若动态术语门禁仍阻断，则运行 consistency-only 准备命令做只读结构检查并交
   独立 Antigravity Reviewer。发布后以 `translate --resume` 或 `html-prepare --resume` 刷新 scoped context，
   不再派发旧 handoff；源、目标、上下文哈希和校验均当前的已完成单元可复用，再运行正式单文件及全量校验。
@@ -514,8 +513,8 @@ worker `dispatch_status` 计数与波次数，用于判断是否需要开 Subage
 - `subagent_runtime.py`：保留模型选择、handoff 生命周期与旧调用兼容入口。`resolve_subagent_model`
   对翻译任务按 `task_models[task]` → `models[task]` → `models.translation` → `models.default`
   回退，其他任务按 `task_models[task]` → `models[task]` → `models.default` 回退；都未配置时
-  翻译以及 `refine`/`footnote-prepare`/`polish`/`extract-entities`/`illustration-prepare`
-  均返回 `gemini-4-hydrogen`，其他任务返回 `inherit`。操作员可通过单书 `task_models` 覆盖。
+  翻译返回 `gemini-4-neon`，`refine`/`footnote-prepare`/`polish`/`extract-entities`/`illustration-prepare`
+  均返回 `gemini-4-helium`，其他任务返回 `inherit`。操作员可通过单书 `task_models` 覆盖。
   生产装箱、manifest 投影、提示词渲染和术语
   上下文各由下列窄服务拥有。它只为实际旧调用重导出必要 helper。
 - `worker_grouping.py`：纯 worker 分组和章节装箱；输入是父 manifest/queue 与额度，不读写文件。

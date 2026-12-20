@@ -128,9 +128,9 @@ footnotes:
 单 OCR 的长文本空白页检查只扫描至少 80 词或 400 个非空白字符的页稿；正文区域灰度小于 200 的像素比例不高于 0.0005，才可列为图像支持的疑似空白页。全页墨迹至少 0.005 或页边墨迹至少 0.0001 时只产生 advisory；重复页文和缺失当前图像证据只作提示。该检查不做通用语言检测或自动清空。复核仅使用 assigned 页图；已有可信整页图覆盖稀疏复核页时可复用。同一 PDF 下仅 OCR 文本变化会重算相应页面的异常候选，其他当前页面证据可复用；PDF 哈希变化会使旧页图失效。
 
 模型推荐按 `task_models[task]` → `models[task]` → 通用模型配置回退；翻译任务的通用顺序为
-`models.translation` → `models.default`，其他任务为 `models.default`。配置均未命中时，翻译、
-TOC/结构判断 `refine`、`footnote-prepare`、`polish`、`extract-entities` 和 `illustration-prepare`
-均默认推荐 `gemini-4-hydrogen`，其余任务推荐 `inherit`；操作员也可在单书配置中显式覆盖 `task_models`。
+`models.translation` → `models.default`，其他任务为 `models.default`。配置均未命中时，翻译
+默认推荐 `gemini-4-neon`，TOC/结构判断 `refine`、`footnote-prepare`、`polish`、`extract-entities`
+和 `illustration-prepare` 默认推荐 `gemini-4-helium`，其余任务推荐 `inherit`；操作员也可在单书配置中显式覆盖 `task_models`。
 
 新建或复制配置时应显式保留 `footnotes.mode: auto`。`auto` 根据 TOC 结构判断处理方式；只有确认该书是集中尾注而非页底脚注时，才可考虑 `disabled`，其他情况或判断不确定时均使用 `auto`。确认存在尾注本身不代表应禁用：通常让 `auto` 将其判为 `endnotes_only`。
 
@@ -217,8 +217,8 @@ Subagent 必须读取本地命令生成的 `*_subagent_prompt.md` 和 manifest�
   源/目标语言直接投影；不得从德语、法语等中间语言推断缺失译法，也不要求整表声明固定的
   源/目标语言。旧配置中的术语表路径需要用户更新为当前文件名；程序不会自动迁移或按文件名
   猜测替代文件。
-- 术语优先级固定为：外部领域表 `fixed` > 外部领域表 `preferred` > 当前书实体表；
-  短语优先于其组成部分。若出现无法按此规则解释的冲突，停止翻译并报告，不要临时造译法。
+- 术语已改为按条目类型区分约束强度，不再使用 `fixed` / `preferred` 的 `policy` 字段：仅人名、地名、组织名、书名/作品名等固定专名（`entry_type`: `person`、`place`、`organization`、`work`、`proper_name`，运行时投影为 `usage: fixed_name`）要求定死译名并保持一致；所有概念术语（默认 `entry_type: term`，运行时投影为 `usage: term_reference`，无论来自外部领域表还是书内实体 `terms`）都仅作为高权重参考，允许模型依据上下文选用更恰当的自然译法。
+- 术语优先级固定为：外部领域固定专名 > 书内实体固定专名 > 外部领域术语（高权重参考） > 书内实体术语 / 动态记忆；短语优先于其组成部分。若出现无法按此规则解释的固定专名冲突，停止翻译并报告，不要临时造译名。
 - `translation.dynamic_terminology.enabled` 默认关闭；显式启用时，仅 PDF `translate` 和 EPUB
   `translate-html` 正文使用动态记忆。动态记忆与书内实体同级，外部领域表仍优先；同级同源形式的
   不同目标译法必须阻断。启用后每次准备前必须以 `--confirm-no-active-sessions` 确认相关工作区

@@ -74,7 +74,7 @@ def _setup(tmp_path: Path):
             "schema_version": 1,
             "source_file": SOURCE_NAME,
             "entries": [
-                {"kind": "domain", "source": "Alpha", "target": "阿尔法", "policy": "fixed"}
+                {"kind": "domain", "source": "Alpha", "target": "阿尔法", "entry_type": "work", "usage": "fixed_name"}
             ],
         },
     )
@@ -270,7 +270,7 @@ def test_repeated_prepare_preserves_same_contract_result_but_new_contract_gets_t
     else:
         context_data = json.loads(fx["unit_context_path"].read_text(encoding="utf-8"))
         context_data["entries"].append(
-            {"kind": "domain", "source": "Beta", "target": "贝塔", "policy": "preferred"}
+            {"kind": "domain", "source": "Beta", "target": "贝塔", "entry_type": "term", "usage": "term_reference"}
         )
         _write_json(fx["unit_context_path"], context_data)
     # Re-prepare the translate manifest so its unit projection hash is current.
