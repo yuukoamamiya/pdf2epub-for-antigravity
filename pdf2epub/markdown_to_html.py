@@ -361,9 +361,14 @@ def preprocess_markdown(markdown_content: str, footnote_manager=None, source_cha
             markdown_content = markdown_content.replace(f'](images/{original_name})', f'](images/{new_name})')
 
     # Then, convert markdown images inside HTML tags (like <figure>) to HTML img tags
+    def replace_markdown_image(match: re.Match[str]) -> str:
+        alt = html_module.escape(match.group(1), quote=True)
+        src = html_module.escape(match.group(2), quote=True)
+        return f'<img alt="{alt}" src="{src}" />'
+
     markdown_content = re.sub(
         r'!\[([^\]]*)\]\(([^\)]+)\)',
-        r'<img alt="\1" src="\2" />',
+        replace_markdown_image,
         markdown_content
     )
 
@@ -584,7 +589,7 @@ def preprocess_markdown(markdown_content: str, footnote_manager=None, source_cha
 
             return stash_math(result) + trailing_suffix
 
-        except Exception as e:
+        except Exception:
             # === Fallback to MathML for complex expressions ===
             try:
                 mathml = converter.convert(original_content)
@@ -594,7 +599,7 @@ def preprocess_markdown(markdown_content: str, footnote_manager=None, source_cha
                 # Last resort: keep original LaTeX with styling
                 logger.warning(f"Failed to convert inline math: {original_content[:50]}... Error: {e2}")
                 return stash_math(
-                    f'<span style="font-style: italic;">${original_content}$</span>'
+                    f'<span style="font-style: italic;">${html_module.escape(original_content)}$</span>'
                 ) + trailing_suffix
 
     # Apply the callback to all $...$ blocks (inline only, not across newlines)

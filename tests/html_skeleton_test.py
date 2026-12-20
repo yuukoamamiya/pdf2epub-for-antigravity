@@ -35,3 +35,20 @@ def test_skeleton_restore_rejects_missing_or_reordered_placeholders():
     moved = moved_lines[1] + moved_lines[0]
     with pytest.raises(ValueError, match="placeholder placement mismatch"):
         restore_text(moved, moved_contract)
+
+
+def test_skeleton_handles_ten_thousand_tokens_and_literal_placeholder_text():
+    source = " ".join(["<i>x</i>"] * 5000) + "\n"
+    masked, contract = mask_text(source)
+    assert "⟦HTML_10000⟧" in masked
+    assert restore_text(masked, contract) == source
+
+    contract_with_literal = {
+        "schema_version": 1,
+        "placeholder_prefix": "HTML_",
+        "lines": [{"line": 1, "tokens": ['<span data-x="⟦HTML_0002⟧">', "</span>"]}],
+    }
+    assert (
+        restore_text("⟦HTML_0001⟧hi⟦HTML_0002⟧\n", contract_with_literal)
+        == '<span data-x="⟦HTML_0002⟧">hi</span>\n'
+    )

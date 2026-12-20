@@ -18,7 +18,7 @@ from pdf2epub.workflow_contracts import atomic_write_json
 from .validation import _PROTECTED_TOKEN_RE
 
 
-_PLACEHOLDER_RE = re.compile(r"⟦HTML_(\d{4})⟧")
+_PLACEHOLDER_RE = re.compile(r"⟦HTML_(\d{4,})⟧")
 
 
 def mask_text(text: str) -> Tuple[str, Dict[str, Any]]:
@@ -69,7 +69,7 @@ def restore_text(masked_translation: str, contract: Dict[str, Any]) -> str:
     expected_by_line: List[List[str]] = []
     for line_record in contract_lines:
         line_placeholders: List[str] = []
-        for index, token in enumerate(line_record.get("tokens", [])):
+        for token in line_record.get("tokens", []):
             placeholder = f"⟦HTML_{len(expected_placeholders) + 1:04d}⟧"
             expected_placeholders.append(placeholder)
             line_placeholders.append(placeholder)
@@ -91,10 +91,10 @@ def restore_text(masked_translation: str, contract: Dict[str, Any]) -> str:
             f"expected {expected_placeholders}, got {actual_normalized}"
         )
 
-    restored = masked_translation
-    for placeholder in expected_placeholders:
-        restored = restored.replace(placeholder, replacements[placeholder], 1)
-    return restored
+    return _PLACEHOLDER_RE.sub(
+        lambda match: replacements[f"⟦HTML_{match.group(1)}⟧"],
+        masked_translation,
+    )
 
 
 def write_masked_unit(source_path: Path, masked_path: Path, contract_path: Path) -> None:

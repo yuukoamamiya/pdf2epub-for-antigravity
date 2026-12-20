@@ -43,37 +43,50 @@ def ocr_pdf_chunk_vllm(
             page = doc[page_idx]
             logger.info(f"  Processing page {page_idx + 1}/{len(doc)}")
             pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
-            img = Image.open(io.BytesIO(pix.tobytes("png")))
-
-            @retry(
-                retry=retry_if_exception_type(Exception),
-                stop=stop_after_attempt(max_retries),
-                wait=wait_exponential(multiplier=initial_backoff, max=max_wait),
-                before_sleep=lambda retry_state: logger.warning(
-                    f"Retry {retry_state.attempt_number}/{max_retries} for page "
-                    f"{page_idx + 1}: {retry_state.outcome.exception()}"
-                ),
-                reraise=True,
-            )
-            def _ocr_page():
-                return client.ocr(img)
-
-            try:
-                markdown_parts.append(_ocr_page())
-            except Exception as exc:
-                logger.error(
-                    f"OCR failed for page {page_idx + 1} after {max_retries} retries: {exc}"
+            with Image.open(io.BytesIO(pix.tobytes("png"))) as img:
+                @retry(
+                    retry=retry_if_exception_type(Exception),
+                    stop=stop_after_attempt(max_retries),
+                    wait=wait_exponential(multiplier=initial_backoff, max=max_wait),
+                    before_sleep=lambda retry_state: logger.warning(
+                        f"Retry {retry_state.attempt_number}/{max_retries} for page "
+                        f"{page_idx + 1}: {retry_state.outcome.exception()}"
+                    ),
+                    reraise=True,
                 )
-                raise
+                def _ocr_page(page_img=img):
+                    return client.ocr(page_img)
+
+                try:
+                    markdown_parts.append(_ocr_page())
+                except Exception as exc:
+                    logger.error(
+                        f"OCR failed for page {page_idx + 1} after {max_retries} retries: {exc}"
+                    )
+                    raise
 
     combined_markdown = "\n\n".join(markdown_parts)
+    allowed_image_formats = {
+        "png": "png",
+        "jpeg": "jpeg",
+        "jpg": "jpg",
+        "webp": "webp",
+        "gif": "gif",
+        "bmp": "bmp",
+        "tiff": "tiff",
+        "tif": "tif",
+    }
     if images_dir:
         images_dir.mkdir(parents=True, exist_ok=True)
         pattern = r"!\[([^\]]*)\]\(data:image/([^;]+);base64,([^\)]+)\)"
 
         def replace_image(match):
             nonlocal image_counter
-            alt_text, image_format, base64_data = match.groups()
+            alt_text, raw_image_format, base64_data = match.groups()
+            image_format = allowed_image_formats.get(raw_image_format.strip().lower())
+            if image_format is None:
+                logger.warning(f"Rejected unsupported embedded image format: {raw_image_format!r}")
+                return match.group(0)
             img_filename = f"page_{page_number}_img_{image_counter:03d}.{image_format}"
             img_path = images_dir / img_filename
             try:

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from pdf2epub.utils.common import book_output_dir, sanitize_filename
-from pdf2epub.utils.html_safety import sanitize_html_document
+from pdf2epub.utils.html_safety import _safe_style, sanitize_html_document, sanitize_html_fragment
 
 
 def test_sanitize_filename_replaces_separators_and_reserved_names() -> None:
@@ -51,3 +51,47 @@ def test_complete_html_keeps_epub_head_but_removes_active_content() -> None:
     assert "<iframe" not in result
     assert "onclick" not in result
     assert "javascript:" not in result
+
+
+def test_sanitize_html_fragment_preserves_leading_and_plain_text() -> None:
+    assert sanitize_html_fragment("Hello <b>world</b>") == "Hello <b>world</b>"
+    assert sanitize_html_fragment("Plain & <text>") == "Plain &amp; "
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "background: url\t(https://evil.com)",
+        "background: url\n(https://evil.com)",
+        "background: u/**/rl(https://evil.com)",
+        "background: \\75rl(https://evil.com)",
+        "background: url(/*unclosed",
+        "width: expression(alert(1))",
+    ],
+)
+def test_safe_style_blocks_whitespace_comment_and_escape_bypasses(style: str) -> None:
+    assert _safe_style(style) is False
+    assert "style=" not in sanitize_html_fragment(f'<p style="{style}">x</p>')
+
+
+def test_safe_style_allows_normal_inline_css() -> None:
+    assert _safe_style("color: red; font-weight: bold;") is True
+
+
+def test_markdown_to_html_escapes_image_attrs_and_math_fallback(monkeypatch) -> None:
+    import xml.etree.ElementTree as ET
+    import latex2mathml.converter
+    from pdf2epub.markdown_to_html import convert_markdown_to_html
+
+    rendered_img = convert_markdown_to_html('![A & "B"](img.png?a=1&b=2)')
+    ET.fromstring(rendered_img)
+    assert 'alt="A &amp; &quot;B&quot;"' in rendered_img
+    assert 'src="../images/img.png?a=1&amp;b=2"' in rendered_img or 'src="img.png?a=1&amp;b=2"' in rendered_img
+
+    def fail_mathml(_self, _expr):
+        raise ValueError("mathml boom")
+
+    monkeypatch.setattr(latex2mathml.converter, "convert", fail_mathml)
+    rendered_math = convert_markdown_to_html(r"Test $a < b & c \unknowncmd$ end")
+    ET.fromstring(rendered_math)
+    assert "$a &lt; b &amp; c \\unknowncmd$" in rendered_math

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from urllib.parse import urlsplit
 
@@ -67,7 +68,12 @@ def _safe_url(value: str, *, attribute: str) -> bool:
 
 
 def _safe_style(value: str) -> bool:
-    lowered = value.lower().replace(" ", "")
+    if "/*" in value and "*/" not in value:
+        return False
+    cleaned = re.sub(r"/\*.*?\*/", "", value, flags=re.S)
+    if "/*" in cleaned or "*/" in cleaned or "\\" in cleaned:
+        return False
+    lowered = re.sub(r"[\s\x00-\x1f\x7f]+", "", cleaned).lower()
     return not any(
         marker in lowered
         for marker in (
@@ -118,14 +124,16 @@ def sanitize_html_fragment(markup: str) -> str:
     root = lxml_html.fragment_fromstring(markup, create_parent="div")
     _sanitize_tree(root, allowed_tags=_ALLOWED_TAGS, drop_tags=_DROP_TAGS)
 
-    return "".join(
+    parts: list[str] = []
+    if root.text:
+        parts.append(html.escape(root.text))
+    for child in root:
         # The fragment is embedded in XHTML 1.1 documents. HTML serialization
         # turns void tags into <img>/<br>, which makes the resulting EPUB
         # documents malformed XML even though the original Markdown renderer
         # emitted self-closing XHTML elements.
-        lxml_html.tostring(child, encoding="unicode", method="xml")
-        for child in root
-    )
+        parts.append(lxml_html.tostring(child, encoding="unicode", method="xml"))
+    return "".join(parts)
 
 
 def sanitize_html_document(markup: str) -> str:

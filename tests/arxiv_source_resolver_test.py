@@ -156,3 +156,19 @@ def test_copy_tree_and_hash_reject_nested_symlinks_and_junctions(tmp_path, monke
         arxiv_module._tree_sha256(source)
     if real_is_junction is None:
         monkeypatch.delattr(Path, "is_junction", raising=False)
+
+
+def test_flatten_single_directory_handles_same_name_nested_folder(tmp_path):
+    import io
+    import tarfile
+
+    archive_path = tmp_path / "paper.tar.gz"
+    with tarfile.open(archive_path, "w:gz") as tar:
+        payload = b"\\documentclass{article}\\begin{document}Hi\\end{document}\n"
+        info = tarfile.TarInfo("paper/paper/main.tex")
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+
+    dest = tmp_path / "run" / "source"
+    result = ArxivSourceResolver().materialize(archive_path, dest)
+    assert (result.source_dir / "paper" / "main.tex").is_file()

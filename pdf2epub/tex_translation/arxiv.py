@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import re
 import shutil
 import ssl
@@ -153,7 +154,8 @@ class ArxivSourceResolver:
                 arxiv_id = source_key["id"]
                 self._download_arxiv(arxiv_id, staging)
                 result = ResolvedSource(staging, arxiv_id)
-            assert result is not None
+            if result is None:
+                raise RuntimeError("Failed to materialize TeX source")
             digest = _tree_sha256(staging)
             # Promote first; if marker writing fails, the unmarked destination
             # will fail closed on resume rather than being mistaken as complete.
@@ -190,7 +192,12 @@ class ArxivSourceResolver:
             url,
             headers={"User-Agent": "pdf2epub/0.2 (arXiv TeX translation)"},
         )
-        archive_path = destination.parent / f".{slugify_source_id(arxiv_id)}.download"
+        fd, temporary_download = tempfile.mkstemp(
+            prefix=f".{slugify_source_id(arxiv_id)}.",
+            suffix=".download",
+            dir=destination.parent,
+        )
+        archive_path = Path(temporary_download)
         try:
             tls_context = _tls_context()
             opener = urllib.request.build_opener(
@@ -199,7 +206,8 @@ class ArxivSourceResolver:
             )
             with opener.open(request, timeout=120) as response:
                 total = 0
-                with archive_path.open("wb") as output:
+                with os.fdopen(fd, "wb") as output:
+                    fd = -1
                     while chunk := response.read(1024 * 1024):
                         total += len(chunk)
                         if total > self.max_download_bytes:
@@ -209,6 +217,8 @@ class ArxivSourceResolver:
                         output.write(chunk)
             self._extract_archive(archive_path, destination)
         finally:
+            if fd != -1:
+                os.close(fd)
             archive_path.unlink(missing_ok=True)
 
     def _extract_archive(self, archive: Path, destination: Path) -> None:
@@ -301,9 +311,12 @@ def _flatten_single_directory(destination: Path) -> None:
     if len(entries) != 1 or not entries[0].is_dir() or _is_symlink_or_junction(entries[0]):
         return
     nested = entries[0]
-    for child in list(nested.iterdir()):
+    temp_nested = Path(tempfile.mkdtemp(prefix=".flatten-", dir=destination))
+    temp_nested.rmdir()
+    nested.replace(temp_nested)
+    for child in list(temp_nested.iterdir()):
         child.replace(destination / child.name)
-    nested.rmdir()
+    temp_nested.rmdir()
 
 
 def _copy_tree(source: Path, destination: Path) -> None:
