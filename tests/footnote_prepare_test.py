@@ -2332,8 +2332,8 @@ def test_endnotes_only_mode_preserves_source_without_page_footnote_candidates(
         tmp_path, book_title="Endnotes", config=config
     )
     manifest = json.loads(handoff["manifest"].read_text(encoding="utf-8"))
-    assert manifest["model"] == "gemini-4-hydrogen"
-    assert "Recommended model: `gemini-4-hydrogen`" in handoff["prompt"].read_text(
+    assert manifest["model"] == "gemini-4-helium"
+    assert "Recommended model: `gemini-4-helium`" in handoff["prompt"].read_text(
         encoding="utf-8"
     )
 
@@ -2444,14 +2444,14 @@ def test_prepare_subagent_writes_compact_contract(tmp_path: Path):
     prompt = paths["prompt"].read_text(encoding="utf-8")
 
     assert manifest["task"] == "footnote-prepare"
-    assert manifest["model"] == "gemini-4-hydrogen"
+    assert manifest["model"] == "gemini-4-helium"
     assert manifest["review_pages"] == [1]
     assert manifest["candidate_report"] == "footnote_candidates.json"
     assert "Do not reread or rewrite the whole book" in prompt
     assert "open the full-page `visual` PNG first" in prompt
     assert "never use the crop alone" in prompt
     assert "footnote_decisions.json" in prompt
-    assert "Recommended model: `gemini-4-hydrogen`" in prompt
+    assert "Recommended model: `gemini-4-helium`" in prompt
 
 
 def test_validated_decisions_are_projected_to_sparse_unit_context(tmp_path: Path):

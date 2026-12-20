@@ -202,3 +202,81 @@ def test_page_two_mixed_continuation_and_new_note_keep_keys_separate(tmp_path, m
     assert "[^18]: New note 18 starts on the second page." in normalized
     assert "Second-page body paragraph before the continuation." in normalized
     assert re.search(r"Body after note 17 references\s*\[\^18\]\.", normalized)
+
+
+def test_mixed_inline_html_block_segments_validate_and_apply(tmp_path, monkeypatch):
+    from pdf2epub.refine.layout_evidence import text_from_block
+
+    helper = runpy.run_path(str(Path(__file__).with_name("footnote_result_recovery_test.py")))
+    helper["_write_recovery_book"](tmp_path, monkeypatch)
+
+    body_seg_html = (
+        "Der letzte Punkt betrifft die Beziehung von <i>Logik</i> und "
+        "<i>Phänomenologie</i><sup>25</sup>. In"
+    )
+    note_seg_html = (
+        "24 Vgl. beispielsweise I 97<sub>3</sub>/117: Das Ganze der Einheit bleibt gesetzt."
+    )
+    block_obj = {
+        "order": 0,
+        "label": "Footnote",
+        "bbox": [80, 760, 920, 860],
+        "html": f"<p>{body_seg_html} {note_seg_html}</p>",
+    }
+    block_text = text_from_block(block_obj)
+    assert "Phänomenologie 25 ." in block_text
+    assert "97 3 /117" in block_text
+    idx_24 = block_text.index("24 Vgl.")
+    body_seg_text = block_text[:idx_24].rstrip()
+    note_seg_text = block_text[idx_24:]
+
+    source_path = tmp_path / "ocr_markdown" / "chapter_1.md"
+    source_path.write_text(
+        "Der Schein in äußerer Reflexion<sup>24</sup> und dann später.\n\n"
+        + "Der letzte Punkt betrifft die Beziehung von *Logik* und "
+        + "*Phänomenologie*<sup>25</sup>. In "
+        + note_seg_html
+        + "\n\n25 Auf diese Beziehung komme ich später zurück.\n",
+        encoding="utf-8",
+    )
+    sidecar_path = tmp_path / "pages" / "page_001.ocr.json"
+    sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    sidecar["blocks"] = [
+        block_obj,
+        {
+            "order": 1,
+            "label": "Footnote",
+            "bbox": [80, 865, 920, 910],
+            "text": "25 Auf diese Beziehung komme ich später zurück.",
+        },
+    ]
+    sidecar_path.write_text(json.dumps(sidecar), encoding="utf-8")
+
+    report = prepare_footnote_candidates(tmp_path)
+    (tmp_path / "footnote_decisions.json").write_text(json.dumps({
+        "schema_version": report["schema_version"],
+        "decisions": [
+            {
+                "page": 1,
+                "source": "primary",
+                "block": 0,
+                "role": "body",
+                "override": True,
+                "segments": [
+                    {"text": body_seg_text, "role": "body"},
+                    {"text": note_seg_text, "role": "footnote_start", "key": "24", "marker_label": "24"},
+                ],
+            },
+            {"page": 1, "source": "primary", "block": 1, "role": "footnote_start", "key": "25", "marker_label": "25"},
+        ],
+    }), encoding="utf-8")
+
+    validation = validate_footnote_decisions(tmp_path)
+    assert validation["valid"] is True, validation.get("errors")
+    applied = apply_footnote_normalization(tmp_path)
+    assert applied["valid"] is True, applied.get("errors")
+    normalized = (tmp_path / "footnote_normalized" / "chapter_1.md").read_text(encoding="utf-8")
+    assert "Reflexion[^24]" in normalized
+    assert "*Phänomenologie*[^25]" in normalized
+    assert "[^24]: Vgl. beispielsweise I 97<sub>3</sub>/117: Das Ganze der Einheit bleibt gesetzt." in normalized
+    assert "[^25]: Auf diese Beziehung komme ich später zurück." in normalized

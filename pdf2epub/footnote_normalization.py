@@ -18,7 +18,7 @@ from .footnote_keys import key_from_printed_marker
 
 _NOTE_HEADING_RE = re.compile(
     r"^(?P<marks>#{1,6})\s+(?P<emph>[*_]{1,3})?"
-    r"(?:notes?|endnotes?|footnotes?|anmerkungen?|endnoten?|fußnoten?|fussnoten?|notas?|注释|註釋|注|註|脚注|腳註|尾注|尾註|注釈|註釈)"
+    r"(?:notes?(?:\s+and\s+references?)?|endnotes?|footnotes?|anmerkungen?|endnoten?|fußnoten?|fussnoten?|notas?|注释|註釋|注|註|脚注|腳註|尾注|尾註|注釈|註釈)"
     r"(?(emph)(?P=emph))\s*$",
     re.IGNORECASE,
 )

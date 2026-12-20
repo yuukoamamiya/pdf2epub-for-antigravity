@@ -19,6 +19,37 @@ from .layout_evidence import normalized_bbox, text_from_block
 
 _NUMBERED_LINE_PREFIX_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?P<key>\d{1,3})[.)](?:\\)?\s+")
 _SECTION_HEADING_LABEL_RE = re.compile(r"(?:^section[\s_-]*header$|^title$|^heading$)", re.IGNORECASE)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_html_tags(value: Any) -> str:
+    """Strip inline HTML tags for plain-alphanumeric signature matching."""
+    return _HTML_TAG_RE.sub(" ", str(value or ""))
+
+
+def _chapter_page_range(
+    record: Mapping[str, Any],
+    records: list[Mapping[str, Any]],
+) -> tuple[int, int]:
+    """Return the inclusive page span across all parts of the record's chapter."""
+    start = int(record.get("start_page") or 0)
+    end = int(record.get("end_page") or 0)
+    chapter_id = str(record.get("chapter_id") or "")
+    if not chapter_id:
+        return start, end
+    starts = [
+        int(item.get("start_page") or 0)
+        for item in records
+        if str(item.get("chapter_id") or "") == chapter_id and int(item.get("start_page") or 0) > 0
+    ]
+    ends = [
+        int(item.get("end_page") or 0)
+        for item in records
+        if str(item.get("chapter_id") or "") == chapter_id and int(item.get("end_page") or 0) > 0
+    ]
+    if starts and ends:
+        return min(starts), max(ends)
+    return start, end
 
 
 def _block_content_hash(block: Mapping[str, Any]) -> str:
@@ -727,13 +758,14 @@ def _resolve_truncated_definitions(
                 evidence_text = normalized_path.read_text(encoding="utf-8")
         definitions, _ = collect_footnote_definition_blocks(evidence_text.splitlines())
         body = next((body for _, (definition_key, body) in definitions.items() if str(definition_key) == key), "")
-        signature = "".join(char.casefold() for char in body if char.isalnum())
+        signature = "".join(char.casefold() for char in _strip_html_tags(body) if char.isalnum())
         if not signature:
             audit_task["context_status"] = "truncated_definition_signature_unavailable"
             continue
         record = next((item for item in records if str(item.get("name") or "") == file), {})
+        chapter_start, chapter_end = _chapter_page_range(record, records)
         matches = []
-        for page in range(int(record.get("start_page") or 0), int(record.get("end_page") or 0) + 1):
+        for page in range(chapter_start, chapter_end + 1):
             for source in ("primary", "secondary"):
                 sidecar_entry = exact_sidecars.get(page, {}).get(source)
                 if not isinstance(sidecar_entry, Mapping):
@@ -745,7 +777,7 @@ def _resolve_truncated_definitions(
                 for block_index, block_data in enumerate(sidecar_data.get("blocks", [])):
                     if not isinstance(block_data, Mapping):
                         continue
-                    block_text = str(block_data.get("text") or block_data.get("html") or "")
+                    block_text = text_from_block(block_data) or _strip_html_tags(block_data.get("html") or "")
                     block_signature = "".join(char.casefold() for char in block_text if char.isalnum())
                     if block_signature and (
                         signature == block_signature
@@ -842,16 +874,15 @@ def _recall_truncated_next_page_blocks(
     for finding in truncated:
         file = str(finding.get("file") or "")
         excerpt = str(finding.get("evidence_excerpt") or "")
-        sig = "".join(ch.casefold() for ch in excerpt.split(":", 1)[-1] if ch.isalnum())
+        sig = "".join(ch.casefold() for ch in _strip_html_tags(excerpt.split(":", 1)[-1]) if ch.isalnum())
         if len(sig) < 25:
             continue
         record = next((r for r in records if str(r.get("name") or "") == file), None)
         if not record:
             continue
-        start_p, end_p = int(record.get("start_page") or 0), int(record.get("end_page") or 0)
-        chapter_end_p = max(end_p, chapter_end_by_id.get(str(record.get("chapter_id") or ""), end_p))
+        chapter_start_p, chapter_end_p = _chapter_page_range(record, records)
         start_pages = []
-        for p in range(start_p, end_p + 1):
+        for p in range(chapter_start_p, chapter_end_p + 1):
             data = load_sidecar(p, "primary")
             if not isinstance(data, Mapping):
                 continue
@@ -968,6 +999,23 @@ def _recall_truncated_next_page_blocks(
                     _append_recalled_block(idx, blk, nbbox)
                 break
 
+            # When page+1 has no bottom candidates, also recall the bottom-most
+            # non-furniture/non-heading Text block in the lower half of the page
+            # (catches unnumbered continuations labeled Text by OCR).
+            if not bottom_cands:
+                for idx in range(len(blocks) - 1, -1, -1):
+                    blk = blocks[idx]
+                    if not isinstance(blk, Mapping):
+                        continue
+                    label = str(blk.get("label") or "").strip()
+                    if _FURNITURE_LABEL_RE.search(label) or _SECTION_HEADING_LABEL_RE.search(label):
+                        continue
+                    if label.casefold() == "text" and idx not in existing_blocks:
+                        nbbox = normalized_bbox(blk, sidecar_data)
+                        if nbbox is not None and nbbox[3] >= 0.50:
+                            _append_recalled_block(idx, blk, nbbox)
+                    break
+
 
 def admit_truncated_continuation_blocks(
     report: dict[str, Any],
@@ -1017,7 +1065,10 @@ def admit_truncated_continuation_blocks(
         existing_row = page_rows.get(page_num)
         if existing_row is not None:
             return existing_row
-        new_row = {"page": page_num, "candidates": [], "secondary_only_candidates": []}
+        new_row: dict[str, Any] = {"page": page_num, "candidates": [], "secondary_only_candidates": []}
+        primary_entry = (exact_sidecars.get(page_num) or {}).get("primary")
+        if isinstance(primary_entry, Mapping) and primary_entry.get("path"):
+            new_row["sidecar"] = str(primary_entry["path"])
         report.setdefault("pages", []).append(new_row)
         page_rows[page_num] = new_row
         return new_row

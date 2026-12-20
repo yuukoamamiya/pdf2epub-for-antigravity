@@ -20,6 +20,7 @@ from ..footnote_keys import (
 )
 from .footnote_matching import (
     block_text_variants as _block_text_variants,
+    find_exact_segment_spans as _find_exact_segment_spans,
     find_exact_signature_spans as _find_exact_signature_spans,
     load_sidecar_block as _load_sidecar_block,
     marker_context_matches as _marker_context_matches,
@@ -322,7 +323,7 @@ def resolve_page_decisions(
                 else:
                     segment_text = str(decision.get("segment_text") or "")
                     if segment_text:
-                        segment_spans = _find_exact_signature_spans(
+                        segment_spans = _find_exact_segment_spans(
                             source_texts[record["name"]][block_span[0]:block_span[1]],
                             segment_text,
                         )
@@ -437,11 +438,23 @@ def resolve_page_decisions(
                     )
 
         if record["type"] in FOOTNOTE_STRUCTURE_EXEMPT_TYPES:
-            errors.append(
-                f"{page}:{block_index}: footnote decision falls inside "
-                f"{record['type']} content; classify it as citation/bibliography or review it"
+            mixed_page_footnote = (
+                source == "primary"
+                and (
+                    str(block.get("label") or "").strip().casefold() == "footnote"
+                    or decision.get("override") is True
+                )
+                and any(
+                    item["type"] not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
+                    for item in _records_for_page(records, page)
+                )
             )
-            continue
+            if not mixed_page_footnote:
+                errors.append(
+                    f"{page}:{block_index}: footnote decision falls inside "
+                    f"{record['type']} content; classify it as citation/bibliography or review it"
+                )
+                continue
 
         chapter_id = record["chapter_id"]
         if role in {"footnote_start", "footnote_definition"}:

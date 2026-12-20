@@ -819,3 +819,269 @@ def test_populate_visual_context_locates_endnote_audit_pages_without_sidecar_can
     # Synthetic gap excerpts must never invent page bounds.
     assert gap_task["pages"] == []
     assert gap_task["context_status"] == "adjacent_note_page_mapping_unavailable"
+
+
+def test_multipart_truncated_note_resolves_earlier_part_and_recalls_bottom_text(tmp_path, monkeypatch):
+    import pdf2epub.refine.footnote_handoff as handoff
+    from pdf2epub.refine.footnote_handoff_recovery import _resolve_truncated_definitions
+
+    pages_dir = tmp_path / "pages"
+    pages_dir.mkdir()
+    norm_dir = tmp_path / "footnote_normalized"
+    norm_dir.mkdir()
+    ocr_md_dir = tmp_path / "ocr_markdown"
+    ocr_md_dir.mkdir()
+
+    def _write_sidecar(page_num: int, blocks: list[dict], md_text: str) -> dict:
+        (pages_dir / f"page_{page_num:03d}.md").write_text(md_text, encoding="utf-8")
+        sc_path = pages_dir / f"page_{page_num:03d}.ocr.json"
+        sc_path.write_text(
+            json.dumps({"coordinate_system": "normalized", "blocks": blocks}),
+            encoding="utf-8",
+        )
+        return {"primary": {"path": f"pages/page_{page_num:03d}.ocr.json", "sha256": sha256_file(sc_path)}}
+
+    exact_sidecars = {
+        272: _write_sidecar(
+            272,
+            [
+                {"label": "Text", "bbox": [87, 82, 948, 742], "text": "Body text on page 272 with ref<sup>19</sup>."},
+                {
+                    "label": "Footnote",
+                    "bbox": [92, 763, 953, 855],
+                    "html": "<p>19 Es fällt auf, daß Hegel (18<sub>21</sub>/29) hier vom Begriff der Dinge Gebrauch macht. Selbstverständlich-</p>",
+                },
+            ],
+            "Body text on page 272 with ref<sup>19</sup>.\n\n19 Es fällt auf, daß Hegel (18<sub>21</sub>/29) hier vom Begriff der Dinge Gebrauch macht. Selbstverständlich-\n",
+        ),
+        273: _write_sidecar(
+            273,
+            [
+                {"label": "Text", "bbox": [21, 42, 887, 414], "text": "Top prose paragraph on page 273."},
+                {"label": "Text", "bbox": [21, 689, 885, 854], "text": "keit als die Endlichkeit von Dingen, unter denen wir hier fortgehen."},
+                {"label": "Page-Footer", "bbox": [825, 860, 881, 879], "text": "269"},
+            ],
+            "Top prose paragraph on page 273.\n\nkeit als die Endlichkeit von Dingen, unter denen wir hier fortgehen.\n",
+        ),
+        295: _write_sidecar(295, [{"label": "Text", "bbox": [20, 40, 880, 400], "text": "Later part text."}], "Later part text.\n"),
+    }
+    part5_md = ocr_md_dir / "chapter_10.part5.md"
+    part5_md.write_text("Body text on page 272 with ref<sup>19</sup>.\n", encoding="utf-8")
+    part7_md = ocr_md_dir / "chapter_10.part7.md"
+    part7_md.write_text("Later part text.\n", encoding="utf-8")
+    norm_part7 = norm_dir / "chapter_10.part7.md"
+    norm_part7.write_text(
+        "Later part text.\n\n[^19]: Es fällt auf, daß Hegel (18<sub>21</sub>/29) hier vom Begriff der Dinge Gebrauch macht. Selbstverständlich-\n",
+        encoding="utf-8",
+    )
+
+    img_dir = tmp_path / "ocr_review_images"
+    img_dir.mkdir()
+    for p in (272, 273, 295):
+        (img_dir / f"page_{p:03d}.png").write_bytes(f"png-{p}".encode("utf-8"))
+    (tmp_path / "ocr_review_images.json").write_text(json.dumps({"source_sha256": "pdf-sha"}), encoding="utf-8")
+    monkeypatch.setattr(
+        handoff,
+        "ensure_visual_review_images",
+        lambda _dir, pages, _cfg=None: {
+            "files": {str(p): f"ocr_review_images/page_{int(p):03d}.png" for p in pages}
+        },
+    )
+
+    records = [
+        {"name": "chapter_10.part5.md", "chapter_id": "chapter_10", "start_page": 272, "end_page": 273},
+        {"name": "chapter_10.part7.md", "chapter_id": "chapter_10", "start_page": 295, "end_page": 295},
+    ]
+    source_texts = {
+        "chapter_10.part5.md": part5_md.read_text(encoding="utf-8"),
+        "chapter_10.part7.md": part7_md.read_text(encoding="utf-8"),
+    }
+    finding = {
+        "task_id": "fra-fn19",
+        "code": "normalized_note_truncated",
+        "file": "chapter_10.part7.md",
+        "line": 0,
+        "page": None,
+        "key": "19",
+        "evidence_origin": "normalized_target",
+        "evidence_target_sha256": sha256_file(norm_part7),
+        "evidence_excerpt": "[^19]: Es fällt auf, daß Hegel (18<sub>21</sub>/29) hier vom Begriff der Dinge Gebrauch macht. Selbstverständlich-",
+    }
+    audit = {"findings": [finding]}
+    report = {"pages": [{"page": 272, "candidates": [{"page": 272, "source": "primary", "block": 1, "key": "19", "bbox": [0.092, 0.763, 0.953, 0.855]}]}]}
+    prior_result_audit = {
+        "source_sha256": {
+            "chapter_10.part5.md": sha256_file(part5_md),
+            "chapter_10.part7.md": sha256_file(part7_md),
+        },
+        "findings": [dict(finding)],
+    }
+
+    _resolve_truncated_definitions(
+        audit,
+        output_dir=tmp_path,
+        records=records,
+        source_texts=source_texts,
+        exact_sidecars=exact_sidecars,
+    )
+    handoff._admit_truncated_continuation_blocks(
+        report,
+        output_dir=tmp_path,
+        prior_result_audit=prior_result_audit,
+        records=records,
+        exact_sidecars=exact_sidecars,
+        config={},
+    )
+    handoff._populate_visual_context(
+        audit,
+        report,
+        output_dir=tmp_path,
+        records=records,
+        exact_sidecars=exact_sidecars,
+        config={},
+    )
+
+    assert finding["source_address"]["page"] == 272
+    assert finding["pages"] == [272, 273]
+    assert {"page": 273, "source": "primary", "block": 1} in finding["candidate_refs"]
+    page_273 = next(row for row in report["pages"] if row["page"] == 273)
+    assert any(
+        c["block"] == 1 and c.get("review_reason") == "truncated_continuation_recall"
+        for c in page_273["candidates"]
+    )
+
+
+def test_cross_page_superscript_locates_next_page_when_marker_past_excerpt(tmp_path, monkeypatch):
+    import pdf2epub.refine.footnote_handoff as handoff
+
+    pages_dir = tmp_path / "pages"
+    pages_dir.mkdir()
+    opening = (
+        "Die Übereinkunft des Logikanfangs mit dem Anfang der *Phänomenologie* impliziert nun einen "
+        "Dissens mit deren Ende. Gleichwohl soll der Logikanfang das Resultat der *Phänomenologie* "
+        "voraussetzen: Die reine Wissenschaft setzt die Befreiung von dem Gegensatze des Bewußtseins voraus."
+    )
+    (pages_dir / "page_111.md").write_text(opening + "\n", encoding="utf-8")
+    (pages_dir / "page_112.md").write_text(
+        "des Gegenstandes von der Gewißheit seiner selbst hervorgebrachten Schein<sup>6</sup>.\n",
+        encoding="utf-8",
+    )
+    sc112 = pages_dir / "page_112.ocr.json"
+    sc112.write_text(json.dumps({"coordinate_system": "normalized", "blocks": []}), encoding="utf-8")
+    exact_sidecars = {
+        111: {"primary": {"path": "pages/page_111.ocr.json", "sha256": "sha-111"}},
+        112: {"primary": {"path": "pages/page_112.ocr.json", "sha256": sha256_file(sc112)}},
+    }
+    img_dir = tmp_path / "ocr_review_images"
+    img_dir.mkdir()
+    for p in (111, 112):
+        (img_dir / f"page_{p:03d}.png").write_bytes(f"png-{p}".encode("utf-8"))
+    (tmp_path / "ocr_review_images.json").write_text(json.dumps({"source_sha256": "pdf-sha"}), encoding="utf-8")
+    monkeypatch.setattr(
+        handoff,
+        "ensure_visual_review_images",
+        lambda _dir, pages, _cfg=None: {
+            "files": {str(p): f"ocr_review_images/page_{int(p):03d}.png" for p in pages}
+        },
+    )
+
+    task = {
+        "task_id": "fra-sup6",
+        "code": "unexplained_numeric_superscript",
+        "file": "chapter_8.part1.md",
+        "line": 65,
+        "page": None,
+        "key": "6",
+        "evidence_excerpt": opening[:120],
+    }
+    handoff._populate_visual_context(
+        {"findings": [task]},
+        {"pages": []},
+        output_dir=tmp_path,
+        records=[{"name": "chapter_8.part1.md", "chapter_id": "chapter_8", "start_page": 111, "end_page": 112}],
+        exact_sidecars=exact_sidecars,
+        config={},
+    )
+
+    assert task["pages"] == [112]
+    assert "112" in task["visual_files"]
+
+
+def test_unexplained_superscript_admits_bottom_merged_note_but_skips_inline_citations(tmp_path, monkeypatch):
+    import pdf2epub.refine.footnote_handoff as handoff
+
+    pages_dir = tmp_path / "pages"
+    pages_dir.mkdir()
+    (pages_dir / "page_112.md").write_text(
+        "hervorgebrachten Schein<sup>6</sup>.\n\nDas Wissen bleibt 417<sup>36</sup>/435.\n",
+        encoding="utf-8",
+    )
+    sc112 = pages_dir / "page_112.ocr.json"
+    sc112.write_text(
+        json.dumps({
+            "coordinate_system": "normalized",
+            "blocks": [
+                {
+                    "label": "Text",
+                    "bbox": [81, 43, 943, 505],
+                    "html": "<p>Das Wissen bleibt 417<sup>36</sup>/435 im Schein<sup>6</sup>.</p>",
+                },
+                {
+                    "label": "Text",
+                    "bbox": [81, 505, 946, 859],
+                    "html": "<p>Sein dem Denken oder An-<br/>6 S. unten, bes. S. 192, 235.</p>",
+                },
+            ],
+        }),
+        encoding="utf-8",
+    )
+    exact_sidecars = {
+        112: {"primary": {"path": "pages/page_112.ocr.json", "sha256": sha256_file(sc112)}},
+    }
+    img_dir = tmp_path / "ocr_review_images"
+    img_dir.mkdir()
+    (img_dir / "page_112.png").write_bytes(b"png-112")
+    (tmp_path / "ocr_review_images.json").write_text(json.dumps({"source_sha256": "pdf-sha"}), encoding="utf-8")
+    monkeypatch.setattr(
+        handoff,
+        "ensure_visual_review_images",
+        lambda _dir, pages, _cfg=None: {
+            "files": {str(p): f"ocr_review_images/page_{int(p):03d}.png" for p in pages}
+        },
+    )
+
+    task_fn6 = {
+        "task_id": "fra-merged6",
+        "code": "unexplained_numeric_superscript",
+        "file": "chapter_8.part1.md",
+        "line": 1,
+        "page": None,
+        "key": "6",
+        "evidence_excerpt": "hervorgebrachten Schein<sup>6</sup>.",
+    }
+    task_cit36 = {
+        "task_id": "fra-cit36",
+        "code": "unexplained_numeric_superscript",
+        "file": "chapter_8.part1.md",
+        "line": 3,
+        "page": None,
+        "key": "36",
+        "evidence_excerpt": "Das Wissen bleibt 417<sup>36</sup>/435.",
+    }
+    report = {"pages": []}
+    handoff._populate_visual_context(
+        {"findings": [task_fn6, task_cit36]},
+        report,
+        output_dir=tmp_path,
+        records=[{"name": "chapter_8.part1.md", "chapter_id": "chapter_8", "start_page": 112, "end_page": 112}],
+        exact_sidecars=exact_sidecars,
+        config={},
+    )
+
+    assert task_fn6["candidate_refs"] == [{"page": 112, "source": "primary", "block": 1}]
+    page_112 = next(row for row in report["pages"] if row["page"] == 112)
+    assert any(
+        c["block"] == 1 and c.get("review_reason") == "unexplained_superscript_merged_note_recall"
+        for c in page_112["candidates"]
+    )
+    assert task_cit36["candidate_refs"] == []

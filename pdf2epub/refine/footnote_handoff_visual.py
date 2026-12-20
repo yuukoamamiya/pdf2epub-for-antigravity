@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from ..workflow_contracts import sha256_file
+from .footnote_handoff_recovery import _chapter_page_range
 from .footnote_matching import block_text_variants
+from .footnote_signals import _FURNITURE_LABEL_RE
 from .footnote_visual import ensure_visual_review_images
+from .layout_evidence import normalized_bbox, text_from_block
 
 
 _EXCERPT_PAGE_LOCATABLE_CODES = frozenset({
@@ -26,6 +30,9 @@ _FOOTNOTE_REF_STRIP_RE = re.compile(r"\[\^[^\]]+\]:?")
 _FOOTNOTE_PREFIX_RE = re.compile(r"^\[\^[^\]]+\]:?\s*")
 _NON_ALNUM_COMPACT_RE = re.compile(r"[^0-9A-Za-zÀ-ÖØ-öø-ÿ\u4e00-\u9fff]+")
 _FNM_NUMBER_RE = re.compile(r"^fnm-number-(\d+)")
+_SUP_SUB_TAG_RE = re.compile(r"<(?:sup|sub)\b[^>]*>.*?</(?:sup|sub)>", re.IGNORECASE | re.DOTALL)
+_ANY_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_SECTION_HEADING_LABEL_RE = re.compile(r"(?:^section[\s_-]*header$|^title$|^heading$)", re.IGNORECASE)
 
 
 def _strip_tags_compact(value: str) -> str:
@@ -54,12 +61,27 @@ def _locate_by_superscript(
     elif excerpt_compact:
         anchor_snippets.append(excerpt_compact[:28])
     matched: list[int] = []
-    for p_num, raw_text in page_texts:
-        page_compact = re.sub(r"\s+", "", raw_text)
+    compact_by_page = {
+        p_num: re.sub(r"\s+", "", raw_text)
+        for p_num, raw_text in page_texts
+    }
+    for p_num, _raw_text in page_texts:
+        page_compact = compact_by_page[p_num]
         if anchor_snippets and any(snippet in page_compact for snippet in anchor_snippets):
             matched.append(p_num)
         elif not anchor_snippets and sup_token and sup_token in page_compact:
             matched.append(p_num)
+    if sup_token and sup_token not in excerpt_compact and matched:
+        adjusted: list[int] = []
+        for p_num in matched:
+            if (
+                sup_token not in compact_by_page.get(p_num, "")
+                and sup_token in compact_by_page.get(p_num + 1, "")
+            ):
+                adjusted.append(p_num + 1)
+            else:
+                adjusted.append(p_num)
+        matched = sorted(set(adjusted))
     return matched
 
 
@@ -266,6 +288,102 @@ def _admit_polish_task_refs(
         })
 
 
+def _admit_merged_superscript_note_blocks(
+    task: dict[str, Any],
+    report: dict[str, Any],
+    *,
+    output_dir: Path,
+    exact_sidecars: Mapping[Any, Any],
+    pages_by_num: dict[int, dict[str, Any]],
+) -> None:
+    """Admit bottom-band Text/Footnote blocks holding an OCR-merged note for ``key``."""
+    key = str(task.get("key") or "").strip()
+    if (
+        task.get("code") != "unexplained_numeric_superscript"
+        or not key.isdigit()
+        or task.get("candidate_refs")
+    ):
+        return
+    pattern = re.compile(
+        rf"(?:^|[\s\-\u2013\u2014:;»\"'\)]){re.escape(key)}(?:[\.\)\s]+)[A-ZÄÖÜ]"
+    )
+    refs: list[dict[str, Any]] = []
+    seen_refs: set[tuple[int, str, int]] = set()
+    for page_num in task.get("pages", []) or []:
+        try:
+            p_num = int(page_num)
+        except (TypeError, ValueError):
+            continue
+        sidecar_entry = (exact_sidecars.get(p_num) or {}).get("primary")
+        if not isinstance(sidecar_entry, Mapping) or not sidecar_entry.get("path"):
+            continue
+        try:
+            sidecar_data = json.loads((output_dir / str(sidecar_entry["path"])).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError):
+            continue
+        blocks = sidecar_data.get("blocks", []) if isinstance(sidecar_data, Mapping) else []
+        if not isinstance(blocks, list):
+            continue
+        for blk_idx, blk in enumerate(blocks):
+            if not isinstance(blk, Mapping):
+                continue
+            label = str(blk.get("label") or "").strip()
+            if _FURNITURE_LABEL_RE.search(label) or _SECTION_HEADING_LABEL_RE.search(label):
+                continue
+            if label.casefold() not in {"text", "footnote"}:
+                continue
+            nbbox = normalized_bbox(blk, sidecar_data)
+            if nbbox is None or nbbox[3] < 0.50:
+                continue
+            raw_html = str(blk.get("html") or "")
+            if raw_html:
+                stripped = _SUP_SUB_TAG_RE.sub(" ", raw_html)
+                stripped = _ANY_HTML_TAG_RE.sub(" ", stripped)
+                plain_no_sup_sub = re.sub(r"\s+", " ", html.unescape(stripped)).strip()
+            else:
+                plain_no_sup_sub = text_from_block(blk)
+            if not pattern.search(plain_no_sup_sub):
+                continue
+            page_row = pages_by_num.get(p_num)
+            if not isinstance(page_row, dict):
+                page_row = {
+                    "page": p_num,
+                    "sidecar": str(sidecar_entry["path"]),
+                    "candidates": [],
+                    "secondary_only_candidates": [],
+                }
+                report.setdefault("pages", []).append(page_row)
+                pages_by_num[p_num] = page_row
+            candidates_list = page_row.setdefault("candidates", [])
+            if not any(
+                isinstance(item, Mapping)
+                and (int(item.get("block", -1)), str(item.get("source") or "primary").strip().lower())
+                == (blk_idx, "primary")
+                for item in candidates_list
+            ):
+                candidates_list.append({
+                    "page": p_num,
+                    "source": "primary",
+                    "block": blk_idx,
+                    "order": blk.get("order", blk_idx),
+                    "label": label or "Text",
+                    "bbox": nbbox,
+                    "key": key,
+                    "confidence": "review",
+                    "disposition": "review_required",
+                    "text": text_from_block(blk)[:240],
+                    "result_audit_admitted": True,
+                    "review_reason": "unexplained_superscript_merged_note_recall",
+                })
+                page_row["has_review_candidates"] = True
+            ref_key = (p_num, "primary", blk_idx)
+            if ref_key not in seen_refs:
+                seen_refs.add(ref_key)
+                refs.append({"page": p_num, "source": "primary", "block": blk_idx})
+    if refs:
+        task["candidate_refs"] = refs
+
+
 def populate_visual_context(
     audit: dict[str, Any],
     report: dict[str, Any],
@@ -282,7 +400,10 @@ def populate_visual_context(
     first_by_file = {str(record["name"]): record for record in records}
     for audit_task in audit["findings"]:
         record = first_by_file.get(str(audit_task.get("file")), {})
-        start, end = int(record.get("start_page") or 0), int(record.get("end_page") or 0)
+        if audit_task.get("code") == "normalized_note_truncated":
+            start, end = _chapter_page_range(record, records)
+        else:
+            start, end = int(record.get("start_page") or 0), int(record.get("end_page") or 0)
         refs = audit_task.get("candidate_refs")
         if not isinstance(refs, list) or not refs:
             refs = _collect_candidate_refs_for_task(audit_task, report, start=start, end=end)
@@ -361,3 +482,32 @@ def populate_visual_context(
                                 "block": int(candidate.get("block", -1)),
                             })
             task["candidate_refs"] = [ref for ref in refs if ref["block"] >= 0]
+        if task.get("code") == "normalized_note_truncated":
+            existing_refs = list(task.get("candidate_refs") or [])
+            seen_ref_keys = {
+                (int(ref["page"]), str(ref.get("source") or "primary"), int(ref["block"]))
+                for ref in existing_refs
+                if isinstance(ref, Mapping) and str(ref.get("page", "")).isdigit() and str(ref.get("block", "")).isdigit()
+            }
+            for page_num in task_pages:
+                page_row = pages_by_num.get(page_num, {})
+                for candidate in page_row.get("candidates", []) or []:
+                    if (
+                        isinstance(candidate, Mapping)
+                        and candidate.get("result_audit_admitted") is True
+                        and candidate.get("review_reason") == "truncated_continuation_recall"
+                    ):
+                        blk_idx = int(candidate.get("block", -1))
+                        src = str(candidate.get("source") or "primary")
+                        if blk_idx >= 0 and (page_num, src, blk_idx) not in seen_ref_keys:
+                            seen_ref_keys.add((page_num, src, blk_idx))
+                            existing_refs.append({"page": page_num, "source": src, "block": blk_idx})
+            task["candidate_refs"] = existing_refs
+        if task.get("code") == "unexplained_numeric_superscript" and not task.get("candidate_refs"):
+            _admit_merged_superscript_note_blocks(
+                task,
+                report,
+                output_dir=output_dir,
+                exact_sidecars=exact_sidecars,
+                pages_by_num=pages_by_num,
+            )

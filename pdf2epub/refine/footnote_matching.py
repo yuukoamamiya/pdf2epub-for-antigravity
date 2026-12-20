@@ -30,7 +30,10 @@ _HTML_SUP_BLOCK_RE = re.compile(
     r"<sup\b[^>]*>.*?</sup>", re.IGNORECASE | re.DOTALL
 )
 _AUTO_LINK_RE = re.compile(
-    r"<+(?P<url>(?:https?://|mailto:)[^<>\s]+)>+", re.IGNORECASE
+    r"<+(?P<url>(?:https?://\s*|mailto:)[^<>\s]+)>+", re.IGNORECASE
+)
+_AUTO_LINK_ENTITY_RE = re.compile(
+    r"&lt;+(?P<url>(?:https?://\s*|mailto:)[^<>\s&]+)&gt;+", re.IGNORECASE
 )
 _SUPERSCRIPT_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 _DIGITS_TO_SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -90,6 +93,7 @@ def plain_block_text(block: Mapping[str, Any]) -> str:
     value = str(value or "")
     value = _AUTO_LINK_RE.sub(r"\g<url>", value)
     value = _visible_html_text(value)
+    value = _AUTO_LINK_RE.sub(r"\g<url>", value)
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -404,6 +408,45 @@ def find_exact_signature_spans(source: str, needle: str) -> list[tuple[int, int]
     return spans
 
 
+def find_exact_segment_spans(source: str, needle: str) -> list[tuple[int, int]]:
+    """Locate reviewed segment spans, absorbing spaces introduced around inline HTML tags."""
+    spans = find_exact_signature_spans(source, needle)
+    if spans:
+        return spans
+    source_signature, positions = signature_with_map(source)
+    needle_signature, _ = signature_with_map(needle)
+    if not source_signature or not needle_signature:
+        return []
+    compact_chars: list[str] = []
+    compact_orig_indices: list[int] = []
+    for idx, ch in enumerate(source_signature):
+        if not ch.isspace():
+            compact_chars.append(ch)
+            compact_orig_indices.append(idx)
+    src_compact = "".join(compact_chars)
+    needle_compact = "".join(ch for ch in needle_signature if not ch.isspace())
+    if not src_compact or not needle_compact:
+        return []
+    compact_spans: list[tuple[int, int]] = []
+    cursor = 0
+    while True:
+        found = src_compact.find(needle_compact, cursor)
+        if found < 0:
+            break
+        end = found + len(needle_compact)
+        orig_start = compact_orig_indices[found]
+        orig_end = compact_orig_indices[end - 1] + 1
+        if _is_signature_boundary(source_signature, orig_start, orig_end) and orig_end - 1 < len(positions):
+            mapped = _expand_mapped_span(
+                source,
+                positions[orig_start],
+                positions[orig_end - 1] + 1,
+            )
+            compact_spans.append(_expand_markdown_definition_prefix(source, *mapped))
+        cursor = found + 1
+    return compact_spans
+
+
 def signature_matches(source: str, needle: str) -> list[tuple[int, int]]:
     """Return normalized-signature intervals for an exact block match."""
     source_signature, _positions = signature_with_map(source)
@@ -534,6 +577,12 @@ def block_text_variants(
     ).strip()
     if safe_html_text and safe_html_text not in variants:
         variants.insert(0, safe_html_text)
+    if has_encoded_angle:
+        for base_variant in list(variants):
+            if _AUTO_LINK_ENTITY_RE.search(base_variant):
+                unwrapped = _AUTO_LINK_ENTITY_RE.sub(r"\g<url>", base_variant)
+                if unwrapped not in variants:
+                    variants.append(unwrapped)
     structured_list = False
     if raw_html:
         list_open = re.search(r"<(ol|ul)\b([^>]*)>", html_text, re.I)
