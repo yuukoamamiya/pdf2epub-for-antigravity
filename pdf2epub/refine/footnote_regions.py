@@ -503,13 +503,10 @@ def _build_region(
     blocks = inputs.blocks
     all_candidates = inputs.all_candidates
     context_indexes = inputs.context_indexes
-    ambiguous_lane_blocks = inputs.ambiguous_lane_blocks
     key_scopes = inputs.key_scopes
     continuous_indexes = inputs.continuous_indexes
-    ocr_conflict = inputs.ocr_conflict
     auto_accept = inputs.auto_accept
     page_number = inputs.page_number
-    bottom_ratio = inputs.bottom_ratio
     item_candidates = [by_index[index] for index in indexes if index in by_index]
     for item in item_candidates:
         continuation_key = _auto_continuation_key(item)

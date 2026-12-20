@@ -249,7 +249,6 @@ def record_failure(path: Path, manifest_path: Path, worker_id: str, kind: str, *
     path = Path(path)
     with _state_lock(path):
         state = _read(path, task)
-        prior = state["workers"].get(worker_id, {})
         attempt = int(state.get("failure_attempts", 0)) + 1
         next_at, blocked = _retry_at(current, kind, attempt, retry_after, reset_at)
         state["workers"][worker_id] = {"assignment_sha256": digest, "assigned_files": files, "attempts": attempt, "kind": kind, "next_retry_at": next_at, "operator_blocked": blocked}

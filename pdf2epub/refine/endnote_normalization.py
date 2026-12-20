@@ -28,7 +28,7 @@ from ..footnote_keys import key_from_printed_marker
 from .endnote_embedded import (
     _HTML_SUP_RE,
     _definition_line,
-    _normalize_embedded_chapter_notes,  # noqa: F401
+    _normalize_embedded_chapter_notes,
     _scan_embedded_note_segments,
 )
 from .endnote_review import (

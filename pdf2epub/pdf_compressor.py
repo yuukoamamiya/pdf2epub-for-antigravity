@@ -88,7 +88,7 @@ def compress_pdf(input_path, output_path, dpi=150):
             "page_count": page_count,
         }
 
-        logger.success(f"PDF compression complete:")
+        logger.success("PDF compression complete:")
         logger.info(f"Original size: {stats['input_size_mb']:.2f} MB")
         logger.info(f"Compressed size: {stats['output_size_mb']:.2f} MB")
         logger.info(f"Compression ratio: {stats['compression_ratio']:.2f}x")

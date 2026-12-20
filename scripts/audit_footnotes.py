@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -76,7 +77,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--report",
         type=Path,
-        default=Path("/tmp/pdf2epub_footnote_audit.json"),
+        default=Path(tempfile.gettempdir()) / "pdf2epub_footnote_audit.json",
         help="JSON report path",
     )
     parser.add_argument(
@@ -145,7 +146,7 @@ def discover_book_dirs(roots: list[Path], filters: list[str], limit: int) -> lis
         if looks_like_book_dir(root):
             add_candidate(root)
         else:
-            for child in sorted(root.iterdir(), key=lambda p: str(p)):
+            for child in sorted(root.iterdir(), key=str):
                 add_candidate(child)
                 if limit and len(books) >= limit:
                     break
@@ -154,7 +155,7 @@ def discover_book_dirs(roots: list[Path], filters: list[str], limit: int) -> lis
 
     if limit:
         books = books[:limit]
-    return sorted(books, key=lambda p: str(p))
+    return sorted(books, key=str)
 
 
 def walk_entries(entries: list[dict[str, Any]]):

@@ -47,7 +47,7 @@ class ChapterIdentity:
     )
 
     # Known prefixes (can be extended)
-    KNOWN_PREFIXES = {'chapter', 'unit', 'section', 'front_matter', 'back_matter'}
+    KNOWN_PREFIXES = frozenset({'chapter', 'unit', 'section', 'front_matter', 'back_matter'})
 
     @classmethod
     def parse(cls, filename: str) -> Optional['ChapterIdentity']:

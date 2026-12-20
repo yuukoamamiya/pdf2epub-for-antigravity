@@ -69,7 +69,7 @@ def run_command(args) -> int:
         return 130
     except SystemExit:
         raise
-    except Exception as exc:  # noqa: BLE001 - top-level CLI boundary
+    except Exception as exc:
         log_command_error("Unhandled error", exc, args=args)
         return 1
 

@@ -479,7 +479,6 @@ def build_toc_heading_contexts(
         raise ValueError("source/translated TOC correspondence failed: " + "; ".join(correspondence_errors))
     # Physical paths locate files only. Logical matching uses node_id.
     source_by_path = {path: node for _identity, (path, node) in source_nodes.items()}
-    source_paths_by_id = {identity: path for identity, (path, _node) in source_nodes.items()}
     ownership = {}
     physical_texts = {}
     for progress_unit in progress.get("units", []):

@@ -609,7 +609,6 @@ def generate_hierarchical_toc_ncx(
     import uuid
 
     nodes = resolved_navigation if resolved_navigation is not None else resolve_navigation(structure, anchor_locations)
-    toc_label = localized_toc_label(language)
     uid = uid or str(uuid.uuid4())
     depth = max(1, navigation_depth(nodes))
     content = f'''<?xml version="1.0" encoding="UTF-8"?>

@@ -28,8 +28,8 @@ _MARKDOWN_DEF_RE = re.compile(
     re.MULTILINE,
 )
 _HTML_DEF_RE = re.compile(
-    rf"^[ \t]*<sup\b[^>]*>[ \t]*(?P<key>[^<>]+?)[ \t]*</sup>"
-    rf"[ \t]*(?:[.:：。）)]\s*)?(?P<content>\S.*)$",
+    r"^[ \t]*<sup\b[^>]*>[ \t]*(?P<key>[^<>]+?)[ \t]*</sup>"
+    r"[ \t]*(?:[.:：。）)]\s*)?(?P<content>\S.*)$",
     re.IGNORECASE,
 )
 _NUMBERED_SPACE_DEF_RE = re.compile(

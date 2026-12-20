@@ -172,9 +172,9 @@ def _redact(data: bytes, suffix: str) -> bytes:
     structured_suffix = suffix.lower()
     try:
         text = data.decode("utf-8")
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as exc:
         if structured_suffix in {".json", ".yaml", ".yml"}:
-            raise ExportError(f"Cannot sanitize non-UTF-8 structured file ({structured_suffix})")
+            raise ExportError(f"Cannot sanitize non-UTF-8 structured file ({structured_suffix})") from exc
         return data
 
     if structured_suffix == ".json":

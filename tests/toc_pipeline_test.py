@@ -60,7 +60,6 @@ def test_review_to_refine_to_translation_handoff_and_epub_roundtrip(tmp_path, gr
     progress = json.loads((output / "ocr_markdown" / "tree_progress.json").read_text(encoding="utf-8"))
     assert all(unit.get("node_id") for unit in progress["units"])
     source_dir = output / "ocr_markdown"
-    source_toc = json.loads((output / "toc_tree.json").read_text(encoding="utf-8"))
     toc_paths = prepare_toc_translation_subagent(output, "English", "Chinese")
     result = json.loads(toc_paths["template"].read_text(encoding="utf-8"))
     translated_titles = ["父章节", "子章节", "孙章节"]

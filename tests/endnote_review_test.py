@@ -689,7 +689,7 @@ def test_prepare_apply_and_build_gate_remaps_continuation_owner_after_inline_spl
         "<sup>71</sup> continuation of 70.  <sup>72</sup> Fourth note.\n"
     )
     (tmp_path / "ocr_markdown" / "notes.md").write_text(note_text, encoding="utf-8")
-    paths = prepare_footnote_subagent(tmp_path, book_title="Inline owners", config=config)
+    prepare_footnote_subagent(tmp_path, book_title="Inline owners", config=config)
     candidates = json.loads((tmp_path / AMBIGUITIES_FILENAME).read_text(encoding="utf-8"))["items"]
     decisions = []
     for candidate in candidates:
@@ -756,7 +756,7 @@ def test_prepare_apply_build_preserves_identical_continuations_in_repeated_scope
         encoding="utf-8",
     )
 
-    paths = prepare_footnote_subagent(tmp_path, book_title="Scoped inline", config=config)
+    prepare_footnote_subagent(tmp_path, book_title="Scoped inline", config=config)
     candidates = json.loads((tmp_path / AMBIGUITIES_FILENAME).read_text(encoding="utf-8"))["items"]
     decisions = [{
         "file": item["file"], "line": item["line"], "kind": item["kind"],

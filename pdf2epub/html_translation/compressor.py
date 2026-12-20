@@ -38,13 +38,13 @@ class HTMLCompressor:
         """
         self.compactor = compactor
 
-    VOID_ELEMENTS = {
+    VOID_ELEMENTS = frozenset({
         'img', 'br', 'hr', 'input', 'meta', 'link', 'area', 'base',
         'col', 'embed', 'source', 'track', 'wbr'
-    }
+    })
 
     # Types that need translation (have content to translate)
-    TRANSLATABLE_TYPES = {'naked', 'block', 'inline', 'inline_run'}
+    TRANSLATABLE_TYPES = frozenset({'naked', 'block', 'inline', 'inline_run'})
 
     def _parse_html(self, html: str):
         """Parse HTML string, handling XML declarations properly.

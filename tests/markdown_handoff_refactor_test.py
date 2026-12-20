@@ -446,7 +446,6 @@ def test_validate_existing_outputs_before_second_resume_avoids_full_redelegation
     )
     plan = plan_markdown_handoff(source_dir, "translate")
     context = normalize_handoff_context(request, ["unit.md"])
-    manifest_path = tmp_path / "translate_subagent_manifest.json"
 
     first_resume = decide_resume(request, plan, context)
     assert first_resume.completed_files == ()

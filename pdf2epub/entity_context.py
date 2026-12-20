@@ -492,7 +492,6 @@ def _verified_footnote_relocation_reuse(
             old_hash = sha256_file(backup)
             if old_hash != baseline["source_sha256"].get(name):
                 return False
-            current_hash = sha256_file(source)
             applied_row = applied_files.get(name, {})
             polished_target = _safe_output_path(root, f"polished_markdown/{name}")
             if (polished_target is None or not polished_target.is_file()

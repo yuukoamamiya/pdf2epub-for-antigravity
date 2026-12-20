@@ -402,7 +402,7 @@ def test_update_toc_ncx_translates_epub2_navigation(
     meta_inf.mkdir()
     oebps.mkdir()
     (meta_inf / "container.xml").write_text(
-        f"""<?xml version="1.0" encoding="UTF-8"?>
+        """<?xml version="1.0" encoding="UTF-8"?>
 <container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>
     <rootfile full-path="OEBPS/content.opf"

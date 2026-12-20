@@ -55,7 +55,7 @@ def _element_index(parent: etree._Element, child: etree._Element) -> int:
             if node is child:
                 return i
             i += 1
-    raise ValueError(f"Child not found in parent")
+    raise ValueError("Child not found in parent")
 
 
 def _get_element_children(parent: etree._Element) -> List[etree._Element]:

@@ -323,14 +323,11 @@ class EPUBFilePackager:
                 return match.group(0)
             return f"{match.group(1)}\n    display: block;{body}}}"
 
-        for class_name in sorted(block_wrapper_classes):
-            pattern = re.compile(
-                r'(\.' + re.escape(class_name) + r'\s*\{)([^}]*)\}',
-                re.MULTILINE,
-            )
-            normalized = pattern.sub(normalize, normalized)
-
-        return normalized
+        if not block_wrapper_classes:
+            return normalized
+        alternation = "|".join(re.escape(name) for name in sorted(block_wrapper_classes))
+        pattern = re.compile(rf"(\.(?:{alternation})\s*\{{)([^}}]*)\}}", re.MULTILINE)
+        return pattern.sub(normalize, normalized)
 
     def package_epub(self, content_dir: Path, output_path: Path | None = None):
         """
@@ -408,6 +405,7 @@ def validate_output_epub(output_path: Path, mode: str, executable_path: str | No
             encoding="utf-8",
             errors="replace",
             timeout=180,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         message = f"EPUBCheck could not validate {output_path.name}: {exc}"

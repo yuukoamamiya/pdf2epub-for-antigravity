@@ -15,7 +15,7 @@ from pathlib import Path
 from lxml import etree
 from difflib import SequenceMatcher
 import re
-from typing import List, Dict, Tuple, Optional
+from typing import List, Tuple, Optional
 from loguru import logger
 import sys
 import argparse
@@ -29,10 +29,10 @@ class HTMLAlignmentFixer:
     """Fix alignment issues between original and translated HTML."""
 
     # Elements that contain translatable content
-    CONTENT_ELEMENTS = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th', 'figcaption'}
+    CONTENT_ELEMENTS = frozenset({'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th', 'figcaption'})
 
     # Classes that mark structural containers (not directly translatable)
-    CONTAINER_CLASSES = {'dev', 'niv1', 'cita', 'chap_debut', 'part_debut'}
+    CONTAINER_CLASSES = frozenset({'dev', 'niv1', 'cita', 'chap_debut', 'part_debut'})
 
     def __init__(self, orig_epub: Path, trans_epub: Path, output_epub: Path):
         self.orig_epub = orig_epub

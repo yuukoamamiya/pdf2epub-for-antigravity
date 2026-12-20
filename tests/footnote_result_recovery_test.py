@@ -317,7 +317,7 @@ def test_missed_nonleading_note_recovers_through_exact_visual_review(tmp_path, m
     assert target_path.read_bytes() == first_target_bytes
     retry_state = json.loads((tmp_path / "review_escalation.json").read_text(encoding="utf-8"))
 
-    repeat_paths = prepare_footnote_subagent(tmp_path, book_title="Result Audit Recovery")
+    prepare_footnote_subagent(tmp_path, book_title="Result Audit Recovery")
     repeat_validation = validate_footnote_decisions(tmp_path)
     assert repeat_validation["valid"] is True, repeat_validation["errors"]
     repeat_apply = apply_footnote_normalization(tmp_path)

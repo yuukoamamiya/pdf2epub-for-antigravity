@@ -63,7 +63,6 @@ def translate_novel_command(args):
     if context is None:
         return 1
     config = context.config
-    book_title = context.book_title
     output_dir = context.output_dir
     epub_path = resolve_book_input_path(
         args.input,

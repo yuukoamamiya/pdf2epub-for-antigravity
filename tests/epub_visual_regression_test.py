@@ -323,7 +323,7 @@ def _assert_nested_pdf_toc(epub_path: Path) -> None:
         archive_members = set(archive.namelist())
         chapter_member = "text/chapter_1.html"
         toc_member = "text/toc.html"
-        chapter_root = etree.fromstring(archive.read(chapter_member))
+        etree.fromstring(archive.read(chapter_member))
         toc_root = etree.fromstring(archive.read(toc_member))
         ncx_root = ET.fromstring(archive.read("toc.ncx"))
 

@@ -364,8 +364,7 @@ def audit_markdown_file(
     validate_footnote_normalization = options.validate_footnote_normalization
     fix_reference_headings = options.fix_reference_headings
     target_language = options.target_language
-    missing, invalid, safety_blocked, valid_files = result_missing, result_invalid, result_safety_blocked, result_valid_files
-    source_sha256, target_sha256 = result_source_sha256, result_target_sha256
+    invalid, safety_blocked, valid_files = result_invalid, result_safety_blocked, result_valid_files
     normalized_files, normalized_targets = result_normalized_files, result_normalized_targets
     reference_heading_fixes, diff_summary = result_reference_heading_fixes, result_diff_summary
     structural_warnings = result_structural_warnings

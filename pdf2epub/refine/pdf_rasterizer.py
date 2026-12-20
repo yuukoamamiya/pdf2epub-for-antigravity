@@ -274,6 +274,7 @@ def rasterize_pdf_jbig2(
                         [jbig2_exe, '-p', pbm_path],
                         capture_output=True,
                         timeout=120,
+                        check=False,
                     )
                 except subprocess.TimeoutExpired:
                     logger.error(f"jbig2 timed out on page {page_idx + 1}")

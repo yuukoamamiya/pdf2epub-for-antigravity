@@ -151,7 +151,6 @@ def split_markdown_unit(
 
     parts: List[str] = []
     current: List[str] = []
-    current_tokens = 0
     used_line_fallback = False
 
     for block in blocks:
@@ -164,11 +163,9 @@ def split_markdown_unit(
                 else:
                     parts.append(flushed)
                 current = []
-                current_tokens = 0
             line_parts = _split_by_lines(block, target_tokens, estimate_tokens)
             parts.extend(line_parts[:-1])
             current = [line_parts[-1]]
-            current_tokens = estimate_tokens(line_parts[-1])
             used_line_fallback = True
             continue
 
@@ -180,9 +177,7 @@ def split_markdown_unit(
         ):
             parts.append("".join(current))
             current = []
-            current_tokens = 0
         current.append(block)
-        current_tokens = estimate_tokens("".join(current))
 
     if current:
         parts.append("".join(current))

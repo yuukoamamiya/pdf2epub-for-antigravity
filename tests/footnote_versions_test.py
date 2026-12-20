@@ -295,7 +295,7 @@ def test_polish_sync_never_edits_a_matching_block_inside_fenced_code():
 
 
 def test_stale_chain_is_ignored_and_change_hints_project_only_assigned_files(tmp_path: Path):
-    old = _successful_version(tmp_path, "Old block\n")
+    _successful_version(tmp_path, "Old block\n")
     old_version = capture_last_good(tmp_path)
     polished = tmp_path / "polished_markdown"
     polished.mkdir()

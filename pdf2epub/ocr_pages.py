@@ -1141,7 +1141,7 @@ def _finish_pagewise(inputs: _PagewiseSummaryInputs) -> Dict[str, Any]:
             resume=resume,
         )
 
-    logger.info(f"\n=== Page-wise OCR Summary ===")
+    logger.info("\n=== Page-wise OCR Summary ===")
     logger.info(
         f"Total pages processed: {len(progress['pages_processed'])}/{total_pages}"
     )
@@ -1161,7 +1161,7 @@ def _finish_pagewise(inputs: _PagewiseSummaryInputs) -> Dict[str, Any]:
             )
         logger.error("OCR is incomplete; downstream PDF workflow stages must stop")
     else:
-        logger.success(f"All pages processed successfully!")
+        logger.success("All pages processed successfully!")
 
     if secondary_summary.get("enabled"):
         secondary_failed = secondary_summary.get("failed_pages", [])

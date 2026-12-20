@@ -6,8 +6,6 @@ Analyze HTML structure differences between original and translated EPUB.
 import zipfile
 from pathlib import Path
 from lxml import etree
-from collections import defaultdict
-import json
 import argparse
 
 def extract_xhtml_from_epub(epub_path: Path) -> dict:
@@ -122,7 +120,7 @@ def compare_structures(orig_file: str, trans_file: str, orig_content: str, trans
     trans_h3 = [e for e in trans_elems if e['tag'] == 'h3']
 
     if len(orig_h3) != len(trans_h3) or any(len(o['text_preview']) < 50 and len(t['text_preview']) > 100 for o, t in zip(orig_h3, trans_h3)):
-        print(f"\nH3 header issues detected:")
+        print("\nH3 header issues detected:")
         print(f"  Original h3 count: {len(orig_h3)}, Translated h3 count: {len(trans_h3)}")
         for i, (o, t) in enumerate(zip(orig_h3, trans_h3)):
             if len(o['text_preview']) < 50 and len(t['text_preview']) > 100:

@@ -43,23 +43,13 @@ from .footnote_font_evidence import (
     native_body_font_excluded_blocks,
     native_citation_guard_reason,
 )
+from ..utils.inventory import file_signature as _file_signature
 from .footnote_options import FootnotePrepareOptions
 from .footnote_regions import build_page_footnote_regions
 from .footnote_structure import (
     structure_excluded_block_indexes,
     structure_exclusion_for_page,
 )
-
-
-def _file_signature(path: Path) -> Optional[tuple[str, int, int]]:
-    """Return ``(resolved path, mtime_ns, size)`` for a regular file."""
-    try:
-        if not path.is_file():
-            return None
-        stat = path.stat()
-    except OSError:
-        return None
-    return str(path.resolve()), stat.st_mtime_ns, stat.st_size
 
 
 @lru_cache(maxsize=128)

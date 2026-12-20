@@ -695,7 +695,7 @@ def test_footnote_markdown_blocks_preserve_tables_and_mathml_as_xhtml(
 
     assert 'class="footnote-def"' in rendered
     dom = etree.fromstring(f'<body xmlns="http://www.w3.org/1999/xhtml">{rendered}</body>')
-    note = dom.xpath('//*[contains(concat(" ", normalize-space(@class), " "), " footnote-def ")]')[0]
+    dom.xpath('//*[contains(concat(" ", normalize-space(@class), " "), " footnote-def ")]')[0]
     table = dom.xpath('//*[local-name()="table"]')[0]
     math = dom.xpath('//*[local-name()="math"]')[0]
     nested = dom.xpath('//*[local-name()="pre"]//*[local-name()="code"][contains(., "nested block")]')[0]

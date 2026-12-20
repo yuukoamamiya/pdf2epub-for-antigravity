@@ -629,8 +629,6 @@ class PageMerger:
                         explicit_end_boundary = True
                         logger.debug(f"Cutting before next section at line {next_start_line}")
 
-            original_start_index = start_index
-            original_end_index = end_index
             lines, line_positions, boundary_positions = self._materialize_reviewed_headings(
                 page_num, source_lines
             )
@@ -653,8 +651,6 @@ class PageMerger:
             else:
                 end_index = len(lines)
             lines = lines[start_index:end_index] if end_index >= start_index else []
-            fragment_start_line = original_start_index + 1
-            fragment_end_line = original_end_index
 
             page_content = '\n'.join(lines)
             page_content = clean_ocr_page_artifacts(page_content)
@@ -771,8 +767,6 @@ class PageMerger:
                     end_index = min(end_index, next_start_line - 1)
                     explicit_end_boundary = True
 
-            original_start_index = start_index
-            original_end_index = end_index
             lines, line_positions, boundary_positions = self._materialize_reviewed_headings(
                 page_num, source_lines
             )
@@ -789,8 +783,6 @@ class PageMerger:
                 if explicit_end_boundary else len(lines)
             )
             lines = lines[start_index:end_index] if end_index >= start_index else []
-            fragment_start_line = original_start_index + 1
-            fragment_end_line = original_end_index
 
             page_content = '\n'.join(lines)
             page_content = clean_ocr_page_artifacts(page_content)

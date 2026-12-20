@@ -24,6 +24,7 @@ __all__ = [
     "MarkdownInventory",
     "build_markdown_inventory",
     "clear_markdown_caches",
+    "file_signature",
     "read_markdown_text",
 ]
 
@@ -37,7 +38,7 @@ def _read_text_cached(path_str: str, mtime_ns: int, size: int) -> Optional[str]:
         return None
 
 
-def _signature(path: Path) -> Optional[Tuple[str, int, int]]:
+def file_signature(path: Path) -> Optional[Tuple[str, int, int]]:
     """Return ``(resolved path, mtime_ns, size)`` for a regular file."""
     try:
         if not path.is_file():
@@ -46,6 +47,9 @@ def _signature(path: Path) -> Optional[Tuple[str, int, int]]:
     except OSError:
         return None
     return str(path.resolve()), stat.st_mtime_ns, stat.st_size
+
+
+_signature = file_signature
 
 
 def read_markdown_text(path) -> Optional[str]:

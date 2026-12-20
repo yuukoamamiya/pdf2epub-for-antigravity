@@ -245,7 +245,7 @@ def test_polish_prepared_boundary_still_checks_full_neighbor_source_until_reprep
     from pdf2epub.refine.unit_mapping import load_pdf_continuation_files
 
     continuations = load_pdf_continuation_files(tmp_path, source_dir)
-    paths = prepare_markdown_subagent(
+    prepare_markdown_subagent(
         MarkdownHandoffRequest(
             output_dir=tmp_path,
             task="polish",

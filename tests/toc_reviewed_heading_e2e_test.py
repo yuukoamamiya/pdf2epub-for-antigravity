@@ -102,7 +102,7 @@ def test_reviewed_pdf_structure_flows_through_refine_ownership_and_epub_zip(tmp_
     decisions_path.write_text(json.dumps(decisions, ensure_ascii=False), encoding="utf-8")
     assert sum(row["disposition"] == "page_number" for row in decisions["candidate_decisions"]) == 2
 
-    units = RefinedBreakdown(config={}, max_tokens=100_000).process_from_toc(
+    RefinedBreakdown(config={}, max_tokens=100_000).process_from_toc(
         tmp_path / "input.pdf", output, "Synthetic", pages_dir=pages
     )
     progress = json.loads((output / "ocr_markdown" / "tree_progress.json").read_text(encoding="utf-8"))

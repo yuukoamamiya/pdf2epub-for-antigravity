@@ -59,22 +59,22 @@ class VerifiedCompactor:
     """
 
     # Tags that can potentially be unwrapped/merged
-    MERGEABLE_TAGS = {'span', 'div'}
+    MERGEABLE_TAGS = frozenset({'span', 'div'})
 
     # For merge, id/name can be migrated (so not in this set)
     # Also allow xml:lang, xml:space, epub:type migration
-    UNMERGEABLE_ATTRS_MERGE = {
+    UNMERGEABLE_ATTRS_MERGE = frozenset({
         'href', 'src',
         'onclick', 'onload',
         'data-', 'aria-', 'role',
-    }
+    })
 
     # Namespaced attributes that CAN be migrated during merge
-    MIGRATABLE_NS_ATTRS = {
+    MIGRATABLE_NS_ATTRS = frozenset({
         '{http://www.w3.org/XML/1998/namespace}lang',  # xml:lang
         '{http://www.w3.org/XML/1998/namespace}space',  # xml:space
         '{http://www.idpf.org/2007/ops}type',  # epub:type
-    }
+    })
 
     def __init__(self, css_content: str = "", conservative_mode: bool = False):
         """

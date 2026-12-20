@@ -10,6 +10,8 @@ from pathlib import Path
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
+from pdf2epub.workflow_contracts import sha256_file
+
 MAX_FILE = 2_000_000
 MAX_TEXT = 40_000
 
@@ -76,11 +78,7 @@ def collect_evidence(output_dir: Path, config: dict, *, source_path: str | Path 
 
 def _file_hash(path: Path) -> str | None:
     try:
-        h = hashlib.sha256()
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                h.update(block)
-        return h.hexdigest()
+        return sha256_file(path)
     except OSError:
         return None
 
@@ -105,7 +103,6 @@ def _epub_evidence(path: Path) -> list[dict]:
             if sizes.get(rootfile, 2_000_000) > 256_000:
                 return results
             opf = ElementTree.fromstring(archive.read(rootfile))
-            ns = {"dc": "http://purl.org/dc/elements/1.1/", "opf": "http://www.idpf.org/2007/opf"}
             metadata = opf.find("{http://www.idpf.org/2007/opf}metadata")
             if metadata is not None:
                 vals = []

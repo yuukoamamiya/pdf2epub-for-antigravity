@@ -258,13 +258,13 @@ a { text-decoration: none; }
         <dc:identifier id="BookId" opf:scheme="UUID">{self.uid}</dc:identifier>
         <meta name="dcterms:modified" content="{date}"/>
         <meta name="generator" content="PDF2EPUB v3"/>
-        {f'<meta name="cover" content="cover-image"/>' if cover_image else ''}
+        {'<meta name="cover" content="cover-image"/>' if cover_image else ''}
     </metadata>
 
     <manifest>
         <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
         <item id="stylesheet" href="stylesheet.css" media-type="text/css"/>
-        {f'<item id="cover" href="text/cover.html" media-type="application/xhtml+xml"/>' if cover_image else ''}
+        {'<item id="cover" href="text/cover.html" media-type="application/xhtml+xml"/>' if cover_image else ''}
         <item id="toc" href="text/toc.html" media-type="application/xhtml+xml"/>
 """
             

@@ -110,7 +110,7 @@ def test_full_validation_receipt_keeps_resume_context_across_repeated_prepare(tm
 
 def test_partial_receipt_persists_snapshot_and_rejects_unprepared_context_change(tmp_path: Path):
     source, target, context_dir, unit_context_files, _ = _setup(tmp_path)
-    prepared = prepare_markdown_subagent(
+    prepare_markdown_subagent(
         MarkdownHandoffRequest(
             output_dir=tmp_path,
             task="translate",
@@ -330,7 +330,7 @@ def test_legacy_global_context_receipt_stays_pending_until_formal_validation(tmp
     glossary = tmp_path / "glossary.json"
     glossary.write_text(json.dumps({"entries": [{"source": "old"}]}), encoding="utf-8")
 
-    initial = prepare_markdown_subagent(
+    prepare_markdown_subagent(
         MarkdownHandoffRequest(
             output_dir=tmp_path,
             task="translate",

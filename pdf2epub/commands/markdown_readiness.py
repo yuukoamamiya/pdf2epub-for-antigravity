@@ -420,7 +420,6 @@ def run_readiness_check(
     )
     source_dir = structure_state["source_dir"]
     source_stage = structure_state["source_stage"]
-    source_ready = structure_state["source_ready"]
     footnote_status = structure_state["footnote_status"]
 
     if stage == "package" and policy.requires_translation and policy.dynamic_terminology_enabled:

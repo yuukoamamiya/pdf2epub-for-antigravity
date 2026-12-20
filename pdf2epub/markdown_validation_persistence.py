@@ -481,7 +481,7 @@ def apply_normalized_targets(
     """Apply safe normalization edits before the final checkpoint snapshot."""
     if not context.create_validated_copy:
         return {}
-    target_dir, validated_dir = context.paths.target_dir, context.paths.validated_dir
+    target_dir = context.paths.target_dir
     target_hashes: dict[str, str] = {}
     for name, text in normalized_targets.items():
         atomic_write_text(target_dir / name, text)

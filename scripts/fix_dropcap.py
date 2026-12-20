@@ -12,7 +12,6 @@ import zipfile
 import shutil
 import re
 from pathlib import Path
-from lxml import etree
 from loguru import logger
 import sys
 import argparse
