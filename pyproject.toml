@@ -76,7 +76,7 @@ line-length = 120
 # names and invalid exceptions.  Broader style rules are added one at a time
 # after the existing code is clean; never turn on a rule set that requires a
 # blanket autofix.
-select = ["E9", "F401", "F63", "F7", "F811", "F82", "B033", "B904", "PERF102"]
+select = ["E9", "F401", "F541", "F63", "F7", "F811", "F82", "F841", "B033", "B904", "PERF102", "PLW1510"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

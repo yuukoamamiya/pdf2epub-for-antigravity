@@ -11,7 +11,7 @@ import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, MutableMapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, MutableMapping, Sequence
 
 from ..footnote_keys import canonical_numeric_label, printed_label_from_key
 from ..footnote_markdown import collect_footnote_definition_blocks
@@ -362,222 +362,188 @@ def _collect_chapter_endnote_keys(
     return keys_by_scope
 
 
-def _audit_normalized_targets(
+def _audit_target_file_markers(
+    file: str,
+    target: str,
+    visible_target_lines: list[str],
+    definition_lines: set[int],
+    chapter_endnote_keys_for_file: Iterable[str],
+    target_marker_scan: bool,
+    record_finding: Callable[[dict[str, Any]], None],
+) -> None:
+    """Scan one normalized file for residual superscripts and raw note definitions."""
+    target_occurrence_counts: dict[str, int] = {}
+    for line_number, line in enumerate(visible_target_lines, 1):
+        if line_number in definition_lines:
+            continue
+        equation_text = re.sub(r"<[^>]+>", " ", line)
+        equation_like = (
+            len(list(_RAW_SUP_RE.finditer(line))) + len(list(_UNICODE_SUP_RE.finditer(line))) >= 2
+            and bool(re.search(r"(?:=|[+*/])", equation_text))
+        )
+        for occurrence, match in enumerate(_RAW_SUP_RE.finditer(line) if target_marker_scan else ()):
+            if equation_like or _is_in_inline_code(line, match.start()):
+                continue
+            key = match.group("key")
+            if key in chapter_endnote_keys_for_file:
+                continue
+            occurrence_id = _marker_occurrence_identity(
+                visible_target_lines, line_number - 1, match, key, occurrence, target_occurrence_counts
+            )
+            finding = _finding(
+                "unexplained_numeric_superscript", file, line_number, line.strip(),
+                detail=f"Raw superscript {key} remains in normalized body text.",
+                key=key, origin="normalized_target", identity=f"occurrence={occurrence_id}",
+            )
+            finding["occurrence_sha256"] = occurrence_id
+            finding["evidence_target_sha256"] = _sha(target)
+            before = line[:match.start()]
+            if key in {"40", "80"} and re.search(r"\b(?:18|19|20)\d{2}\s*$", before):
+                finding["review_hint"] = (
+                    f"Check whether year + superscript {key} is a degree symbol transcription "
+                    f"(4°/8°); preserve the source unless visual evidence confirms it."
+                )
+            record_finding(finding)
+        for occurrence, match in enumerate(_UNICODE_SUP_RE.finditer(line) if target_marker_scan else ()):
+            if equation_like or _is_in_inline_code(line, match.start()):
+                continue
+            key = match.group(0).translate(_DIGIT_MAP)
+            occurrence_id = _marker_occurrence_identity(
+                visible_target_lines, line_number - 1, match, key, occurrence, target_occurrence_counts
+            )
+            finding = _finding(
+                "unexplained_unicode_superscript", file, line_number, line.strip(),
+                detail=f"Unicode superscript {key} remains in normalized body text.",
+                key=key, origin="normalized_target", identity=f"occurrence={occurrence_id}",
+            )
+            finding["occurrence_sha256"] = occurrence_id
+            finding["evidence_target_sha256"] = _sha(target)
+            record_finding(finding)
+        raw_def = _RAW_DEF_RE.match(line) if target_marker_scan else None
+        if raw_def and re.search(r"\b(?:note|notes|see note|cf\.|ibid\.|trans\.|ed\.)\b", raw_def.group("body"), re.I):
+            key = raw_def.group("bracket") or raw_def.group("num")
+            finding = _finding(
+                "suspected_numbered_note_definition", file, line_number, line.strip(),
+                detail=f"Numbered block {key} remains a possible unnormalized note definition.",
+                key=key, origin="normalized_target",
+            )
+            finding["evidence_target_sha256"] = _sha(target)
+            record_finding(finding)
+
+
+def _audit_target_definition_boundaries(
+    ctx: _TargetAuditContext,
+    file: str,
+    target: str,
+    target_lines: list[str],
+    target_defs: Mapping[int, tuple[str, str]],
+    target_consumed: Iterable[int],
+    tracked_keys: Mapping[tuple[str, str], Any],
+    record_finding: Callable[[dict[str, Any]], None],
+) -> None:
+    """Check materialized definitions for truncation, open page breaks, and trailing prose."""
+    for key, body in target_defs.values():
+        value = body.strip()
+        if (
+            value.endswith(("-", "‐", "‑", "—", "…"))
+            or value.count("(") > value.count(")")
+            or value.count("[") > value.count("]")
+        ):
+            finding = _finding(
+                "normalized_note_truncated", file, 0,
+                f"[^{key}]: {body}",
+                detail=f"Normalized note definition {key} remains truncated or unclosed.",
+                key=key,
+                origin="normalized_target",
+            )
+            finding["evidence_target_sha256"] = _sha(target)
+            record_finding(finding)
+        expected = ctx.expected_by_target_key.get((file, str(key)))
+        candidate_refs = expected.get("candidate_refs", []) if isinstance(expected, Mapping) else []
+        exact_ref = max(
+            (
+                (int(ref.get("page", 0)), int(ref.get("block", -1)), str(ref.get("source_file") or ""), str(expected.get("target_file") or ""), str(expected.get("output_key") or ""))
+                for ref in candidate_refs if isinstance(ref, Mapping)
+                and str(ref.get("page", "")).isdigit()
+                and str(ref.get("block", "")).isdigit()
+            ),
+            default=None,
+        ) if isinstance(expected, Mapping) else None
+        source_record = next_part_source = None
+        if exact_ref is not None:
+            physical_page = exact_ref[0]
+            source_filename = exact_ref[2]
+            if source_filename:
+                source_record = ctx.record_by_file.get(source_filename)
+                if source_record is not None and not (
+                    int(source_record.get("start_page") or 0)
+                    <= physical_page
+                    <= int(source_record.get("end_page") or 0)
+                ):
+                    source_record = None
+            else:
+                source_record = next((
+                    row for row in ctx.records
+                    if int(row.get("start_page") or 0) <= physical_page <= int(row.get("end_page") or 0)
+                    and str(row.get("chapter_id") or "") == str(expected.get("chapter_id") or "")
+                ), None)
+            if source_record is not None:
+                next_part_source = ctx.next_part_by_file.get(str(source_record.get("name") or ""))
+        if (
+            ctx.mode != "endnotes_only"
+            and source_record is not None
+            and str(source_record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
+            and value.endswith((",", ":", ";"))
+            and next_part_source is not None
+            and exact_ref == ctx.last_physical_note_ref_by_page.get(exact_ref[0])
+            and int(source_record.get("end_page") or 0) == exact_ref[0]
+        ):
+            finding = _finding(
+                "normalized_note_open_boundary_at_physical_page_break",
+                file, 0, f"[^{key}]: {body}",
+                detail=(
+                    f"Normalized note {key} ends with open punctuation exactly at a mapped physical page/part boundary. "
+                    "This is only a visual-review cue; confirm the neighboring page images before changing ownership."
+                ),
+                key=str(key), origin="normalized_target",
+            )
+            finding["pages"] = [exact_ref[0], int(next_part_source.get("start_page") or 0)]
+            finding["evidence_target_sha256"] = _sha(target)
+            record_finding(finding)
+    covered = set(target_consumed)
+    covered.update(target_defs)
+    for index, (key, _) in target_defs.items():
+        cursor = index + 1
+        while cursor < len(target_lines) and not target_lines[cursor].strip():
+            cursor += 1
+        if cursor >= len(target_lines) or cursor in covered:
+            continue
+        next_line = target_lines[cursor].lstrip()
+        if next_line.startswith("#"):
+            continue
+        is_moved_note = (file, str(key)) in tracked_keys
+        if not is_moved_note and (
+            re.match(r"^(?:[-*_]){3,}\s*$", next_line)
+            or re.match(r"^<sup\b[^>]*>\s*\d+(?:bis|ter)?\s*</sup>\s+\S", next_line, re.IGNORECASE)
+        ):
+            continue
+        contamination = _finding(
+            "possible_body_note_boundary_contamination",
+            file,
+            0,
+            target_lines[cursor].strip(),
+            detail="Unindented body text follows a note definition; verify the page/body boundary and paragraph ownership.",
+            origin="normalized_target",
+        )
+        contamination["evidence_target_sha256"] = _sha(target)
+        record_finding(contamination)
+
+
+def _audit_expected_note_integrity(
     ctx: _TargetAuditContext,
     record_finding: Callable[[dict[str, Any]], None],
 ) -> None:
-    """Check materialized markers, definitions, and note integrity.
-
-    Split out of ``audit_footnote_result`` so the source-side and target-side
-    audits stay readable; the logic and finding identities are unchanged.
-    """
-    chapter_endnote_keys = _collect_chapter_endnote_keys(
-        ctx.target_texts,
-        ctx.record_by_file,
-        ctx.expected_by_target_key,
-    )
-    resolved_by_file_key: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
-    for resolved_item in ctx.resolved_blocks:
-        if isinstance(resolved_item, Mapping) and resolved_item.get("output_key"):
-            resolved_by_file_key[(
-                str(resolved_item.get("target_file") or resolved_item.get("file") or ""),
-                str(resolved_item["output_key"]),
-            )].append(resolved_item)
-    tracked_keys = ctx.expected_by_target_key if ctx.expected_by_target_key else resolved_by_file_key
-    for file, source in sorted(ctx.source_texts.items()):
-        target = ctx.target_texts.get(file)
-        if target is None:
-            record_finding(
-                _finding(
-                    "normalized_unit_missing",
-                    file,
-                    1,
-                    source[:280],
-                    detail="Normalized unit is missing.",
-                    origin="normalized_target",
-                )
-            )
-            continue
-        # Note definitions should not be followed by unindented body text;
-        # continuation paragraphs have explicit Markdown indentation.
-        visible_target_lines = _visible(target).splitlines()
-        target_occurrence_counts: dict[str, int] = {}
-        target_lines = visible_target_lines
-        target_defs, target_consumed = collect_footnote_definition_blocks(target_lines)
-        definition_lines = {line + 1 for line in target_defs}
-        definition_lines.update(line + 1 for line in target_consumed)
-        target_record = ctx.record_by_file.get(file, {})
-        chapter_endnote_keys_for_file = chapter_endnote_keys.get(
-            _top_chapter_scope(target_record, file), ()
-        )
-        target_marker_scan = (
-            ctx.mode != "endnotes_only"
-            and str(target_record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
-        )
-        for line_number, line in enumerate(visible_target_lines, 1):
-            if line_number in definition_lines:
-                continue
-            equation_text = re.sub(r"<[^>]+>", " ", line)
-            equation_like = (
-                len(list(_RAW_SUP_RE.finditer(line))) + len(list(_UNICODE_SUP_RE.finditer(line))) >= 2
-                and bool(re.search(r"(?:=|[+*/])", equation_text))
-            )
-            for occurrence, match in enumerate(_RAW_SUP_RE.finditer(line) if target_marker_scan else ()):
-                if equation_like:
-                    continue
-                if _is_in_inline_code(line, match.start()):
-                    continue
-                key = match.group("key")
-                if key in chapter_endnote_keys_for_file:
-                    continue
-                occurrence_id = _marker_occurrence_identity(visible_target_lines, line_number - 1, match, key, occurrence, target_occurrence_counts)
-                finding = _finding(
-                    "unexplained_numeric_superscript", file, line_number, line.strip(),
-                    detail=f"Raw superscript {key} remains in normalized body text.",
-                    key=key, origin="normalized_target", identity=f"occurrence={occurrence_id}",
-                )
-                finding["occurrence_sha256"] = occurrence_id
-                finding["evidence_target_sha256"] = _sha(target)
-                before = line[:match.start()]
-                if key in {"40", "80"} and re.search(r"\b(?:18|19|20)\d{2}\s*$", before):
-                    finding["review_hint"] = (
-                        f"Check whether year + superscript {key} is a degree symbol transcription "
-                        f"(4°/8°); preserve the source unless visual evidence confirms it."
-                    )
-                record_finding(finding)
-            for occurrence, match in enumerate(_UNICODE_SUP_RE.finditer(line) if target_marker_scan else ()):
-                if equation_like:
-                    continue
-                if _is_in_inline_code(line, match.start()):
-                    continue
-                key = match.group(0).translate(_DIGIT_MAP)
-                occurrence_id = _marker_occurrence_identity(visible_target_lines, line_number - 1, match, key, occurrence, target_occurrence_counts)
-                finding = _finding(
-                    "unexplained_unicode_superscript", file, line_number, line.strip(),
-                    detail=f"Unicode superscript {key} remains in normalized body text.",
-                    key=key, origin="normalized_target", identity=f"occurrence={occurrence_id}",
-                )
-                finding["occurrence_sha256"] = occurrence_id
-                finding["evidence_target_sha256"] = _sha(target)
-                record_finding(finding)
-            raw_def = _RAW_DEF_RE.match(line) if target_marker_scan else None
-            if raw_def and re.search(r"\b(?:note|notes|see note|cf\.|ibid\.|trans\.|ed\.)\b", raw_def.group("body"), re.I):
-                key = raw_def.group("bracket") or raw_def.group("num")
-                finding = _finding(
-                    "suspected_numbered_note_definition", file, line_number, line.strip(),
-                    detail=f"Numbered block {key} remains a possible unnormalized note definition.",
-                    key=key, origin="normalized_target",
-                )
-                finding["evidence_target_sha256"] = _sha(target)
-                record_finding(finding)
-        for task in _heading_note_findings(
-            file=file, target=target, target_defs=target_defs,
-            expected_by_target_key=ctx.expected_by_target_key,
-            source_texts=ctx.source_texts, resolved_blocks=ctx.resolved_blocks,
-            toc_tree=ctx.toc_tree, page_texts=ctx.page_texts,
-        ):
-            record_finding(task)
-        for index, (key, body) in target_defs.items():
-            value = body.strip()
-            if (
-                value.endswith(("-", "‐", "‑", "—", "…"))
-                or value.count("(") > value.count(")")
-                or value.count("[") > value.count("]")
-            ):
-                finding = _finding(
-                    "normalized_note_truncated", file, 0,
-                    f"[^{key}]: {body}",
-                    detail=f"Normalized note definition {key} remains truncated or unclosed.",
-                    key=key,
-                    origin="normalized_target",
-                )
-                finding["evidence_target_sha256"] = _sha(target)
-                record_finding(finding)
-            expected = ctx.expected_by_target_key.get((file, str(key)))
-            candidate_refs = expected.get("candidate_refs", []) if isinstance(expected, Mapping) else []
-            exact_ref = max(
-                (
-                    (int(ref.get("page", 0)), int(ref.get("block", -1)), str(ref.get("source_file") or ""), str(expected.get("target_file") or ""), str(expected.get("output_key") or ""))
-                    for ref in candidate_refs if isinstance(ref, Mapping)
-                    and str(ref.get("page", "")).isdigit()
-                    and str(ref.get("block", "")).isdigit()
-                ),
-                default=None,
-            ) if isinstance(expected, Mapping) else None
-            source_record = next_part_source = None
-            if exact_ref is not None:
-                physical_page = exact_ref[0]
-                source_filename = exact_ref[2]
-                if source_filename:
-                    source_record = ctx.record_by_file.get(source_filename)
-                    if source_record is not None and not (
-                        int(source_record.get("start_page") or 0)
-                        <= physical_page
-                        <= int(source_record.get("end_page") or 0)
-                    ):
-                        source_record = None
-                else:
-                    source_record = next((
-                        row for row in ctx.records
-                        if int(row.get("start_page") or 0) <= physical_page <= int(row.get("end_page") or 0)
-                        and str(row.get("chapter_id") or "") == str(expected.get("chapter_id") or "")
-                    ), None)
-                if source_record is not None:
-                    next_part_source = ctx.next_part_by_file.get(str(source_record.get("name") or ""))
-            open_punctuation = value.endswith((",", ":", ";"))
-            if (
-                ctx.mode != "endnotes_only"
-                and source_record is not None
-                and str(source_record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
-                and open_punctuation
-                and next_part_source is not None
-                and exact_ref == ctx.last_physical_note_ref_by_page.get(exact_ref[0])
-                and int(source_record.get("end_page") or 0) == exact_ref[0]
-            ):
-                finding = _finding(
-                    "normalized_note_open_boundary_at_physical_page_break",
-                    file, 0, f"[^{key}]: {body}",
-                    detail=(
-                        f"Normalized note {key} ends with open punctuation exactly at a mapped physical page/part boundary. "
-                        "This is only a visual-review cue; confirm the neighboring page images before changing ownership."
-                    ),
-                    key=str(key), origin="normalized_target",
-                )
-                finding["pages"] = [exact_ref[0], int(next_part_source.get("start_page") or 0)]
-                finding["evidence_target_sha256"] = _sha(target)
-                record_finding(finding)
-        covered = set(target_consumed)
-        covered.update(target_defs)
-        for index, (key, _) in target_defs.items():
-            cursor = index + 1
-            while cursor < len(target_lines) and not target_lines[cursor].strip():
-                cursor += 1
-            if cursor >= len(target_lines) or cursor in covered:
-                continue
-            next_line = target_lines[cursor].lstrip()
-            if next_line.startswith("#"):
-                continue
-            is_moved_note = (file, str(key)) in tracked_keys
-            if not is_moved_note and (
-                re.match(r"^(?:[-*_]){3,}\s*$", next_line)
-                or re.match(r"^<sup\b[^>]*>\s*\d+(?:bis|ter)?\s*</sup>\s+\S", next_line, re.IGNORECASE)
-            ):
-                continue
-            contamination = _finding(
-                "possible_body_note_boundary_contamination",
-                file,
-                0,
-                target_lines[cursor].strip(),
-                detail="Unindented body text follows a note definition; verify the page/body boundary and paragraph ownership.",
-                origin="normalized_target",
-            )
-            contamination["evidence_target_sha256"] = _sha(target)
-            record_finding(contamination)
-
-    # Verify the complete expected note parts against the actual
-    # materialized definitions, including ordering within the chapter-end
-    # file. A resolved sidecar address alone does not prove its text made
-    # it into the EPUB source.
+    """Verify materialized chapter-end note content and order against expected_notes."""
     expected_by_file: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for expected in ctx.expected_notes:
         if isinstance(expected, Mapping) and expected.get("target_file") and expected.get("output_key"):
@@ -624,6 +590,72 @@ def _audit_normalized_targets(
                 if refs:
                     finding["page"] = refs[0].get("page")
                 record_finding(finding)
+
+
+def _audit_normalized_targets(
+    ctx: _TargetAuditContext,
+    record_finding: Callable[[dict[str, Any]], None],
+) -> None:
+    """Check materialized markers, definitions, and note integrity.
+
+    Split out of ``audit_footnote_result`` so the source-side and target-side
+    audits stay readable; the logic and finding identities are unchanged.
+    """
+    chapter_endnote_keys = _collect_chapter_endnote_keys(
+        ctx.target_texts,
+        ctx.record_by_file,
+        ctx.expected_by_target_key,
+    )
+    resolved_by_file_key: dict[tuple[str, str], list[Mapping[str, Any]]] = defaultdict(list)
+    for resolved_item in ctx.resolved_blocks:
+        if isinstance(resolved_item, Mapping) and resolved_item.get("output_key"):
+            resolved_by_file_key[(
+                str(resolved_item.get("target_file") or resolved_item.get("file") or ""),
+                str(resolved_item["output_key"]),
+            )].append(resolved_item)
+    tracked_keys = ctx.expected_by_target_key if ctx.expected_by_target_key else resolved_by_file_key
+    for file, source in sorted(ctx.source_texts.items()):
+        target = ctx.target_texts.get(file)
+        if target is None:
+            record_finding(
+                _finding(
+                    "normalized_unit_missing",
+                    file,
+                    1,
+                    source[:280],
+                    detail="Normalized unit is missing.",
+                    origin="normalized_target",
+                )
+            )
+            continue
+        visible_target_lines = _visible(target).splitlines()
+        target_defs, target_consumed = collect_footnote_definition_blocks(visible_target_lines)
+        definition_lines = {line + 1 for line in target_defs}
+        definition_lines.update(line + 1 for line in target_consumed)
+        target_record = ctx.record_by_file.get(file, {})
+        chapter_endnote_keys_for_file = chapter_endnote_keys.get(
+            _top_chapter_scope(target_record, file), ()
+        )
+        target_marker_scan = (
+            ctx.mode != "endnotes_only"
+            and str(target_record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
+        )
+        _audit_target_file_markers(
+            file, target, visible_target_lines, definition_lines,
+            chapter_endnote_keys_for_file, target_marker_scan, record_finding,
+        )
+        for task in _heading_note_findings(
+            file=file, target=target, target_defs=target_defs,
+            expected_by_target_key=ctx.expected_by_target_key,
+            source_texts=ctx.source_texts, resolved_blocks=ctx.resolved_blocks,
+            toc_tree=ctx.toc_tree, page_texts=ctx.page_texts,
+        ):
+            record_finding(task)
+        _audit_target_definition_boundaries(
+            ctx, file, target, visible_target_lines, target_defs,
+            target_consumed, tracked_keys, record_finding,
+        )
+    _audit_expected_note_integrity(ctx, record_finding)
 
 
 
@@ -818,6 +850,281 @@ def _resolved_source_line_spans(
     return spans_by_file
 
 
+def _exception_identities(
+    current_exceptions: Sequence[Mapping[str, Any]],
+    outcomes: set[str],
+) -> set[tuple[str, str]]:
+    identities: set[tuple[str, str]] = set()
+    for item in current_exceptions:
+        if not isinstance(item, Mapping) or item.get("outcome") not in outcomes:
+            continue
+        identities.add((str(item.get("task_id")), str(item.get("evidence_sha256"))))
+        if item.get("source_task_id") and item.get("source_evidence_sha256"):
+            identities.add((str(item.get("source_task_id")), str(item.get("source_evidence_sha256"))))
+    return identities
+
+
+def _index_expected_notes(
+    expected_notes: Sequence[Mapping[str, Any]],
+) -> tuple[dict[tuple[str, str], Mapping[str, Any]], dict[int, tuple[int, int, str, str, str]]]:
+    expected_by_target_key: dict[tuple[str, str], Mapping[str, Any]] = {}
+    last_physical_note_ref_by_page: dict[int, tuple[int, int, str, str, str]] = {}
+    for expected in expected_notes:
+        if not isinstance(expected, Mapping):
+            continue
+        target_file = str(expected.get("target_file") or "")
+        output_key = str(expected.get("output_key") or "")
+        if target_file and output_key:
+            expected_by_target_key[(target_file, output_key)] = expected
+        for ref in expected.get("candidate_refs", []) or []:
+            if not isinstance(ref, Mapping):
+                continue
+            try:
+                entry = (int(ref["page"]), int(ref["block"]), str(ref.get("source_file") or ""), target_file, output_key)
+            except (KeyError, TypeError, ValueError):
+                continue
+            current_last = last_physical_note_ref_by_page.get(entry[0])
+            if current_last is None or entry > current_last:
+                last_physical_note_ref_by_page[entry[0]] = entry
+    return expected_by_target_key, last_physical_note_ref_by_page
+
+
+def _build_next_part_index(records: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
+    next_part_by_file: dict[str, Mapping[str, Any]] = {}
+    ordered_records = [item for item in records if item.get("name")]
+    for current, following in zip(ordered_records, ordered_records[1:]):
+        if (
+            str(current.get("chapter_id") or "") == str(following.get("chapter_id") or "")
+            and int(following.get("part_index") or 1) == int(current.get("part_index") or 1) + 1
+            and int(current.get("end_page") or 0) > 0
+            and int(following.get("start_page") or 0) == int(current.get("end_page") or 0) + 1
+        ):
+            next_part_by_file[str(current["name"])] = following
+    return next_part_by_file
+
+
+def _collect_target_definition_rows(
+    target_texts: Mapping[str, str] | None,
+) -> dict[str, list[tuple[str, str]]]:
+    rows: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    if target_texts is None:
+        return rows
+    for target_file, target in target_texts.items():
+        # Preserve inline math/code inside materialized definitions so
+        # applied_note_content_integrity compares the same tokens as
+        # expected_notes parts.
+        target_lines = _visible(target, mask_inline_code_and_math=False).splitlines()
+        target_defs, _ = collect_footnote_definition_blocks(target_lines)
+        for key, body in target_defs.values():
+            rows[str(target_file)].append((str(key), body))
+    return rows
+
+
+def _build_target_segments_by_scope(
+    source_texts: Mapping[str, str],
+    target_definition_rows: Mapping[str, list[tuple[str, str]]],
+    record_by_file: Mapping[str, Mapping[str, Any]],
+    record_order: Mapping[str, int],
+) -> dict[str, list[tuple[int, int, set[int]]]]:
+    target_segments_by_scope: dict[str, list[tuple[int, int, set[int]]]] = {}
+    ordered_target_files = sorted(
+        target_definition_rows,
+        key=lambda name: (
+            record_order.get(name, 10**9),
+            int(record_by_file.get(name, {}).get("part_index") or 1),
+            name,
+        ),
+    )
+    scope_order_bounds: dict[str, tuple[int, int]] = {}
+    for source_file in source_texts:
+        rec = record_by_file.get(source_file, {})
+        src_scope = str(rec.get("chapter_id") or source_file)
+        ord_val = record_order.get(source_file)
+        if ord_val is None:
+            continue
+        if src_scope not in scope_order_bounds:
+            scope_order_bounds[src_scope] = (ord_val, ord_val)
+        else:
+            lo, hi = scope_order_bounds[src_scope]
+            scope_order_bounds[src_scope] = (min(lo, ord_val), max(hi, ord_val))
+    target_entries_by_scope: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    target_files_by_scope: dict[str, set[str]] = defaultdict(set)
+    for target_file in ordered_target_files:
+        target_scope = str(record_by_file.get(target_file, {}).get("chapter_id") or target_file)
+        file_order = record_order.get(target_file, 10**9)
+        rows_in_file = target_definition_rows[target_file]
+        if rows_in_file:
+            target_files_by_scope[target_scope].add(target_file)
+        for key, _ in rows_in_file:
+            num_str = canonical_numeric_label(printed_label_from_key(str(key)))
+            if num_str is not None:
+                target_entries_by_scope[target_scope].append((file_order, int(num_str)))
+    for target_scope, entries in target_entries_by_scope.items():
+        segments: list[list[Any]] = []
+        prev_num: int | None = None
+        for file_order, num in entries:
+            if not segments or (prev_num is not None and num < prev_num):
+                segments.append([file_order, file_order, {num}])
+            else:
+                segments[-1][1] = max(segments[-1][1], file_order)
+                segments[-1][2].add(num)
+            prev_num = num
+        bounds = scope_order_bounds.get(target_scope)
+        if (
+            bounds is not None
+            and len(target_files_by_scope.get(target_scope, set())) == 1
+            and entries
+            and entries[0][0] == bounds[1]
+            and bounds[0] < bounds[1]
+        ):
+            target_segments_by_scope[target_scope] = [
+                (bounds[0], bounds[1], nums) for _, _, nums in segments
+            ]
+        else:
+            target_segments_by_scope[target_scope] = [
+                (start_ord, end_ord, nums) for start_ord, end_ord, nums in segments
+            ]
+    return target_segments_by_scope
+
+
+def _scan_source_file_for_audit(
+    file: str,
+    raw: str,
+    *,
+    record: Mapping[str, Any],
+    record_order_index: int,
+    scan_source_markers: bool,
+    file_resolved_spans: Sequence[tuple[int, int, str, int | None]],
+    ordered_definitions: dict[str, list[tuple[int, str, int, int, int, int, int, str]]],
+    open_definitions: dict[str, list[tuple[str, str, str, int, int]]],
+    lowercase_body_starts: dict[str, list[tuple[str, int, str, int]]],
+    source_by_scope: dict[str, str],
+    body_numeric_refs: dict[str, list[dict[str, Any]]],
+    target_texts_present: bool,
+    record_finding: Callable[[dict[str, Any]], None],
+) -> None:
+    text = _visible(raw)
+    lines = text.splitlines()
+    occurrence_counts: dict[str, int] = {}
+    definitions, consumed = collect_footnote_definition_blocks(lines)
+    definition_lines = {line + 1 for line in definitions}
+    definition_lines.update(line + 1 for line in consumed)
+    scope = str(record.get("chapter_id") or file)
+    part_index = int(record.get("part_index") or 1)
+    source_by_scope[scope] += "\n" + text
+    for line_index, (key, body) in definitions.items():
+        covering = [span for span in file_resolved_spans if span[0] <= line_index <= span[1]]
+        if covering:
+            matched_start = next(
+                (
+                    span for span in covering
+                    if span[0] == line_index and span[2] in {"footnote_start", "footnote_definition"}
+                ),
+                None,
+            )
+            if matched_start is not None and matched_start[3] is not None:
+                ordered_definitions[scope].append((
+                    matched_start[3], file, line_index + 1, part_index,
+                    int(record.get("start_page") or 0), int(record.get("end_page") or 0),
+                    record_order_index, str(record.get("section_id") or ""),
+                ))
+        elif str(key).isdigit():
+            ordered_definitions[scope].append((
+                int(key), file, line_index + 1, part_index,
+                int(record.get("start_page") or 0), int(record.get("end_page") or 0),
+                record_order_index, str(record.get("section_id") or ""),
+            ))
+        if re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ]{2,}[-‐‑]$", body.strip()):
+            prefix = re.search(r"([A-Za-zÀ-ÖØ-öø-ÿ]{2,})[-‐‑]$", body.strip())
+            if prefix:
+                open_definitions[scope].append((str(key), file, prefix.group(1), part_index, line_index + 1))
+    for number, line in enumerate(lines, 1):
+        if _in_markdown_definition(number, definition_lines):
+            continue
+        equation_text = re.sub(r"<[^>]+>", " ", line)
+        equation_like = (
+            len(list(_RAW_SUP_RE.finditer(line))) + len(list(_UNICODE_SUP_RE.finditer(line))) >= 2
+            and bool(re.search(r"(?:=|[+*/])", equation_text))
+        )
+        for occurrence, match in enumerate(_RAW_SUP_RE.finditer(line) if scan_source_markers else ()):
+            if equation_like or _is_in_inline_code(line, match.start()):
+                continue
+            before, after = line[:match.start()], line[match.end():]
+            key = match.group("key")
+            if re.search(r"(?:=|\+|\-|\*|/|\^)\s*[A-Za-z]$", before):
+                continue
+            if re.match(r"\s*\d{4}", after) and re.search(r"\b\d{4},?\s*$", before):
+                continue
+            occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
+            body_numeric_refs[scope].append({
+                "file": file, "line": number, "key": key,
+                "occurrence_sha256": occurrence_id,
+            })
+            finding = _finding(
+                "unexplained_numeric_superscript", file, number, line.strip(),
+                detail=f"Raw superscript {key} remains in body text.",
+                key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}",
+            )
+            finding["occurrence_sha256"] = occurrence_id
+            if key in {"40", "80"} and re.search(r"\b(?:18|19|20)\d{2}\s*$", before):
+                finding["review_hint"] = (
+                    f"Check whether year + superscript {key} is a degree symbol transcription "
+                    f"(4°/8°); preserve the source unless visual evidence confirms it."
+                )
+            record_finding(finding)
+        for occurrence, match in enumerate(_UNICODE_SUP_RE.finditer(line) if scan_source_markers else ()):
+            if equation_like or _is_in_inline_code(line, match.start()):
+                continue
+            after = line[match.end():]
+            key = match.group(0).translate(_DIGIT_MAP)
+            if re.match(r"\s*\d{4}", after):
+                continue
+            occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
+            finding = _finding(
+                "unexplained_unicode_superscript", file, number, line.strip(),
+                detail=f"Unicode superscript {key} remains in body text.",
+                key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}",
+            )
+            finding["occurrence_sha256"] = occurrence_id
+            record_finding(finding)
+        for occurrence, match in enumerate(_BRACKET_REF_RE.finditer(line) if scan_source_markers else ()):
+            if _is_in_inline_code(line, match.start()):
+                continue
+            if not re.search(r"\b(?:footnote|note|see note|cf\. note)\b", line, re.I):
+                continue
+            if _line_is_citation(line) or re.search(r"\b(?:table|figure|fig\.|chapter|section)\s*$", line[:match.start()], re.I):
+                continue
+            key = match.group("key")
+            occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
+            finding = _finding(
+                "unexplained_bracketed_numeric_reference", file, number, line.strip(),
+                detail=f"Bracketed numeric reference [{key}] remains unclassified.",
+                key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}",
+            )
+            finding["occurrence_sha256"] = occurrence_id
+            record_finding(finding)
+        raw_def = _RAW_DEF_RE.match(line) if scan_source_markers else None
+        if (
+            raw_def
+            and str(record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
+            and not _is_in_inline_code(line, raw_def.start())
+            and re.search(r"\b(?:note|notes|see note|cf\.|ibid\.|trans\.|ed\.)\b", raw_def.group("body"), re.I)
+        ):
+            key = raw_def.group("bracket") or raw_def.group("num")
+            finding = _finding(
+                "suspected_numbered_note_definition", file, number, line.strip(),
+                detail=f"Numbered block {key} resembles a note definition but is not a Markdown footnote.",
+                origin="source_markdown",
+            )
+            record_finding(finding)
+        stripped_line = line.strip()
+        if scan_source_markers and stripped_line and stripped_line[0].islower() and re.match(r"[a-zà-öø-ÿ]{3,}\b", stripped_line):
+            lowercase_body_starts[scope].append((file, number, stripped_line, part_index))
+
+    if not target_texts_present:
+        _audit_truncated_definitions(file, definitions, record_finding)
+
+
 def audit_footnote_result(
     source_texts: Mapping[str, str],
     *,
@@ -837,74 +1144,26 @@ def audit_footnote_result(
     decisions. Changed source blocks therefore reappear as new tasks.
     """
     mode = str(mode or "footnotes").strip().lower()
-    exceptions = {
-        (str(item.get("task_id")), str(item.get("evidence_sha256")))
-        for item in current_exceptions if isinstance(item, Mapping)
-        and item.get("outcome") in {"legitimate_non_footnote", "truncated_source_exception"}
-    }
-    exceptions.update(
-        (str(item.get("source_task_id")), str(item.get("source_evidence_sha256")))
-        for item in current_exceptions if isinstance(item, Mapping)
-        and item.get("outcome") in {"legitimate_non_footnote", "truncated_source_exception"}
-        and item.get("source_task_id") and item.get("source_evidence_sha256")
+    if mode == "disabled":
+        return {
+            "schema_version": AUDIT_VERSION,
+            "status": "not_applicable",
+            "valid": True,
+            "mode": mode, "findings": [], "suppressed": [],
+            "source_sha256": {k: _sha(v) for k, v in sorted(source_texts.items())},
+        }
+    exceptions = _exception_identities(
+        current_exceptions, {"legitimate_non_footnote", "truncated_source_exception"}
     )
-    confirmed_resets = {
-        (str(item.get("task_id")), str(item.get("evidence_sha256")))
-        for item in current_exceptions if isinstance(item, Mapping)
-        and item.get("outcome") == "confirmed_footnote"
-    }
-    confirmed_resets.update(
-        (str(item.get("source_task_id")), str(item.get("source_evidence_sha256")))
-        for item in current_exceptions if isinstance(item, Mapping)
-        and item.get("outcome") == "confirmed_footnote"
-        and item.get("source_task_id") and item.get("source_evidence_sha256")
-    )
+    confirmed_resets = _exception_identities(current_exceptions, {"confirmed_footnote"})
     record_by_file = {str(item.get("name")): item for item in records if item.get("name")}
     record_order = {str(item.get("name")): index for index, item in enumerate(records) if item.get("name")}
-    next_part_by_file: dict[str, Mapping[str, Any]] = {}
-    ordered_records = [item for item in records if item.get("name")]
-    for current, following in zip(ordered_records, ordered_records[1:]):
-        if (
-            str(current.get("chapter_id") or "") == str(following.get("chapter_id") or "")
-            and int(following.get("part_index") or 1) == int(current.get("part_index") or 1) + 1
-            and int(current.get("end_page") or 0) > 0
-            and int(following.get("start_page") or 0) == int(current.get("end_page") or 0) + 1
-        ):
-            next_part_by_file[str(current["name"])] = following
-    expected_by_target_key: dict[tuple[str, str], Mapping[str, Any]] = {}
-    physical_note_refs: list[tuple[int, int, str, str, str]] = []
-    for expected in expected_notes:
-        if not isinstance(expected, Mapping):
-            continue
-        target_file = str(expected.get("target_file") or "")
-        output_key = str(expected.get("output_key") or "")
-        if target_file and output_key:
-            expected_by_target_key[(target_file, output_key)] = expected
-        for ref in expected.get("candidate_refs", []) or []:
-            if not isinstance(ref, Mapping):
-                continue
-            try:
-                physical_note_refs.append((int(ref["page"]), int(ref["block"]), str(ref.get("source_file") or ""), target_file, output_key))
-            except (KeyError, TypeError, ValueError):
-                continue
-    last_physical_note_ref_by_page: dict[int, tuple[int, int, str, str, str]] = {}
-    for ref in physical_note_refs:
-        current_last = last_physical_note_ref_by_page.get(ref[0])
-        if current_last is None or ref > current_last:
-            last_physical_note_ref_by_page[ref[0]] = ref
+    next_part_by_file = _build_next_part_index(records)
+    expected_by_target_key, last_physical_note_ref_by_page = _index_expected_notes(expected_notes)
     findings: list[dict[str, Any]] = []
     suppressed: list[dict[str, str]] = []
     resolved: list[dict[str, str]] = []
-    target_definition_rows: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    if target_texts is not None:
-        for target_file, target in target_texts.items():
-            # Preserve inline math/code inside materialized definitions so
-            # applied_note_content_integrity compares the same tokens as
-            # expected_notes parts.
-            target_lines = _visible(target, mask_inline_code_and_math=False).splitlines()
-            target_defs, _ = collect_footnote_definition_blocks(target_lines)
-            for (key, body) in target_defs.values():
-                target_definition_rows[str(target_file)].append((str(key), body))
+    target_definition_rows = _collect_target_definition_rows(target_texts)
 
     def record_finding(finding: dict[str, Any]) -> None:
         identity = (finding["task_id"], finding["evidence_sha256"])
@@ -916,16 +1175,6 @@ def audit_footnote_result(
         else:
             findings.append(finding)
 
-    if mode == "disabled":
-        return {
-            "schema_version": AUDIT_VERSION,
-            "status": "not_applicable",
-            "valid": True,
-            "mode": mode, "findings": [], "suppressed": [], "source_sha256": {k: _sha(v) for k, v in sorted(source_texts.items())},
-        }
-
-    # Raw markers in body text are suspicious only when not in code/comments,
-    # markdown definitions, obvious math, or explicit bibliographic contexts.
     ordered_definitions: dict[str, list[tuple[int, str, int, int, int, int, int, str]]] = defaultdict(list)
     open_definitions: dict[str, list[tuple[str, str, str, int, int]]] = defaultdict(list)
     lowercase_body_starts: dict[str, list[tuple[str, int, str, int]]] = defaultdict(list)
@@ -937,203 +1186,35 @@ def audit_footnote_result(
         else {}
     )
     for file, raw in sorted(source_texts.items()):
-        text = _visible(raw)
-        lines = text.splitlines()
-        occurrence_counts: dict[str, int] = {}
-        definitions, consumed = collect_footnote_definition_blocks(lines)
-        definition_lines = {line + 1 for line in definitions}
-        definition_lines.update(line + 1 for line in consumed)
         record = record_by_file.get(file, {})
-        scope = str(record.get("chapter_id") or file)
         scan_source_markers = (
             target_texts is None
             and mode != "endnotes_only"
             and str(record.get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
         )
-        part_index = int(record.get("part_index") or 1)
-        source_by_scope[scope] += "\n" + text
-        file_resolved_spans = resolved_spans_by_file.get(file, ())
-        for line_index, (key, body) in definitions.items():
-            covering = [span for span in file_resolved_spans if span[0] <= line_index <= span[1]]
-            if covering:
-                matched_start = next(
-                    (
-                        span
-                        for span in covering
-                        if span[0] == line_index and span[2] in {"footnote_start", "footnote_definition"}
-                    ),
-                    None,
-                )
-                if matched_start is not None and matched_start[3] is not None:
-                    ordered_definitions[scope].append((
-                        matched_start[3], file, line_index + 1, part_index,
-                        int(record.get("start_page") or 0), int(record.get("end_page") or 0),
-                        record_order.get(file, 10**9), str(record.get("section_id") or ""),
-                    ))
-            elif str(key).isdigit():
-                ordered_definitions[scope].append((
-                    int(key), file, line_index + 1, part_index,
-                    int(record.get("start_page") or 0), int(record.get("end_page") or 0),
-                    record_order.get(file, 10**9), str(record.get("section_id") or ""),
-                ))
-            if re.search(r"[A-Za-zÀ-ÖØ-öø-ÿ]{2,}[-‐‑]$", body.strip()):
-                prefix = re.search(r"([A-Za-zÀ-ÖØ-öø-ÿ]{2,})[-‐‑]$", body.strip())
-                if prefix:
-                    open_definitions[scope].append((str(key), file, prefix.group(1), part_index, line_index + 1))
-        for number, line in enumerate(lines, 1):
-            if _in_markdown_definition(number, definition_lines):
-                continue
-            equation_text = re.sub(r"<[^>]+>", " ", line)
-            equation_like = (
-                len(list(_RAW_SUP_RE.finditer(line))) + len(list(_UNICODE_SUP_RE.finditer(line))) >= 2
-                and bool(re.search(r"(?:=|[+*/])", equation_text))
-            )
-            # Skip obvious math/formula and edition superscripts.
-            scope = str(record_by_file.get(file, {}).get("chapter_id") or file)
-            # At apply time the raw source is expected to still contain the
-            # OCR markers that the edit plan just consumed. Residual-marker
-            # checks must inspect the materialized target instead; scanning
-            # the input here falsely reports successfully applied notes.
-            for occurrence, match in enumerate((_RAW_SUP_RE.finditer(line) if scan_source_markers else ())):
-                if equation_like:
-                    continue
-                before, after = line[:match.start()], line[match.end():]
-                key = match.group("key")
-                scope = str(record_by_file.get(file, {}).get("chapter_id") or file)
-                if _is_in_inline_code(line, match.start()):
-                    continue
-                # A leading variable-like token alone is not enough to call
-                # this an exponent. Only explicit equation/operator notation
-                # is automatically exempt; ambiguous cases go to visual review.
-                if re.search(r"(?:=|\+|\-|\*|/|\^)\s*[A-Za-z]$", before):
-                    continue
-                if re.match(r"\s*\d{4}", after) and re.search(r"\b\d{4},?\s*$", before):
-                    continue
-                occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
-                body_numeric_refs[scope].append({
-                    "file": file, "line": number, "key": key,
-                    "occurrence_sha256": occurrence_id,
-                })
-                finding = _finding("unexplained_numeric_superscript", file, number, line.strip(), detail=f"Raw superscript {key} remains in body text.", key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}")
-                finding["occurrence_sha256"] = occurrence_id
-                if key in {"40", "80"} and re.search(r"\b(?:18|19|20)\d{2}\s*$", before):
-                    finding["review_hint"] = (
-                        f"Check whether year + superscript {key} is a degree symbol transcription "
-                        f"(4°/8°); preserve the source unless visual evidence confirms it."
-                    )
-                record_finding(finding)
-            for occurrence, match in enumerate((_UNICODE_SUP_RE.finditer(line) if scan_source_markers else ())):
-                if equation_like:
-                    continue
-                before, after = line[:match.start()], line[match.end():]
-                key = match.group(0).translate(_DIGIT_MAP)
-                if _is_in_inline_code(line, match.start()):
-                    continue
-                if re.match(r"\s*\d{4}", after):
-                    continue
-                occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
-                finding = _finding("unexplained_unicode_superscript", file, number, line.strip(), detail=f"Unicode superscript {key} remains in body text.", key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}")
-                finding["occurrence_sha256"] = occurrence_id
-                record_finding(finding)
-            for occurrence, match in enumerate((_BRACKET_REF_RE.finditer(line) if scan_source_markers else ())):
-                if _is_in_inline_code(line, match.start()):
-                    continue
-                # [n] is a common scholarly citation form. Only route it to
-                # visual review when the same line explicitly looks like a
-                # note cue; standalone bracket citations remain untouched.
-                if not re.search(r"\b(?:footnote|note|see note|cf\. note)\b", line, re.I):
-                    continue
-                if _line_is_citation(line) or re.search(r"\b(?:table|figure|fig\.|chapter|section)\s*$", line[:match.start()], re.I):
-                    continue
-                key = match.group("key")
-                occurrence_id = _marker_occurrence_identity(lines, number - 1, match, key, occurrence, occurrence_counts)
-                finding = _finding("unexplained_bracketed_numeric_reference", file, number, line.strip(), detail=f"Bracketed numeric reference [{key}] remains unclassified.", key=key, origin="source_markdown", identity=f"occurrence={occurrence_id}")
-                finding["occurrence_sha256"] = occurrence_id
-                record_finding(finding)
-            raw_def = _RAW_DEF_RE.match(line) if scan_source_markers else None
-            if (
-                raw_def
-                and str(record_by_file.get(file, {}).get("type") or "") not in FOOTNOTE_STRUCTURE_EXEMPT_TYPES
-                and not _is_in_inline_code(line, raw_def.start())
-                and re.search(r"\b(?:note|notes|see note|cf\.|ibid\.|trans\.|ed\.)\b", raw_def.group("body"), re.I)
-            ):
-                key = raw_def.group("bracket") or raw_def.group("num")
-                finding = _finding("suspected_numbered_note_definition", file, number, line.strip(), detail=f"Numbered block {key} resembles a note definition but is not a Markdown footnote.", origin="source_markdown")
-                record_finding(finding)
-            stripped_line = line.strip()
-            if scan_source_markers and stripped_line and stripped_line[0].islower() and re.match(r"[a-zà-öø-ÿ]{3,}\b", stripped_line):
-                lowercase_body_starts[scope].append((file, number, stripped_line, part_index))
-
-        if target_texts is None:
-            _audit_truncated_definitions(file, definitions, record_finding)
+        _scan_source_file_for_audit(
+            file, raw,
+            record=record,
+            record_order_index=record_order.get(file, 10**9),
+            scan_source_markers=scan_source_markers,
+            file_resolved_spans=resolved_spans_by_file.get(file, ()),
+            ordered_definitions=ordered_definitions,
+            open_definitions=open_definitions,
+            lowercase_body_starts=lowercase_body_starts,
+            source_by_scope=source_by_scope,
+            body_numeric_refs=body_numeric_refs,
+            target_texts_present=target_texts is not None,
+            record_finding=record_finding,
+        )
 
     if target_texts is None:
         _audit_cross_page_note_boundaries(open_definitions, lowercase_body_starts, source_by_scope, record_finding)
 
-    target_segments_by_scope: dict[str, list[tuple[int, int, set[int]]]] | None = None
-    if target_texts is not None:
-        target_segments_by_scope = {}
-        ordered_target_files = sorted(
-            target_definition_rows,
-            key=lambda name: (
-                record_order.get(name, 10**9),
-                int(record_by_file.get(name, {}).get("part_index") or 1),
-                name,
-            ),
-        )
-        scope_order_bounds: dict[str, tuple[int, int]] = {}
-        for source_file in source_texts:
-            rec = record_by_file.get(source_file, {})
-            src_scope = str(rec.get("chapter_id") or source_file)
-            ord_val = record_order.get(source_file)
-            if ord_val is None:
-                continue
-            if src_scope not in scope_order_bounds:
-                scope_order_bounds[src_scope] = (ord_val, ord_val)
-            else:
-                lo, hi = scope_order_bounds[src_scope]
-                scope_order_bounds[src_scope] = (min(lo, ord_val), max(hi, ord_val))
-        target_entries_by_scope: dict[str, list[tuple[int, int]]] = defaultdict(list)
-        target_files_by_scope: dict[str, set[str]] = defaultdict(set)
-        for target_file in ordered_target_files:
-            target_scope = str(record_by_file.get(target_file, {}).get("chapter_id") or target_file)
-            file_order = record_order.get(target_file, 10**9)
-            rows_in_file = target_definition_rows[target_file]
-            if rows_in_file:
-                target_files_by_scope[target_scope].add(target_file)
-            for key, _ in rows_in_file:
-                num_str = canonical_numeric_label(printed_label_from_key(str(key)))
-                if num_str is not None:
-                    target_entries_by_scope[target_scope].append((file_order, int(num_str)))
-        for target_scope, entries in target_entries_by_scope.items():
-            segments: list[list[Any]] = []
-            prev_num: int | None = None
-            for file_order, num in entries:
-                if not segments or (prev_num is not None and num < prev_num):
-                    segments.append([file_order, file_order, {num}])
-                else:
-                    segments[-1][1] = max(segments[-1][1], file_order)
-                    segments[-1][2].add(num)
-                prev_num = num
-            # Multi-part chapters materialize all chapter-end definitions in
-            # their final part; span the full chapter order range when only
-            # that consolidated file contains target definitions.
-            bounds = scope_order_bounds.get(target_scope)
-            if (
-                bounds is not None
-                and len(target_files_by_scope.get(target_scope, set())) == 1
-                and entries
-                and entries[0][0] == bounds[1]
-                and bounds[0] < bounds[1]
-            ):
-                target_segments_by_scope[target_scope] = [
-                    (bounds[0], bounds[1], nums) for _, _, nums in segments
-                ]
-            else:
-                target_segments_by_scope[target_scope] = [
-                    (start_ord, end_ord, nums) for start_ord, end_ord, nums in segments
-                ]
-
+    target_segments_by_scope = (
+        _build_target_segments_by_scope(source_texts, target_definition_rows, record_by_file, record_order)
+        if target_texts is not None
+        else None
+    )
     _audit_note_numbering(
         ordered_definitions,
         body_numeric_refs,
@@ -1142,27 +1223,25 @@ def audit_footnote_result(
         target_segments_by_scope=target_segments_by_scope,
     )
 
-    target_audit_ctx = _TargetAuditContext(
-        source_texts=source_texts,
-        target_texts=target_texts,
-        mode=mode,
-        records=records,
-        record_by_file=record_by_file,
-        resolved_blocks=resolved_blocks,
-        expected_notes=expected_notes,
-        expected_by_target_key=expected_by_target_key,
-        next_part_by_file=next_part_by_file,
-        last_physical_note_ref_by_page=last_physical_note_ref_by_page,
-        target_definition_rows=target_definition_rows,
-        toc_tree=toc_tree,
-        page_texts=page_texts,
-    )
     if target_texts is not None:
+        target_audit_ctx = _TargetAuditContext(
+            source_texts=source_texts,
+            target_texts=target_texts,
+            mode=mode,
+            records=records,
+            record_by_file=record_by_file,
+            resolved_blocks=resolved_blocks,
+            expected_notes=expected_notes,
+            expected_by_target_key=expected_by_target_key,
+            next_part_by_file=next_part_by_file,
+            last_physical_note_ref_by_page=last_physical_note_ref_by_page,
+            target_definition_rows=target_definition_rows,
+            toc_tree=toc_tree,
+            page_texts=page_texts,
+        )
         _audit_normalized_targets(target_audit_ctx, record_finding)
 
-    dedup: dict[str, dict[str, Any]] = {}
-    for item in findings:
-        dedup[item["task_id"]] = item
+    dedup = {item["task_id"]: item for item in findings}
     ordered = [dedup[key] for key in sorted(dedup)]
     return {
         "schema_version": AUDIT_VERSION,

@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import hashlib
 from datetime import date as date_type
 import json
 import re
 import unicodedata
 from html import unescape
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
-from .evidence import collect_evidence, digest
+from .evidence import _file_hash, collect_evidence, digest
 from .options import metadata_options
 from .network import download_cover, fetch_candidates
 from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text
@@ -153,17 +152,6 @@ def prepare_enrichment(output_dir: str | Path, config: dict, *, source_path: str
         _write(root / "manifest.json", manifest)
         return {"state": "waiting_evidence", "reason": manifest["reason"], "evidence_sha256": evidence["evidence_sha256"], "pending_fields": [], "artifacts": [str(root / n) for n in ARTIFACTS]}
     return {"state": "prepared", "evidence_sha256": evidence["evidence_sha256"], "pending_fields": options["fields"], "artifacts": [str(root / n) for n in ARTIFACTS]}
-
-
-def _file_hash(path: Path) -> str | None:
-    try:
-        h = hashlib.sha256()
-        with path.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                h.update(block)
-        return h.hexdigest()
-    except OSError:
-        return None
 
 
 def _valid_isbn(value: Any) -> bool:
@@ -438,8 +426,6 @@ def _valid_decision(output_dir: str | Path, config: dict, config_path: str | Pat
     if not evidence or not manifest or not decision:
         return evidence, decision, ["prepared evidence, manifest, or decision is missing"]
     stored_digest = digest(json.dumps({k: v for k, v in evidence.items() if k != "evidence_sha256"}, ensure_ascii=False, sort_keys=True).encode())
-    configured_source = config.get("input_pdf") or config.get("input_epub") or config.get("input")
-    configured_epub = config.get("input_epub") or config.get("epub")
     # Read the exact prepared files to recompute their hashes. The raw configured
     # locator is compared separately, so a changed config can never be hidden by
     # the persisted absolute path.
@@ -485,85 +471,140 @@ def _valid_decision(output_dir: str | Path, config: dict, config_path: str | Pat
     return evidence, decision, errors
 
 
+def _collect_allowed_evidence_refs(evidence: Mapping[str, Any]) -> set[tuple[Any, Any]]:
+    evidence_items = evidence.get("evidence", [])
+    allowed_refs = (
+        {(x.get("location"), x.get("sha256")) for x in evidence_items if isinstance(x, dict)}
+        if isinstance(evidence_items, list)
+        else set()
+    )
+    if evidence.get("source_note"):
+        allowed_refs.add(("config:metadata_enrichment.source_note", digest(str(evidence["source_note"]).encode())))
+    if evidence.get("source_url"):
+        allowed_refs.add((str(evidence["source_url"]), digest(str(evidence["source_url"]).encode())))
+    return allowed_refs
+
+
+def _validate_cover_field(
+    root: Path,
+    value: Any,
+    errors: list[str],
+) -> tuple[bool, str]:
+    cover_candidate = _read(root / "cover_candidate.json")
+    width, height = cover_candidate.get("width", 0), cover_candidate.get("height", 0)
+    dims_valid = (
+        isinstance(width, int) and not isinstance(width, bool)
+        and isinstance(height, int) and not isinstance(height, bool)
+        and width > 0 and height > 0
+    )
+    short_side = min(width, height) if dims_valid else 0
+    long_side = max(width, height) if dims_valid else 0
+    below_target = short_side < 650 or long_side < 1000
+    if (
+        cover_candidate.get("status") != "candidate_downloaded"
+        or not isinstance(value, dict)
+        or value.get("jpeg_sha256") != cover_candidate.get("jpeg_sha256")
+        or value.get("kind") not in {"cover", "journal_cover", "article_page"}
+        or not isinstance(value.get("visual_review"), str) or not value["visual_review"].strip()
+        or not isinstance(value.get("version_relation"), str) or not value["version_relation"].strip()
+        or not dims_valid or (below_target and value.get("accept_below_target") is not True)
+    ):
+        errors.append("cover requires matching image evidence, allowed kind, visual review, version relationship, and acceptance for below-target size")
+        return False, "verified"
+    return True, "improved_below_target" if below_target else "verified"
+
+
+def _validate_decision_field(
+    root: Path,
+    field: str,
+    record: Mapping[str, Any],
+    decision: Mapping[str, Any],
+    config: dict,
+    allowed_refs: set[tuple[Any, Any]],
+    candidate_refs: set[tuple[str, str]],
+    candidate_conflicts: Mapping[str, Any],
+    used_candidate_refs: set[tuple[str, str]],
+    errors: list[str],
+) -> dict[str, Any]:
+    refs = record.get("evidence_refs", [])
+    valid_refs = isinstance(refs, list) and bool(refs) and all(
+        isinstance(r, dict) and (r.get("location"), r.get("sha256")) in allowed_refs for r in refs
+    )
+    if isinstance(refs, list):
+        used_candidate_refs.update(
+            (r["location"], r["sha256"]) for r in refs
+            if isinstance(r, dict) and (r.get("location"), r.get("sha256")) in candidate_refs
+        )
+    status = record.get("status")
+    identity = decision.get("identity") if isinstance(decision.get("identity"), dict) else {}
+    applicability = decision.get("applicability") if isinstance(decision.get("applicability"), dict) else {}
+    identity_and_pub_ok = identity.get("status") == "verified" and applicability.get("status") == "publication"
+    verified = status == "verified" and valid_refs and identity_and_pub_ok
+    if status == "verified" and not verified:
+        errors.append(f"{field} cannot be verified without supported identity, publication applicability, and field evidence")
+    cited_conflict = any(
+        isinstance(ref, dict) and ref.get("sha256") in candidate_conflicts
+        and (ref.get("location"), ref.get("sha256")) in candidate_refs
+        for ref in (refs if isinstance(refs, list) else [])
+    )
+    match_review = record.get("match_review")
+    if status == "verified" and cited_conflict and (
+        not isinstance(match_review, dict)
+        or not isinstance(match_review.get("summary"), str) or not match_review["summary"].strip()
+        or not isinstance(match_review.get("edition_relation"), str) or not match_review["edition_relation"].strip()
+    ):
+        verified = False
+        errors.append(f"{field} cites a candidate with identity conflicts and requires match_review.summary and edition_relation")
+    if verified:
+        shape_errors = _field_shape_errors(field, record.get("value"), config)
+        if shape_errors:
+            verified = False
+            errors.extend(shape_errors)
+        if field == "identifiers" and isinstance(record.get("value"), dict) and record["value"].get("isbn_role") == "translation_source":
+            translation = config.get("translation") if isinstance(config.get("translation"), dict) else {}
+            configured_language = translation.get("source_language", config.get("source_language"))
+            reviewed_language = identity.get("source_language")
+            from pdf2epub.utils.language import language_code
+            expected_language = language_code(str(configured_language or reviewed_language or "")).lower() if (configured_language or reviewed_language) else ""
+            submitted_language = language_code(str(record["value"].get("source_language", ""))).lower()
+            if expected_language and submitted_language != expected_language:
+                verified = False
+                errors.append("translation_source source_language conflicts with configured/reviewed source language")
+    if field == "cover" and verified:
+        verified, cover_status = _validate_cover_field(root, record.get("value"), errors)
+        if verified:
+            status = cover_status
+    terminal = status == "not_applicable" and valid_refs and identity_and_pub_ok
+    out_status = status if status in {"verified", "improved_below_target", "needs_review", "not_found", "not_applicable"} else "needs_review"
+    return {
+        "status": out_status,
+        "verified": bool(verified),
+        "value": record.get("value") if verified else None,
+        "evidence_refs": refs if valid_refs else [],
+        "terminal": bool(verified or terminal),
+    }
+
+
 def validate_enrichment(output_dir: str | Path, config: dict, *, persist: bool = True, config_path: str | Path | None = None) -> dict:
     options = metadata_options(config)
     root = _assert_output_boundary(output_dir)
     evidence, decision, errors = _valid_decision(output_dir, config, config_path)
     fields_out: dict[str, dict] = {}
     requested = set(options["fields"])
-    evidence_items = evidence.get("evidence", [])
-    allowed_refs = {(x.get("location"), x.get("sha256")) for x in evidence_items if isinstance(x, dict)} if isinstance(evidence_items, list) else set()
     global_error_count = len(errors)
-    if evidence.get("source_note"):
-        allowed_refs.add(("config:metadata_enrichment.source_note", digest(str(evidence["source_note"]).encode())))
-    if evidence.get("source_url"):
-        allowed_refs.add((str(evidence["source_url"]), digest(str(evidence["source_url"]).encode())))
+    allowed_refs = _collect_allowed_evidence_refs(evidence)
     candidate_refs, cover_digest, candidate_aggregate_valid, candidate_conflicts = _candidate_registry(root, evidence, decision, config)
     allowed_refs.update(candidate_refs)
     used_candidate_refs: set[tuple[str, str]] = set()
     decision_fields = decision.get("fields") if isinstance(decision.get("fields"), dict) else {}
+    allowed_field_names = ALLOWED_FIELDS | {"publishing", "cover"}
     for field, record in decision_fields.items():
-        if field not in ALLOWED_FIELDS | {"publishing", "cover"} or field not in requested or not isinstance(record, dict):
+        if field not in allowed_field_names or field not in requested or not isinstance(record, dict):
             continue
-        refs = record.get("evidence_refs", [])
-        valid_refs = isinstance(refs, list) and bool(refs) and all(isinstance(r, dict) and (r.get("location"), r.get("sha256")) in allowed_refs for r in refs)
-        if isinstance(refs, list):
-            used_candidate_refs.update((r["location"], r["sha256"]) for r in refs if isinstance(r, dict) and (r.get("location"), r.get("sha256")) in candidate_refs)
-        status = record.get("status")
-        identity = decision.get("identity") if isinstance(decision.get("identity"), dict) else {}
-        applicability = decision.get("applicability") if isinstance(decision.get("applicability"), dict) else {}
-        verified = status == "verified" and valid_refs and identity.get("status") == "verified" and applicability.get("status") == "publication"
-        if status == "verified" and not verified:
-            errors.append(f"{field} cannot be verified without supported identity, publication applicability, and field evidence")
-        cited_conflict = any(isinstance(ref, dict) and ref.get("sha256") in candidate_conflicts
-                             and (ref.get("location"), ref.get("sha256")) in candidate_refs
-                             for ref in (refs if isinstance(refs, list) else []))
-        match_review = record.get("match_review")
-        if status == "verified" and cited_conflict and (
-            not isinstance(match_review, dict)
-            or not isinstance(match_review.get("summary"), str) or not match_review["summary"].strip()
-            or not isinstance(match_review.get("edition_relation"), str) or not match_review["edition_relation"].strip()
-        ):
-            verified = False
-            errors.append(f"{field} cites a candidate with identity conflicts and requires match_review.summary and edition_relation")
-        if verified:
-            shape_errors = _field_shape_errors(field, record.get("value"), config)
-            if shape_errors:
-                verified = False
-                errors.extend(shape_errors)
-            if field == "identifiers" and isinstance(record.get("value"), dict) and record["value"].get("isbn_role") == "translation_source":
-                translation = config.get("translation") if isinstance(config.get("translation"), dict) else {}
-                configured_language = translation.get("source_language", config.get("source_language"))
-                identity = decision.get("identity") if isinstance(decision.get("identity"), dict) else {}
-                reviewed_language = identity.get("source_language")
-                from pdf2epub.utils.language import language_code
-                expected_language = language_code(str(configured_language or reviewed_language or "")).lower() if (configured_language or reviewed_language) else ""
-                submitted_language = language_code(str(record["value"].get("source_language", ""))).lower()
-                if expected_language and submitted_language != expected_language:
-                    verified = False
-                    errors.append("translation_source source_language conflicts with configured/reviewed source language")
-        if field == "cover" and verified:
-            cover_candidate = _read(root / "cover_candidate.json")
-            value = record.get("value")
-            width, height = cover_candidate.get("width", 0), cover_candidate.get("height", 0)
-            dims_valid = isinstance(width, int) and not isinstance(width, bool) and isinstance(height, int) and not isinstance(height, bool) and width > 0 and height > 0
-            short_side = min(width, height) if dims_valid else 0
-            long_side = max(width, height) if dims_valid else 0
-            below_target = short_side < 650 or long_side < 1000
-            if (cover_candidate.get("status") != "candidate_downloaded" or not isinstance(value, dict)
-                    or value.get("jpeg_sha256") != cover_candidate.get("jpeg_sha256")
-                    or value.get("kind") not in {"cover", "journal_cover", "article_page"}
-                    or not isinstance(value.get("visual_review"), str) or not value["visual_review"].strip()
-                    or not isinstance(value.get("version_relation"), str) or not value["version_relation"].strip()
-                    or not dims_valid or (below_target and value.get("accept_below_target") is not True)):
-                verified = False
-                errors.append("cover requires matching image evidence, allowed kind, visual review, version relationship, and acceptance for below-target size")
-            elif below_target:
-                status = "improved_below_target"
-        identity = decision.get("identity") if isinstance(decision.get("identity"), dict) else {}
-        applicability = decision.get("applicability") if isinstance(decision.get("applicability"), dict) else {}
-        terminal = status == "not_applicable" and valid_refs and identity.get("status") == "verified" and applicability.get("status") == "publication"
-        fields_out[field] = {"status": status if status in {"verified", "improved_below_target", "needs_review", "not_found", "not_applicable"} else "needs_review", "verified": bool(verified), "value": record.get("value") if verified else None, "evidence_refs": refs if valid_refs else [], "terminal": bool(verified or terminal)}
+        fields_out[field] = _validate_decision_field(
+            root, field, record, decision, config,
+            allowed_refs, candidate_refs, candidate_conflicts, used_candidate_refs, errors,
+        )
     required = set(options["required_fields"])
     decision_applicability = decision.get("applicability") if isinstance(decision.get("applicability"), dict) else {}
     applicable = decision_applicability.get("status") == "publication"

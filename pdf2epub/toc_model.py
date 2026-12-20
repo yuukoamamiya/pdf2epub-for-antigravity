@@ -441,26 +441,16 @@ def _flatten_markdown_footnotes(raw: str) -> str:
     return re.sub(r"\[\^([^\]]+)\](?!:)", _repl, raw)
 
 
-def project_toc_ownership(
-    chapters: Any,
+def _index_progress_units(
+    nodes: Mapping[tuple[int, ...], Mapping[str, Any]],
+    by_id: Mapping[str, tuple[int, ...]],
     progress: Mapping[str, Any],
     source_texts: Mapping[str, str],
-) -> dict[str, dict[str, Any]]:
-    """Project every logical node onto exactly one physical Markdown file.
-
-    Progress units own themselves and all descendants up to another unit.
-    Unowned structural ancestors are assigned to their first source-order
-    descendant unit. Visible labels must occur in source text; only reviewed
-    ``binding_mode: container_only`` nodes may lack one.
-    """
-    identity_errors = validate_toc_node_identities(chapters)
-    if identity_errors:
-        raise ValueError("invalid TOC ownership identities: " + "; ".join(identity_errors))
-    nodes = {path: node for path, node in iter_toc_nodes(chapters)}
-    by_id = {toc_node_id(node, path): path for path, node in nodes.items()}
-    if not nodes:
-        raise ValueError("TOC ownership projection requires logical nodes")
-
+) -> tuple[
+    dict[tuple[int, ...], Mapping[str, Any]],
+    dict[tuple[int, ...], list[str]],
+    dict[tuple[int, ...], dict[str, str]],
+]:
     raw_units = progress.get("units")
     if not isinstance(raw_units, list) or not raw_units:
         raise ValueError("tree_progress.json must contain non-empty units")
@@ -503,29 +493,221 @@ def project_toc_ownership(
         missing = [name for name in names if name not in source_texts]
         if missing:
             raise ValueError(f"missing source texts for TOC ownership: {missing}")
-        units_by_path[path] = unit
-        names_by_path[path] = names
         if any(not isinstance(source_texts[name], str) for name in names):
             raise ValueError(f"source texts must be strings for progress unit {identity}")
+        units_by_path[path] = unit
+        names_by_path[path] = names
         texts_by_path[path] = {name: source_texts[name] for name in names}
+    return units_by_path, names_by_path, texts_by_path
 
+
+def _resolve_node_owners(
+    nodes: Mapping[tuple[int, ...], Mapping[str, Any]],
+    units_by_path: Mapping[tuple[int, ...], Mapping[str, Any]],
+) -> dict[tuple[int, ...], tuple[int, ...]]:
     ordered_unit_paths = sorted(units_by_path)
     owner_by_node: dict[tuple[int, ...], tuple[int, ...]] = {}
     for path in nodes:
         if path in units_by_path:
             owner_by_node[path] = path
             continue
-        ancestors = [candidate for candidate in ordered_unit_paths
-                     if len(candidate) < len(path) and path[:len(candidate)] == candidate]
+        ancestors = [
+            candidate for candidate in ordered_unit_paths
+            if len(candidate) < len(path) and path[:len(candidate)] == candidate
+        ]
         if ancestors:
             owner_by_node[path] = max(ancestors, key=len)
             continue
-        descendants = [candidate for candidate in ordered_unit_paths
-                       if len(candidate) > len(path) and candidate[:len(path)] == path]
+        descendants = [
+            candidate for candidate in ordered_unit_paths
+            if len(candidate) > len(path) and candidate[:len(path)] == path
+        ]
         if descendants:
             owner_by_node[path] = min(descendants)
             continue
         raise ValueError(f"TOC node {toc_node_id(nodes[path], path)} has no progress-unit owner")
+    return owner_by_node
+
+
+def _resolve_title_candidates(
+    source_title: str,
+    inventories: Mapping[str, list[dict[str, Any]]],
+) -> tuple[str | None, dict[str, list[dict[str, Any]]] | None, bool]:
+    literal_key = toc_title_match_key(normalize_toc_source_label(source_title, markdown_source=False))
+    literal_matches = {
+        name: [candidate for candidate in inventory if toc_title_match_key(candidate["visible"]) == literal_key]
+        for name, inventory in inventories.items()
+    }
+    if any(literal_matches.values()):
+        unfootnoted = {
+            name: [candidate for candidate in rows if "[^" not in candidate["raw"]]
+            for name, rows in literal_matches.items()
+        }
+        return literal_key, (unfootnoted if any(unfootnoted.values()) else literal_matches), False
+    stripped_key = toc_title_match_key(
+        normalize_toc_source_label(
+            re.sub(
+                r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|(?<=[’'”\")\]])\d+(?=\s|$)",
+                "",
+                source_title,
+                flags=re.IGNORECASE,
+            ),
+            markdown_source=False,
+        )
+    )
+    stripped_matches = {
+        name: [
+            candidate for candidate in inventory
+            if toc_title_match_key(candidate["visible"]) == stripped_key
+            or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == stripped_key
+        ]
+        for name, inventory in inventories.items()
+    }
+    if any(stripped_matches.values()):
+        return stripped_key, stripped_matches, False
+    fn_matches = {
+        name: [
+            candidate for candidate in inventory
+            if "[^" in candidate["raw"]
+            and toc_title_match_key(normalize_toc_source_label(_flatten_markdown_footnotes(candidate["raw"]))) == literal_key
+        ]
+        for name, inventory in inventories.items()
+    }
+    fn_visible_keys = {
+        toc_title_match_key(candidate["visible"])
+        for rows in fn_matches.values() for candidate in rows
+    }
+    if len(fn_visible_keys) == 1:
+        return next(iter(fn_visible_keys)), fn_matches, True
+    exact_matches = {
+        name: [candidate for candidate in inventory if candidate["raw"] == source_title]
+        for name, inventory in inventories.items()
+    }
+    visible_keys = {
+        toc_title_match_key(candidate["visible"])
+        for rows in exact_matches.values() for candidate in rows
+    }
+    if len(visible_keys) == 1:
+        return next(iter(visible_keys)), exact_matches, False
+    return None, None, False
+
+
+def _bind_toc_node_row(
+    path: tuple[int, ...],
+    node: Mapping[str, Any],
+    unit_path: tuple[int, ...],
+    names: list[str],
+    inventories_by_file: Mapping[str, list[dict[str, Any]]],
+    used_candidates: set[tuple[tuple[int, ...], str, int]],
+) -> tuple[str, dict[str, Any]]:
+    node_id = toc_node_id(node, path)
+    source_title = compose_numbered_title(str(node.get("title") or ""), node.get("numbering_label"))
+    explicit_container = node.get("binding_mode") == "container_only"
+    inventories = {name: inventories_by_file[name] for name in names}
+    resolved_key, preferred_matches, flattened_footnote = _resolve_title_candidates(source_title, inventories)
+    matched = {
+        name: [
+            candidate for candidate in inventory
+            if resolved_key is not None
+            and (
+                toc_title_match_key(candidate["visible"]) == resolved_key
+                or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == resolved_key
+            )
+        ]
+        for name, inventory in inventories.items()
+    }
+    candidate_kind = "heading" if any(
+        candidate["kind"] == "heading" for rows in matched.values() for candidate in rows
+    ) else "paragraph"
+    matched = {
+        name: [candidate for candidate in rows if candidate["kind"] == candidate_kind]
+        for name, rows in matched.items()
+    }
+    preferred_by_file: dict[str, list[dict[str, Any]]] | None = None
+    if preferred_matches is not None:
+        preferred_ids = {
+            name: {candidate["candidate_id"] for candidate in rows}
+            for name, rows in preferred_matches.items()
+        }
+        preferred_by_file = {
+            name: [candidate for candidate in rows if candidate["candidate_id"] in preferred_ids.get(name, set())]
+            for name, rows in matched.items()
+        }
+    match_counts = {name: len(rows) for name, rows in matched.items()}
+    match = None
+    occurrence = None
+    if not explicit_container:
+        search_pools = (preferred_by_file, matched) if preferred_by_file is not None else (matched,)
+        for pool in search_pools:
+            for name in names:
+                available = [
+                    candidate for candidate in pool[name]
+                    if (unit_path, name, candidate["candidate_id"]) not in used_candidates
+                ]
+                if available:
+                    match = name
+                    selected = available[0]
+                    used_candidates.add((unit_path, name, selected["candidate_id"]))
+                    occurrence = next(
+                        index for index, candidate in enumerate(matched[name], 1)
+                        if candidate["candidate_id"] == selected["candidate_id"]
+                    )
+                    break
+            if match is not None:
+                break
+    if match is None and not explicit_container:
+        children = node.get("children") or []
+        if (
+            children
+            and isinstance(node.get("start_page"), int)
+            and isinstance(children[0].get("start_page"), int)
+            and node["start_page"] < children[0]["start_page"]
+        ):
+            explicit_container = True
+        else:
+            raise ValueError(f"visible TOC node {node_id} ({source_title!r}) is absent from its owning source unit")
+    owner_file = match or names[0]
+    resolved_visible_title = (
+        matched[match][occurrence - 1]["visible"] if match and occurrence else source_title
+    )
+    row = {
+        "node_id": node_id,
+        "path": path,
+        "source_title": source_title,
+        "expected_visible_title": resolved_visible_title,
+        "flattened_footnote": flattened_footnote,
+        "owner_file": owner_file,
+        "binding_mode": "visible" if match else "container_only",
+        "structural_ancestor": path != unit_path and not (len(path) > len(unit_path) and path[:len(unit_path)] == unit_path),
+        "source_occurrence": occurrence or 0,
+        "source_match_count": match_counts[owner_file],
+        "source_candidate_kind": candidate_kind if match else "container_only",
+    }
+    return owner_file, row
+
+
+def project_toc_ownership(
+    chapters: Any,
+    progress: Mapping[str, Any],
+    source_texts: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    """Project every logical node onto exactly one physical Markdown file.
+
+    Progress units own themselves and all descendants up to another unit.
+    Unowned structural ancestors are assigned to their first source-order
+    descendant unit. Visible labels must occur in source text; only reviewed
+    ``binding_mode: container_only`` nodes may lack one.
+    """
+    identity_errors = validate_toc_node_identities(chapters)
+    if identity_errors:
+        raise ValueError("invalid TOC ownership identities: " + "; ".join(identity_errors))
+    nodes = {path: node for path, node in iter_toc_nodes(chapters)}
+    by_id = {toc_node_id(node, path): path for path, node in nodes.items()}
+    if not nodes:
+        raise ValueError("TOC ownership projection requires logical nodes")
+
+    units_by_path, names_by_path, texts_by_path = _index_progress_units(nodes, by_id, progress, source_texts)
+    owner_by_node = _resolve_node_owners(nodes, units_by_path)
 
     projected: dict[str, dict[str, Any]] = {}
     rows_by_file: dict[str, list[dict[str, Any]]] = {
@@ -537,174 +719,20 @@ def project_toc_ownership(
         for texts in texts_by_path.values()
         for name, text in texts.items()
     }
-
     for path, node in iter_toc_nodes(chapters):
         unit_path = owner_by_node[path]
-        names = names_by_path[unit_path]
-        node_id = toc_node_id(node, path)
-        source_title = compose_numbered_title(
-            str(node.get("title") or ""), node.get("numbering_label")
+        owner_file, row = _bind_toc_node_row(
+            path, node, unit_path, names_by_path[unit_path], inventories_by_file, used_candidates
         )
-        explicit_container = node.get("binding_mode") == "container_only"
-        literal_key = toc_title_match_key(normalize_toc_source_label(source_title, markdown_source=False))
-        inventories = {name: inventories_by_file[name] for name in names}
-        literal_matches = {
-            name: [candidate for candidate in inventory
-                   if toc_title_match_key(candidate["visible"]) == literal_key]
-            for name, inventory in inventories.items()
-        }
-        preferred_matches: dict[str, list[dict[str, Any]]] | None = None
-        flattened_footnote = False
-        if any(literal_matches.values()):
-            resolved_key = literal_key
-            unfootnoted = {
-                name: [candidate for candidate in rows if "[^" not in candidate["raw"]]
-                for name, rows in literal_matches.items()
-            }
-            preferred_matches = unfootnoted if any(unfootnoted.values()) else literal_matches
-        else:
-            stripped_key = toc_title_match_key(
-                normalize_toc_source_label(
-                    re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|(?<=[’'”\")\]])\d+(?=\s|$)", "", source_title, flags=re.IGNORECASE),
-                    markdown_source=False,
-                )
-            )
-            stripped_matches = {
-                name: [
-                    candidate for candidate in inventory
-                    if toc_title_match_key(candidate["visible"]) == stripped_key
-                    or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == stripped_key
-                ]
-                for name, inventory in inventories.items()
-            }
-            if any(stripped_matches.values()):
-                resolved_key = stripped_key
-                preferred_matches = stripped_matches
-            else:
-                # A heading with a footnote marker [^key] may have had its
-                # pre-normalization <sup>label</sup> flattened to label in
-                # toc_tree.json.
-                fn_matches = {
-                    name: [
-                        candidate for candidate in inventory
-                        if "[^" in candidate["raw"]
-                        and toc_title_match_key(
-                            normalize_toc_source_label(_flatten_markdown_footnotes(candidate["raw"]))
-                        ) == literal_key
-                    ]
-                    for name, inventory in inventories.items()
-                }
-                fn_visible_keys = {
-                    toc_title_match_key(candidate["visible"])
-                    for rows in fn_matches.values() for candidate in rows
-                }
-                if len(fn_visible_keys) == 1:
-                    resolved_key = next(iter(fn_visible_keys))
-                    preferred_matches = fn_matches
-                    flattened_footnote = True
-                else:
-                    # A marked legacy TOC label is interpreted as Markdown only when
-                    # the owning source contains that exact raw label.
-                    exact_matches = {
-                        name: [candidate for candidate in inventory if candidate["raw"] == source_title]
-                        for name, inventory in inventories.items()
-                    }
-                    visible_keys = {
-                        toc_title_match_key(candidate["visible"])
-                        for rows in exact_matches.values() for candidate in rows
-                    }
-                    if len(visible_keys) == 1:
-                        resolved_key = next(iter(visible_keys))
-                        preferred_matches = exact_matches
-                    else:
-                        resolved_key = None
-        matched = {
-            name: [candidate for candidate in inventory
-                   if resolved_key is not None
-                   and (
-                       toc_title_match_key(candidate["visible"]) == resolved_key
-                       or toc_title_match_key(normalize_toc_source_label(re.sub(r"<sup\b[^>]*>(?:\[\s*\d+\s*\]|\d+)</sup>|\[\^[^\]\s]+\]", "", candidate["raw"], flags=re.IGNORECASE))) == resolved_key
-                   )]
-            for name, inventory in inventories.items()
-        }
-        candidate_kind = "heading" if any(
-            candidate["kind"] == "heading" for rows in matched.values() for candidate in rows
-        ) else "paragraph"
-        matched = {
-            name: [candidate for candidate in rows if candidate["kind"] == candidate_kind]
-            for name, rows in matched.items()
-        }
-        preferred_by_file: dict[str, list[dict[str, Any]]] | None = None
-        if preferred_matches is not None:
-            preferred_ids = {
-                name: {candidate["candidate_id"] for candidate in rows}
-                for name, rows in preferred_matches.items()
-            }
-            preferred_by_file = {
-                name: [
-                    candidate for candidate in rows
-                    if candidate["candidate_id"] in preferred_ids.get(name, set())
-                ]
-                for name, rows in matched.items()
-            }
-        match_counts = {name: len(rows) for name, rows in matched.items()}
-        # An explicit container owns a navigation position, not a source-title
-        # occurrence. Leave matching candidates available to visible nodes.
-        match = None
-        occurrence = None
-        if not explicit_container:
-            search_pools = (preferred_by_file, matched) if preferred_by_file is not None else (matched,)
-            for pool in search_pools:
-                for name in names:
-                    available = [candidate for candidate in pool[name]
-                                 if (unit_path, name, candidate["candidate_id"]) not in used_candidates]
-                    if available:
-                        match = name
-                        selected = available[0]
-                        used_candidates.add((unit_path, name, selected["candidate_id"]))
-                        occurrence = next(
-                            index for index, candidate in enumerate(matched[name], 1)
-                            if candidate["candidate_id"] == selected["candidate_id"]
-                        )
-                        break
-                if match is not None:
-                    break
-        if match is None and not explicit_container:
-            children = node.get("children") or []
-            if (
-                children
-                and isinstance(node.get("start_page"), int)
-                and isinstance(children[0].get("start_page"), int)
-                and node["start_page"] < children[0]["start_page"]
-            ):
-                explicit_container = True
-            else:
-                raise ValueError(f"visible TOC node {node_id} ({source_title!r}) is absent from its owning source unit")
-        owner_file = match or names[0]
-        resolved_visible_title = (
-            matched[match][occurrence - 1]["visible"] if match and occurrence
-            else source_title
-        )
-        row = {
-            "node_id": node_id,
-            "path": path,
-            "source_title": source_title,
-            "expected_visible_title": resolved_visible_title,
-            "flattened_footnote": flattened_footnote,
-            "owner_file": owner_file,
-            "binding_mode": "visible" if match else "container_only",
-            "structural_ancestor": path != unit_path and not (len(path) > len(unit_path) and path[:len(unit_path)] == unit_path),
-            "source_occurrence": occurrence or 0,
-            "source_match_count": match_counts[owner_file],
-            "source_candidate_kind": candidate_kind if match else "container_only",
-        }
         rows_by_file[owner_file].append(row)
 
     for unit_path, names in names_by_path.items():
         unit_id = toc_node_id(nodes[unit_path], unit_path)
         for name in names:
-            unit_row = next((row for row in rows_by_file[name]
-                             if row["node_id"] == unit_id and row["path"] == unit_path), None)
+            unit_row = next(
+                (row for row in rows_by_file[name] if row["node_id"] == unit_id and row["path"] == unit_path),
+                None,
+            )
             projected[name] = {
                 "unit_node_id": unit_id,
                 "unit_path": unit_path,

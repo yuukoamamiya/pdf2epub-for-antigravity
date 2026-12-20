@@ -23,8 +23,8 @@ from pdf2epub.pipeline_policy import PipelinePolicy
 class _VisibleHTML(HTMLParser):
     """Extract visible XHTML text, omitting comments, attributes and code-like nodes."""
 
-    HIDDEN = {"script", "style", "code", "pre", "rt", "rp"}
-    BLOCK = {"address", "article", "aside", "blockquote", "br", "div", "dl", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "section", "table", "td", "th", "tr", "ul"}
+    HIDDEN = frozenset({"script", "style", "code", "pre", "rt", "rp"})
+    BLOCK = frozenset({"address", "article", "aside", "blockquote", "br", "div", "dl", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "section", "table", "td", "th", "tr", "ul"})
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -93,28 +93,13 @@ def _manifest(output_dir: Path, task: str) -> dict[str, Any]:
     return value
 
 
-def validate_dynamic_terminology_units(
+def _validate_dynamic_manifest_contract(
     output_dir: Path,
-    *,
     task: str,
     source_dir: Path,
     target_dir: Path,
     config: Mapping[str, Any],
-    selected_files: Iterable[str] | None = None,
-    authoritative_files: Iterable[str] | None = None,
-) -> dict[str, Any]:
-    """Validate frozen/current memory context and existing-target reviews.
-
-    This function is intentionally read-only. It returns per-file attestations
-    and errors; callers must gate validated-copy creation and receipt writes on
-    ``all_passed``. Disabled or absent configuration leaves legacy workflows
-    unchanged.
-    """
-    if not PipelinePolicy.from_config(config).dynamic_terminology_enabled:
-        return {"enabled": False, "valid": True, "files": {}, "errors": []}
-    output_dir = Path(output_dir).resolve()
-    source_dir = _confined(output_dir, source_dir, "source directory")
-    target_dir = _confined(output_dir, target_dir, "target directory")
+) -> tuple[Mapping[str, Any], Mapping[str, Any], str, str, str, Mapping[str, Any], Mapping[str, Any], Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]:
     manifest = _manifest(output_dir, task)
     dynamic_manifest = manifest.get("dynamic_terminology")
     if not isinstance(dynamic_manifest, Mapping) or dynamic_manifest.get("schema_version") != 1 or dynamic_manifest.get("enabled") is not True:
@@ -125,7 +110,6 @@ def validate_dynamic_terminology_units(
         raise ValueError("source directory differs from authoritative task manifest")
     if _confined(output_dir, manifest["target_dir"], "manifest target directory") != target_dir:
         raise ValueError("target directory differs from authoritative task manifest")
-    policy = config.get("translation", {}) or {}
     source_language = manifest.get("source_language")
     target_language = manifest.get("target_language")
     if not isinstance(source_language, str) or not source_language.strip() or not isinstance(target_language, str) or not target_language.strip():
@@ -162,6 +146,157 @@ def validate_dynamic_terminology_units(
         json.dumps(preexisting_targets, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest():
         raise ValueError("preexisting target inventory hash is missing or stale")
+    return (
+        manifest, dynamic_manifest, source_language, target_language, book_id,
+        chapter_groups, source_inventory, unit_contexts, unit_context_hashes, base_contexts,
+    )
+
+
+def _validate_prepared_unit_context(
+    output_dir: Path,
+    source: Path,
+    name: str,
+    source_hash: str,
+    source_language: str,
+    target_language: str,
+    unit_contexts: Mapping[str, Any],
+    unit_context_hashes: Mapping[str, Any],
+    projection: Mapping[str, Any],
+    errors: list[str],
+) -> None:
+    prepared_rel = unit_contexts.get(name)
+    if not prepared_rel:
+        errors.append(located_reason(
+            source,
+            reason="prepared terminology unit context is missing",
+            details=f"file={name} manifest_sha=missing source_sha={source_hash}",
+            recovery="run translate --resume",
+        ))
+        return
+    prepared_path = _confined(output_dir, prepared_rel, "prepared unit context")
+    prepared_bytes = prepared_path.read_bytes()
+    expected_context_hash = unit_context_hashes.get(name)
+    actual_context_hash = hashlib.sha256(prepared_bytes).hexdigest()
+    if expected_context_hash != actual_context_hash:
+        errors.append(located_reason(
+            prepared_path,
+            reason="prepared unit context hash is stale or missing",
+            details=(
+                f"file={name} manifest_sha={expected_context_hash or 'missing'} "
+                f"source_sha={actual_context_hash}"
+            ),
+            recovery="run translate --resume",
+        ))
+    prepared = json.loads(prepared_bytes.decode("utf-8"))
+    if not isinstance(prepared, dict) or prepared.get("schema_version") != 1 or not isinstance(prepared.get("entries"), list):
+        errors.append(located_reason(
+            prepared_path,
+            reason="prepared dynamic terminology context has unsupported schema",
+            details=f"file={name} manifest_sha={expected_context_hash or 'missing'}",
+            recovery="run translate --resume",
+        ))
+    elif prepared.get("source_file") != name or prepared.get("language_pair") != {"source": source_language, "target": target_language}:
+        errors.append(located_reason(
+            prepared_path,
+            reason="prepared unit context identity or language pair does not match this task",
+            details=f"file={name} manifest_sha={expected_context_hash or 'missing'}",
+            recovery="run translate --resume",
+        ))
+    elif prepared["entries"] != projection["entries"]:
+        errors.append(located_reason(
+            prepared_path,
+            reason="effective terminology changed since handoff",
+            details=(
+                f"file={name} manifest_sha={expected_context_hash or 'missing'} "
+                f"source_sha={actual_context_hash}"
+            ),
+            recovery="run translate --resume",
+        ))
+
+
+def _validate_target_consistency(
+    target: Path,
+    name: str,
+    task: str,
+    source_hash: str,
+    target_hash: str,
+    source_language: str,
+    target_language: str,
+    chapter_groups: Mapping[str, Any],
+    projection: Mapping[str, Any],
+    published_inventory: Mapping[str, Any],
+    inventory_complete: bool,
+    lineage: Mapping[str, Any],
+    errors: list[str],
+) -> None:
+    target_text = target.read_text(encoding="utf-8")
+    for entry in projection["memory_entries"]:
+        # The dynamic projection contains only entries that matched
+        # the source through the shared glossary selector. Do not
+        # repeat matching with a second parser here: renderer
+        # inline boundaries can differ while the target obligation
+        # remains attached to this prepared effective projection.
+        if not _target_has_term(target_text, entry, task):
+            errors.append(f"required memory target term is missing for source form {entry.get('source')!r}")
+    publication_rows = published_inventory.get(name, [])
+    has_effective_memory_hit = bool(projection["memory_entries"])
+    if has_effective_memory_hit and not inventory_complete:
+        errors.append("published target inventory is incomplete; refusing to classify this target as new")
+    current_scope = {"kind": "chapter", "id": next((c for c, fs in chapter_groups.items() if name in fs), None)}
+    review_required = has_effective_memory_hit and any(
+        row.get("review_required_change") is True
+        and row.get("projection_before_sha256") != row.get("projection_after_sha256")
+        and row.get("projection_after_sha256", row.get("approved_projection_sha256")) == projection["projection_sha256"]
+        and row.get("scope") == current_scope
+        for row in publication_rows
+    )
+    reviews = [
+        row for row in lineage.get(name, [])
+        if row.get("source_sha256") == source_hash
+        and row.get("target_sha256") == target_hash
+        and row.get("scope") == current_scope
+        and row.get("language_pair") == {"source": source_language, "target": target_language}
+        and row.get("approved_projection_sha256", row.get("effective_projection_sha256")) == projection["projection_sha256"]
+    ]
+    review = reviews[0] if reviews else None
+    historical_block = any(
+        row.get("decision") == "retranslate_required"
+        and row.get("scope") == current_scope
+        and row.get("language_pair") == {"source": source_language, "target": target_language}
+        for row in lineage.get(name, [])
+    ) and has_effective_memory_hit
+    if historical_block and (review is None or review.get("decision") != "consistent"):
+        errors.append("existing target has an unresolved retranslate_required review; a current consistency review is required")
+    elif review_required and (review is None or review.get("decision") != "consistent"):
+        errors.append("existing target lacks consistency review bound to current source, target, scope, language, and effective projection")
+
+
+def validate_dynamic_terminology_units(
+    output_dir: Path,
+    *,
+    task: str,
+    source_dir: Path,
+    target_dir: Path,
+    config: Mapping[str, Any],
+    selected_files: Iterable[str] | None = None,
+    authoritative_files: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Validate frozen/current memory context and existing-target reviews.
+
+    This function is intentionally read-only. It returns per-file attestations
+    and errors; callers must gate validated-copy creation and receipt writes on
+    ``all_passed``. Disabled or absent configuration leaves legacy workflows
+    unchanged.
+    """
+    if not PipelinePolicy.from_config(config).dynamic_terminology_enabled:
+        return {"enabled": False, "valid": True, "files": {}, "errors": []}
+    output_dir = Path(output_dir).resolve()
+    source_dir = _confined(output_dir, source_dir, "source directory")
+    target_dir = _confined(output_dir, target_dir, "target directory")
+    (
+        _manifest_data, _dynamic_manifest, source_language, target_language, book_id,
+        chapter_groups, source_inventory, unit_contexts, unit_context_hashes, base_contexts,
+    ) = _validate_dynamic_manifest_contract(output_dir, task, source_dir, target_dir, config)
     lineage = affected_target_consistency_state(
         output_dir, book_id=book_id, source_language=source_language, target_language=target_language,
     )
@@ -228,63 +363,16 @@ def validate_dynamic_terminology_units(
                     details=f"file={name} manifest_sha={source_inventory.get(name) or 'missing'} source_sha={source_hash}",
                     recovery="run translate --resume",
                 ))
-            base_path = None
-            rel = base_contexts.get(name)
-            if rel:
-                base_path = _confined(output_dir, rel, "static unit context")
+            base_path = _confined(output_dir, base_contexts[name], "static unit context") if base_contexts.get(name) else None
             projection = current_effective_projection(
                 output_dir, task, source_dir, name, book_id=book_id,
                 source_language=source_language, target_language=target_language,
                 chapter_groups=chapter_groups, base_context_path=base_path,
             )
-            prepared_rel = unit_contexts.get(name)
-            if not prepared_rel:
-                errors.append(located_reason(
-                    source,
-                    reason="prepared terminology unit context is missing",
-                    details=f"file={name} manifest_sha=missing source_sha={source_hash}",
-                    recovery="run translate --resume",
-                ))
-            else:
-                prepared_path = _confined(output_dir, prepared_rel, "prepared unit context")
-                prepared_bytes = prepared_path.read_bytes()
-                expected_context_hash = unit_context_hashes.get(name)
-                actual_context_hash = hashlib.sha256(prepared_bytes).hexdigest()
-                if expected_context_hash != actual_context_hash:
-                    errors.append(located_reason(
-                        prepared_path,
-                        reason="prepared unit context hash is stale or missing",
-                        details=(
-                            f"file={name} manifest_sha={expected_context_hash or 'missing'} "
-                            f"source_sha={actual_context_hash}"
-                        ),
-                        recovery="run translate --resume",
-                    ))
-                prepared = json.loads(prepared_bytes.decode("utf-8"))
-                if not isinstance(prepared, dict) or prepared.get("schema_version") != 1 or not isinstance(prepared.get("entries"), list):
-                    errors.append(located_reason(
-                        prepared_path,
-                        reason="prepared dynamic terminology context has unsupported schema",
-                        details=f"file={name} manifest_sha={expected_context_hash or 'missing'}",
-                        recovery="run translate --resume",
-                    ))
-                elif prepared.get("source_file") != name or prepared.get("language_pair") != {"source": source_language, "target": target_language}:
-                    errors.append(located_reason(
-                        prepared_path,
-                        reason="prepared unit context identity or language pair does not match this task",
-                        details=f"file={name} manifest_sha={expected_context_hash or 'missing'}",
-                        recovery="run translate --resume",
-                    ))
-                elif prepared["entries"] != projection["entries"]:
-                    errors.append(located_reason(
-                        prepared_path,
-                        reason="effective terminology changed since handoff",
-                        details=(
-                            f"file={name} manifest_sha={expected_context_hash or 'missing'} "
-                            f"source_sha={actual_context_hash}"
-                        ),
-                        recovery="run translate --resume",
-                    ))
+            _validate_prepared_unit_context(
+                output_dir, source, name, source_hash, source_language, target_language,
+                unit_contexts, unit_context_hashes, projection, errors,
+            )
             target_hash = _sha_file(target) if target.is_file() else None
             attestation = {
                 "source_sha256": source_hash,
@@ -294,46 +382,10 @@ def validate_dynamic_terminology_units(
                 "prepared_unit_context_sha256": unit_context_hashes.get(name),
             }
             if target_hash:
-                target_text = target.read_text(encoding="utf-8")
-                for entry in projection["memory_entries"]:
-                    # The dynamic projection contains only entries that matched
-                    # the source through the shared glossary selector. Do not
-                    # repeat matching with a second parser here: renderer
-                    # inline boundaries can differ while the target obligation
-                    # remains attached to this prepared effective projection.
-                    if not _target_has_term(target_text, entry, task):
-                        errors.append(f"required memory target term is missing for source form {entry.get('source')!r}")
-                publication_rows = published_inventory.get(name, [])
-                has_effective_memory_hit = bool(projection["memory_entries"])
-                if has_effective_memory_hit and not inventory_complete:
-                    errors.append("published target inventory is incomplete; refusing to classify this target as new")
-                current_scope = {"kind": "chapter", "id": next((c for c, fs in chapter_groups.items() if name in fs), None)}
-                review_required = has_effective_memory_hit and any(
-                    row.get("review_required_change") is True
-                    and row.get("projection_before_sha256") != row.get("projection_after_sha256")
-                    and row.get("projection_after_sha256", row.get("approved_projection_sha256")) == projection["projection_sha256"]
-                    and row.get("scope") == current_scope
-                    for row in publication_rows
+                _validate_target_consistency(
+                    target, name, task, source_hash, target_hash, source_language, target_language,
+                    chapter_groups, projection, published_inventory, inventory_complete, lineage, errors,
                 )
-                reviews = [
-                    row for row in lineage.get(name, [])
-                    if row.get("source_sha256") == source_hash
-                    and row.get("target_sha256") == target_hash
-                    and row.get("scope") == current_scope
-                    and row.get("language_pair") == {"source": source_language, "target": target_language}
-                    and row.get("approved_projection_sha256", row.get("effective_projection_sha256")) == projection["projection_sha256"]
-                ]
-                review = reviews[0] if reviews else None
-                historical_block = any(
-                    row.get("decision") == "retranslate_required"
-                    and row.get("scope") == current_scope
-                    and row.get("language_pair") == {"source": source_language, "target": target_language}
-                    for row in lineage.get(name, [])
-                ) and has_effective_memory_hit
-                if historical_block and (review is None or review.get("decision") != "consistent"):
-                    errors.append("existing target has an unresolved retranslate_required review; a current consistency review is required")
-                elif review_required and (review is None or review.get("decision") != "consistent"):
-                    errors.append("existing target lacks consistency review bound to current source, target, scope, language, and effective projection")
             files[name] = {**attestation, "valid": not errors, "errors": errors}
         except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError, KeyError) as exc:
             errors.append(str(exc))

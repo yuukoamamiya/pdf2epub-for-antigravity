@@ -31,44 +31,15 @@ from .footnote_source import load_footnote_source_snapshot
 
 # Version 10 binds normalized output to the compiled effective decision set.
 FOOTNOTE_NORMALIZATION_SCHEMA_VERSION = 10
-def footnote_normalization_status(
+def _check_audit_and_evidence_freshness(
     output_dir: Path,
-    config: Optional[Mapping[str, Any]] = None,
-) -> dict[str, Any]:
-    """Explain whether derived chapter-end source still matches its inputs."""
-    output_dir = Path(output_dir)
-    failures: list[dict[str, str]] = []
-
-    def fail(code: str, detail: str) -> None:
-        failures.append({"code": code, "detail": detail})
-
-    try:
-        report = _load_json(
-            output_dir / "footnote_normalization.json",
-            "footnote_normalization.json",
-        )
-        validation = _load_json(
-            output_dir / "footnote_decision_validation.json",
-            "footnote_decision_validation.json",
-        )
-        candidate_report = _load_json(
-            output_dir / "footnote_candidates.json",
-            "footnote_candidates.json",
-        )
-        audit_report = _load_json(
-            output_dir / "footnote_result_audit.json",
-            "footnote_result_audit.json",
-        )
-    except (OSError, UnicodeError, ValueError, TypeError) as exc:
-        fail("checkpoint_missing_or_invalid", str(exc))
-        return {
-            "current": False,
-            "status": "stale",
-            "failures": failures,
-            "detail": "footnote normalization checkpoint is missing or invalid; "
-            "run footnote-prepare, footnote-validate, and footnote-apply",
-        }
-
+    report: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    candidate_report: Mapping[str, Any],
+    audit_report: Mapping[str, Any],
+    config: Optional[Mapping[str, Any]],
+    fail,
+) -> str | None:
     if report.get("schema_version") != FOOTNOTE_NORMALIZATION_SCHEMA_VERSION:
         fail(
             "normalization_schema_mismatch",
@@ -191,6 +162,16 @@ def footnote_normalization_status(
             "image-backed footnote continuation review is missing or stale: "
             + "; ".join(continuation_errors[:5]),
         )
+    return validation_candidate_hash
+
+
+def _check_mode_consistency(
+    output_dir: Path,
+    report: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    config: Optional[Mapping[str, Any]],
+    fail,
+) -> bool:
     report_mode = str(report.get("ocr_evidence_mode") or "single_ocr")
     validation_mode = str(validation.get("ocr_evidence_mode") or report_mode)
     if report_mode != validation_mode:
@@ -219,12 +200,7 @@ def footnote_normalization_status(
             configured_mode = pdf_evidence_mode(output_dir, config)
         except ValueError as exc:
             fail("invalid_evidence_metadata", str(exc))
-            return {
-                "current": False,
-                "status": "stale",
-                "failures": failures,
-                "detail": "footnote evidence metadata is invalid; rerun OCR and footnote preparation",
-            }
+            return False
         if report_mode != configured_mode:
             fail(
                 "configured_evidence_mode_mismatch",
@@ -258,6 +234,18 @@ def footnote_normalization_status(
                 f"{recorded_configured}, but configuration now resolves "
                 f"{resolution['configured']}",
             )
+    return True
+
+
+def _check_normalized_artifacts_and_decisions(
+    output_dir: Path,
+    report: Mapping[str, Any],
+    validation: Mapping[str, Any],
+    candidate_report: Mapping[str, Any],
+    audit_report: Mapping[str, Any],
+    validation_candidate_hash: str | None,
+    fail,
+) -> None:
     source_dir = output_dir / "ocr_markdown"
     target_dir = output_dir / "footnote_normalized"
     source_names = set(markdown_inventory(source_dir))
@@ -270,22 +258,11 @@ def footnote_normalization_status(
             f"ocr_markdown: {', '.join(extra_files[:20])}",
         )
     if report.get("source_sha256") != markdown_inventory(source_dir):
-        fail(
-            "source_markdown_changed",
-            "ocr_markdown changed after footnote normalization",
-        )
+        fail("source_markdown_changed", "ocr_markdown changed after footnote normalization")
     if report.get("target_sha256") != markdown_inventory(target_dir):
-        fail(
-            "normalized_output_changed",
-            "footnote_normalized changed after footnote normalization",
-        )
-    if report.get("candidate_report_sha256") != sha256_file(
-        output_dir / "footnote_candidates.json"
-    ):
-        fail(
-            "candidate_report_stale",
-            "footnote_candidates.json changed after footnote-apply",
-        )
+        fail("normalized_output_changed", "footnote_normalized changed after footnote normalization")
+    if report.get("candidate_report_sha256") != sha256_file(output_dir / "footnote_candidates.json"):
+        fail("candidate_report_stale", "footnote_candidates.json changed after footnote-apply")
     if report.get("result_audit_version") != audit_report.get("schema_version"):
         fail("result_audit_version_mismatch", "normalization receipt uses a different result audit version")
     if validation_candidate_hash != sha256_file(output_dir / "footnote_candidates.json"):
@@ -340,49 +317,29 @@ def footnote_normalization_status(
             )
     except (OSError, UnicodeError, ValueError, TypeError, KeyError) as exc:
         fail("effective_decisions_unavailable", f"could not verify effective footnote decisions: {exc}")
-    if report.get("decision_validation_sha256") != sha256_file(
-        output_dir / "footnote_decision_validation.json"
-    ):
-        fail(
-            "decision_validation_stale",
-            "footnote_decision_validation.json changed after footnote-apply",
-        )
+    if report.get("decision_validation_sha256") != sha256_file(output_dir / "footnote_decision_validation.json"):
+        fail("decision_validation_stale", "footnote_decision_validation.json changed after footnote-apply")
     for field, filename, code in (
-        (
-            "endnote_definition_ambiguities_sha256",
-            "endnote_definition_ambiguities.json",
-            "endnote_definition_ambiguities_stale",
-        ),
-        (
-            "endnote_definition_decisions_sha256",
-            "endnote_definition_decisions.json",
-            "endnote_definition_decisions_stale",
-        ),
+        ("endnote_definition_ambiguities_sha256", "endnote_definition_ambiguities.json", "endnote_definition_ambiguities_stale"),
+        ("endnote_definition_decisions_sha256", "endnote_definition_decisions.json", "endnote_definition_decisions_stale"),
     ):
         expected = report.get(field)
         if not expected:
             continue
         path = output_dir / filename
         if not path.is_file() or expected != sha256_file(path):
-            fail(
-                code,
-                f"{filename} is missing or changed after endnote definition review",
-            )
+            fail(code, f"{filename} is missing or changed after endnote definition review")
     tree_progress_path = output_dir / "ocr_markdown" / "tree_progress.json"
     expected_tree_progress_hash = report.get("tree_progress_sha256")
     if expected_tree_progress_hash and (
         not tree_progress_path.is_file()
         or expected_tree_progress_hash != sha256_file(tree_progress_path)
     ):
-        fail(
-            "tree_progress_stale",
-            "tree_progress.json changed after footnote normalization",
-        )
+        fail("tree_progress_stale", "tree_progress.json changed after footnote normalization")
     endnotes = report.get("endnotes")
     if (
         isinstance(endnotes, Mapping)
-        and str(endnotes.get("scope_mode") or "").strip().lower()
-        == "per_chapter"
+        and str(endnotes.get("scope_mode") or "").strip().lower() == "per_chapter"
     ):
         toc_tree_path = output_dir / "toc_tree.json"
         expected_toc_hash = report.get("toc_tree_sha256")
@@ -393,9 +350,49 @@ def footnote_normalization_status(
         ):
             fail(
                 "toc_tree_stale",
-                "toc_tree.json is missing or changed after scoped endnote "
-                "normalization",
+                "toc_tree.json is missing or changed after scoped endnote normalization",
             )
+
+
+def footnote_normalization_status(
+    output_dir: Path,
+    config: Optional[Mapping[str, Any]] = None,
+) -> dict[str, Any]:
+    """Explain whether derived chapter-end source still matches its inputs."""
+    output_dir = Path(output_dir)
+    failures: list[dict[str, str]] = []
+
+    def fail(code: str, detail: str) -> None:
+        failures.append({"code": code, "detail": detail})
+
+    try:
+        report = _load_json(output_dir / "footnote_normalization.json", "footnote_normalization.json")
+        validation = _load_json(output_dir / "footnote_decision_validation.json", "footnote_decision_validation.json")
+        candidate_report = _load_json(output_dir / "footnote_candidates.json", "footnote_candidates.json")
+        audit_report = _load_json(output_dir / "footnote_result_audit.json", "footnote_result_audit.json")
+    except (OSError, UnicodeError, ValueError, TypeError) as exc:
+        fail("checkpoint_missing_or_invalid", str(exc))
+        return {
+            "current": False,
+            "status": "stale",
+            "failures": failures,
+            "detail": "footnote normalization checkpoint is missing or invalid; "
+            "run footnote-prepare, footnote-validate, and footnote-apply",
+        }
+
+    validation_candidate_hash = _check_audit_and_evidence_freshness(
+        output_dir, report, validation, candidate_report, audit_report, config, fail
+    )
+    if not _check_mode_consistency(output_dir, report, validation, config, fail):
+        return {
+            "current": False,
+            "status": "stale",
+            "failures": failures,
+            "detail": "footnote evidence metadata is invalid; rerun OCR and footnote preparation",
+        }
+    _check_normalized_artifacts_and_decisions(
+        output_dir, report, validation, candidate_report, audit_report, validation_candidate_hash, fail
+    )
 
     current = not failures
     if current:
