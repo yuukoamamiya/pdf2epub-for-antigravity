@@ -829,6 +829,11 @@ def _register_entity_commands(subparsers) -> None:
     )
     entity_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.entities", "extract_entities_command"))
 
+    aggregate = subparsers.add_parser(
+        "extract-entities-aggregate", help="Validate entity proposals and prepare the final reviewer hand-off"
+    )
+    aggregate.set_defaults(func=_lazy_handler("pdf2epub.commands.entities", "extract_entities_aggregate_command"))
+
     entity_validate_parser = subparsers.add_parser(
         "extract-entities-validate",
         help="Validate entity JSON written by a Subagent",

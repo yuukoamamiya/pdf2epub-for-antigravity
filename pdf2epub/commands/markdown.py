@@ -307,6 +307,10 @@ def _prepare_task_source(
             )
         else:
             rules.append(
+                "Use match_context and disambiguation to decide whether a name denotes a work or a concept. "
+                "Apply a fixed work title only to mentions of the work. Italics alone are inconclusive."
+            )
+            rules.append(
                 "Read the chapter-scoped terminology context before translating. It contains only entries matched in this chapter. Use `usage: fixed_name` entries (people, places, organizations, book/work titles, and other fixed proper names) consistently across every assigned unit; treat `usage: term_reference` entries (all conceptual terms) as high-weight contextual references and adapt wording to fit the surrounding context. Full entity and domain snapshots are audit-only; consult them only to resolve an explicit context gap or conflict, not as routine input. Do not modify any context file."
             )
         if glossary_bundle and glossary_bundle.rules:

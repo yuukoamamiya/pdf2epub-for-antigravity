@@ -717,7 +717,6 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
         "baseline_origin": (old_baseline or {}).get("origin", "none"),
         "output_file": "translation_entities.json", "template_file": "translation_entities.template.json",
     }
-    atomic_write_json(output_dir / "entity_subagent_manifest.json", manifest)
     context_files = _write_bounded_contexts(output_dir, source_dir, names, pending, removed)
     manifest["assigned_files"] = pending
     manifest["context_files"] = context_files
@@ -725,7 +724,20 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
         path: sha256_file(output_dir / path)
         for paths in context_files.values() for path in paths
     }
+    from .entity_shards import prepare_shards
+
+    prepare_shards(output_dir, manifest, config, book_title)
     atomic_write_json(output_dir / "entity_subagent_manifest.json", manifest)
+    if manifest.get("worker_handoffs"):
+        instructions = (
+            "Operator only: use dispatch-plan --task extract-entities and give each worker only "
+            "its scoped prompt and manifest. After all proposals are complete run extract-entities-aggregate. "
+            "Give entity_aggregate_prompt.md and entity_aggregate_manifest.json to a fresh reviewer. "
+            "Then run extract-entities-validate. Never dispatch the entire pending inventory.\n"
+        )
+        atomic_write_text(output_dir / "entity_subagent_prompt.md", instructions)
+        logger.info(instructions)
+        return output_dir / "translation_entities.json"
     prompt = create_entity_extraction_prompt(book_title, (source_language, target_language), pending_files=pending,
                                               context_files=[path for paths in context_files.values() for path in paths],
                                               removed_files=removed,

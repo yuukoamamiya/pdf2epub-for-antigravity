@@ -61,6 +61,7 @@ def test_command_registry_registers_every_workflow_command():
         "dispatch-resume",
         "dispatch-plan",
         "extract-entities",
+        "extract-entities-aggregate",
         "extract-entities-validate",
         "footnote-apply",
         "footnote-prepare",

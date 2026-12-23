@@ -209,6 +209,10 @@ Use this shape:
 }}
 
 For each entity include non-empty `original` and `suggested_translation` fields.
+When a work title and a concept have the same original spelling, keep that
+spelling in both entries. Set match_context to "work" in works and "concept"
+in terms, with a non-empty disambiguation hint for each. Do not use aliases
+to bypass a conflict. Italics alone do not establish the intended sense.
 When applicable, also include aliases or variants for source-language forms,
 along with a reading, romanization, category, and short description. Keep
 aliases and variants as arrays of non-empty strings. For ambiguous two-letter
@@ -245,7 +249,7 @@ def validate_entities(
     if not isinstance(data, dict):
         return ["translation_entities.json must contain an object"]
     errors: List[str] = []
-    seen_forms: Dict[str, tuple[str, str, str]] = {}
+    seen_forms: dict[str, list[tuple[str, str, str, str | None]]] = {}
     if data.get("schema_version", 1) != 1:
         errors.append("schema_version must be 1")
     metadata = data.get("metadata")
@@ -286,6 +290,13 @@ def validate_entities(
                     errors.append(f"{path}.{field} must be a non-empty string")
             original = entity.get("original")
             target = entity.get("suggested_translation")
+            context = entity.get("match_context")
+            if "match_context" in entity or "disambiguation" in entity:
+                expected = {"works": "work", "terms": "concept"}.get(collection)
+                hint = entity.get("disambiguation")
+                if not expected or context != expected or not isinstance(hint, str) or not hint.strip():
+                    errors.append(f"{path} requires a valid match_context and non-empty disambiguation")
+                    context = None
             if "allow_short" in entity and not isinstance(entity["allow_short"], bool):
                 errors.append(f"{path}.allow_short must be a boolean")
             valid_forms = []
@@ -315,14 +326,19 @@ def validate_entities(
                             unicodedata.normalize("NFKC", form),
                         ).casefold().split()
                     )
-                    previous = seen_forms.get(key)
-                    if previous and previous[1] != target_value:
+                    previous = seen_forms.setdefault(key, [])
+                    for prior_path, prior_target, prior_field, prior_context in previous:
+                        if prior_target == target_value:
+                            continue
+                        if (field == prior_field == "original"
+                                and {context, prior_context} == {"work", "concept"}):
+                            continue
                         errors.append(
-                            f"{path}.{field} conflicts with {previous[0]}: "
-                            f"{form!r} maps to {previous[1]!r} and {target_value!r}"
+                            f"{path}.{field} conflicts with {prior_path}: "
+                            f"{form!r} maps to {prior_target!r} and {target_value!r}"
                         )
-                    else:
-                        seen_forms[key] = (path, target_value, field)
+                        break
+                    previous.append((path, target_value, field, context))
     return errors
 
 

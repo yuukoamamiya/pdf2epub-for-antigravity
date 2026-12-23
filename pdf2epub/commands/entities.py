@@ -78,6 +78,23 @@ def extract_entities_command(args):
     return 0
 
 
+def extract_entities_aggregate_command(args):
+    """Verify every scoped proposal and prepare the independent review task."""
+    from pdf2epub.entity_shards import prepare_aggregate
+
+    context = load_book_context(args, "extract-entities-aggregate")
+    if context is None:
+        return 1
+    try:
+        aggregate = prepare_aggregate(context.output_dir)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.error("Cannot prepare the entity review: {}", exc)
+        return 1
+    logger.info("Checked {} proposals. Assign entity_aggregate_prompt.md to a fresh reviewer.",
+                len(aggregate["proposal_sha256"]))
+    return 0
+
+
 def extract_entities_validate_command(args):
     """Validate the optional entity JSON written by a workspace Subagent."""
     from pdf2epub.entity_extractor import validate_entities
@@ -137,6 +154,9 @@ def extract_entities_validate_command(args):
                     if manifest.get("mode") in {"incremental_review", "bootstrap"} and metadata.get("extraction_complete") is not True:
                         errors.append("metadata.extraction_complete must be true after entity review")
                     if not errors and isinstance(data, dict):
+                        from pdf2epub.entity_shards import check_aggregate
+
+                        check_aggregate(entity_path.parent, manifest, data)
                         accepted = _load_accepted_entities(entity_path.parent, baseline)
                         if accepted is not None:
                             from pdf2epub.entity_extractor import preserve_completed_entries
@@ -147,7 +167,7 @@ def extract_entities_validate_command(args):
                             )
         except ValueError as exc:
             errors.append(str(exc))
-        except (OSError, json.JSONDecodeError, TypeError):
+        except (OSError, TypeError, KeyError, AttributeError):
             errors.append("invalid entity_subagent_manifest.json")
     else:
         errors.append("entity_subagent_manifest.json is missing")

@@ -63,8 +63,9 @@ def _dispatch_plan(args: Any) -> int:
     context = _context(args)
     if context is None:
         return 2
+    manifest_task = "entity" if args.task == "extract-entities" else args.task
     manifest_path = _inside_output(
-        context.output_dir, context.output_dir / f"{args.task}_subagent_manifest.json"
+        context.output_dir, context.output_dir / f"{manifest_task}_subagent_manifest.json"
     )
     if not manifest_path.is_file():
         raise ValueError(
@@ -114,6 +115,11 @@ def _dispatch_plan(args: Any) -> int:
                         {
                             "worker_id": worker_id,
                             "prompt": (handoffs.get(worker_id) or {}).get("prompt"),
+                            **{
+                                key: handoffs[worker_id][key]
+                                for key in ("candidate_count", "image_count", "manifest", "status", "output_file")
+                                if key in handoffs.get(worker_id, {})
+                            },
                             "assigned_files": list(
                                 (handoffs.get(worker_id) or {}).get("assigned_files") or []
                             ),
@@ -144,6 +150,8 @@ def _dispatch_plan(args: Any) -> int:
             handoff = handoffs.get(worker_id) or {}
             print(f"  {worker_id}")
             print(f"    prompt: {handoff.get('prompt') or '(missing)'}")
+            if "candidate_count" in handoff:
+                print(f"    candidates: {handoff['candidate_count']}, images: {handoff.get('image_count', 0)}")
             files = [str(item) for item in (handoff.get("assigned_files") or [])]
             print("    assigned: " + (", ".join(files) if files else "(none)"))
     print(

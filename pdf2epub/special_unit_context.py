@@ -316,6 +316,7 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
                 "kind": entry.get("kind", "domain"),
                 "entry_type": entry.get("entry_type"),
                 "usage": entry_usage(entry),
+                **{k: entry[k] for k in ("match_context", "disambiguation") if k in entry},
                 "match_type": exact_type or "partial",
                 "ambiguous": False,
             })
@@ -335,7 +336,11 @@ def term_candidates(term: str, context: Mapping[str, Any]) -> list[dict[str, Any
 
         priority_value = max(priority(item) for item in candidates)
         highest = [item for item in candidates if priority(item) == priority_value]
-        if len({item["target"] for item in highest}) > 1:
+        # A controlled index has no prose context in which to disambiguate a
+        # work from a concept. Route these cases through ordinary translation.
+        if len({item["target"] for item in highest}) > 1 or any(
+            item.get("match_context") == "work" for item in highest
+        ):
             for item in highest:
                 item["ambiguous"] = True
     return matches

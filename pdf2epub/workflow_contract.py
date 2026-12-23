@@ -27,6 +27,7 @@ CLI_COMMANDS: Final[frozenset[str]] = frozenset(
         "dispatch-record-failure",
         "dispatch-resume",
         "extract-entities",
+        "extract-entities-aggregate",
         "extract-entities-validate",
         "footnote-apply",
         "footnote-prepare",

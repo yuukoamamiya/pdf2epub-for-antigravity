@@ -202,7 +202,9 @@ Rules:
    read-only. Apply `usage: fixed_name` entries from `metadata_glossary`
    consistently for proper names (people, places, organizations, book/work
    titles), and use `usage: term_reference` entries as high-weight references
-   guided by context. Entries marked `kind: reference`
+   guided by context. Check `match_context` and `disambiguation` before using
+   a fixed work title. The same spelling can denote a concept.
+   Entries marked `kind: reference`
    (`usage: background_reference`) are sparse conceptual hints only and never
    override domain or book-specific entries.
    Any `translation_audit_context` is for provenance only; do not load it to

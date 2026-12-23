@@ -631,6 +631,12 @@ def _select_matching_entries(
                 winner
                 for other_start, other_end, winner in occupied
                 if start < other_end and other_start < end
+                and not (
+                    start == other_start and end == other_end
+                    and winner["entry"].get("kind") == candidate["entry"].get("kind") == "book_entity"
+                    and (winner["entry"].get("match_context"), candidate["entry"].get("match_context"))
+                    in (("work", "concept"), ("concept", "work"))
+                )
             ),
             None,
         )
@@ -758,6 +764,7 @@ def build_unit_glossary_contexts(
                                 "usage": mapped_usage,
                                 "original": entry["original"],
                                 "target": entry["suggested_translation"],
+                                **{key: entry[key] for key in ("match_context", "disambiguation") if key in entry},
                                 **(
                                     {"allow_short": True}
                                     if entry.get("allow_short") is True
@@ -890,6 +897,7 @@ def build_metadata_glossary_context(
                             "usage": mapped_usage,
                             "original": original,
                             "target": target,
+                            **{key: entry[key] for key in ("match_context", "disambiguation") if key in entry},
                         }
                         variants = _optional_match_forms(entry.get("variants"))
                         aliases = _optional_match_forms(entry.get("aliases"))
@@ -1101,6 +1109,7 @@ def load_selected_glossaries(
     rules = [
         "Selected domain glossaries are read-only terminology context; never modify them.",
         "Apply glossary entries to prose, titles, TOC labels, descriptions, and other translatable metadata.",
+        "Apply match_context and disambiguation before precedence. A fixed work title applies only when the source refers to that work. For a concept use the conceptual entry. Italics alone are inconclusive.",
         "For entries marked `usage: fixed_name` (people, places, organizations, book/work titles, and other fixed proper names), use the listed target name consistently whenever the source name appears, while respecting grammar and any entry note.",
         "For entries marked `usage: term_reference` (all conceptual and domain terms, whether from external glossaries or book-specific `terms`), treat the listed translation as a high-weight reference rather than a rigid 1:1 rule: prefer it when it fits the context, and choose a more accurate or natural contextual translation when surrounding context, argument, or idiom requires it.",
         "Use variants and aliases to recognize source word forms, but do not translate glossary files themselves.",

@@ -10,6 +10,7 @@ def compact_glossary_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
     compact: Dict[str, Any] = {}
     for key in (
         "source", "original", "target", "kind", "entry_type", "usage",
+        "match_context", "disambiguation",
         "allow_short", "variants", "aliases", "aliases_by_language",
     ):
         value = entry.get(key)
