@@ -516,6 +516,12 @@ def write_page_consensus(
         primary_backend=primary_backend,
         secondary_backend=secondary_backend,
     )
+    from .ocr_note_signals import NOTE_REVIEW, note_marker_findings
+
+    findings = note_marker_findings(primary_text, primary_layout)
+    if any(item["review_required"] for item in findings):
+        comparison["status"] = "review_required"
+        comparison.setdefault("reasons", []).append(NOTE_REVIEW)
     layout_comparison = compare_ocr_layouts(primary_layout, secondary_layout)
     record = {
         "schema_version": OCR_CONSENSUS_SCHEMA_VERSION,
@@ -528,6 +534,7 @@ def write_page_consensus(
         "secondary_layout_file": f"ocr_secondary/{Path(source_name).stem}.ocr.json",
         "comparison": comparison,
         "layout_comparison": layout_comparison,
+        "footnote_marker_findings": findings,
         # Layout disagreement remains diagnostic evidence for structure stages;
         # it must not be mistaken for a replacement of the primary OCR text.
         "layout_review": layout_comparison.get("status") == "review_required",
@@ -736,6 +743,13 @@ def consensus_is_current(
         secondary_sidecar = secondary.with_suffix(".ocr.json")
         primary_sidecar = pages_dir / f"{Path(name).stem}.ocr.json"
         if not isinstance(record, Mapping) or not secondary.is_file() or not secondary_sidecar.is_file():
+            return False
+        # Older comparisons cannot prove that agreeing engines were checked
+        # for the same damaged marker. They can be rebuilt entirely offline.
+        findings = record.get("footnote_marker_findings")
+        if not isinstance(findings, list) or any(not isinstance(item, Mapping) for item in findings):
+            return False
+        if any(item.get("review_required") for item in findings) and record.get("action") != "visual_review":
             return False
         if record.get("primary_source_sha256") != sha256_file(source):
             return False

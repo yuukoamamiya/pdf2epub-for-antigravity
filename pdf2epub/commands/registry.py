@@ -330,6 +330,13 @@ def _register_refine_commands(subparsers) -> None:
     )
     refine_prepare_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.refine", "refine_prepare_command"))
 
+    refine_validate_parser = subparsers.add_parser(
+        "refine-validate",
+        help="Check the reviewed TOC and preview heading edits without writing files",
+    )
+    refine_validate_parser.add_argument("--json", action="store_true", help="Print all diagnostics as JSON")
+    refine_validate_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.refine", "refine_validate_command"))
+
     refine_local_parser = subparsers.add_parser(
         "refine-local",
         help="Generate PDF work units from a subagent TOC (no API calls)",

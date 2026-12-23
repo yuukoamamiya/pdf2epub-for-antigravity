@@ -1,4 +1,4 @@
-"""Conservative detection of OCR model commentary in page transcription."""
+"""Conservative OCR commentary, marker and visually blank page checks."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from pdf2epub.workflow_contracts import atomic_write_json
+from pdf2epub.ocr_note_signals import NOTE_REVIEW, note_marker_findings
 
 SCHEMA_VERSION = 1
 LONG_OCR_WORD_THRESHOLD = 80
@@ -160,6 +161,18 @@ def _page_number(name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def page_note_findings(path: Path, content: str) -> list[dict[str, Any]]:
+    """Use only the layout sidecar for this raw OCR page."""
+    sidecar = path.with_suffix(".ocr.json")
+    try:
+        layout = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.is_file() else None
+    except (OSError, ValueError):
+        layout = None
+    if not isinstance(layout, dict) or layout.get("page_number") != _page_number(path.name):
+        layout = None
+    return note_marker_findings(content, layout)
+
+
 def scan_ocr_page_evidence(
     output_dir: Path, *, persist: bool = True
 ) -> OcrPageEvidence:
@@ -173,6 +186,7 @@ def scan_ocr_page_evidence(
     pages_dir = output_dir / "pages"
     pages: dict[str, Any] = {}
     advisory_pages: dict[str, list[str]] = {}
+    note_findings = {}
     scan_errors = []
     diagnostics = []
     page_hashes = {}
@@ -190,6 +204,13 @@ def scan_ocr_page_evidence(
         page_hashes[path.name] = digest
         contents[path.name] = content
         reasons = detect_ocr_commentary(content)
+        findings = page_note_findings(path, content)
+        if findings:
+            note_findings[path.name] = findings
+            if any(item["review_required"] for item in findings):
+                reasons.append(NOTE_REVIEW)
+            if any(not item["review_required"] for item in findings):
+                advisory_pages.setdefault(path.name, []).append("possible_footnote_marker_gap")
         if reasons:
             pages[path.name] = {"sha256": digest, "reasons": reasons}
 
@@ -297,7 +318,7 @@ def scan_ocr_page_evidence(
             else:
                 pages[name] = {
                     **candidate_evidence,
-                    "reasons": ["long_ocr_text_on_visually_blank_page"],
+                    "reasons": [*pages.get(name, {}).get("reasons", []), "long_ocr_text_on_visually_blank_page"],
                     "image_evidence": "blank_body",
                 }
                 advisory_pages.setdefault(name, []).append("image_backed_blank_page")
@@ -309,6 +330,7 @@ def scan_ocr_page_evidence(
         "source_sha256": source_sha256,
         "page_hashes": page_hashes,
         "anomalies": pages,
+        "footnote_marker_findings": note_findings,
         "visual_candidates": visual_candidates,
         "advisory_pages": advisory_pages,
         "scan_diagnostics": diagnostics,

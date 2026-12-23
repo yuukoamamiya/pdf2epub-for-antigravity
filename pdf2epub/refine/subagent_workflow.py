@@ -59,6 +59,9 @@ def prepare_refine_subagent(
     outline_path = output_dir / "outline_toc_draft.json"
     outline_draft = extract_pdf_outline(pdf_path, outline_path, max(available))
     structure_review = build_structure_review(output_dir, pages_dir, page_source_kind, outline_path, pdf_path, config)
+    from .review_recovery import recover_toc_review
+
+    recovery = recover_toc_review(output_dir, pages_dir, config, structure_review)
     manifest = {
         "schema_version": 1,
         "workflow": "antigravity-subagent",
@@ -75,6 +78,7 @@ def prepare_refine_subagent(
         "outline_source": pdf_path.name,
         "outline_entry_count": outline_draft["entry_count"],
         "structure_review": structure_review,
+        "review_recovery": recovery,
     }
     manifest_path = output_dir / "refine_subagent_manifest.json"
     atomic_write_json(manifest_path, manifest)
@@ -157,15 +161,22 @@ guess a prefix from sentence punctuation or length. `navigation_visibility`
 may be `auto`, `include`, or `exclude`; use `exclude` for reviewed dedication
 or title-page entries, retain prefaces/chronologies with `include`, and do not
 infer from translated titles. `numbering_label` requires `numbering_evidence`
-with the exact source page, line, and excerpt supporting the label. Copy an
-explicit visibility choice and numbering evidence into the matching candidate
-decision as well as the tree.
-For an accepted sidecar-only `layout_region`, use that candidate ID as the
-node ID, copy its page/block/source/bbox into `evidence`, and provide the
-explicit page `start_line` where the heading belongs in Markdown. Local code
-recovers only a title that matches the corresponding labeled sidecar block;
-it does not invent title text.
-`unresolved` blocks processing. Include reviewed coverage for every page.
+with the exact source page, line, and excerpt supporting the label. Each explicit
+visibility or numbering choice must match at least one accepted decision for that
+node. Every supporting decision must match the node's binding mode.
+
+For any accepted layout candidate copy exactly the five fields kind, page,
+block, source and bbox from its inventory row into evidence. If it is the
+canonical candidate (candidate_id equals node_id), also give evidence.start_line
+and a non-empty reason. Supplemental layout evidence must omit start_line.
+For reviewer-added candidates, nest page and line in evidence and keep excerpt
+on the decision itself. Unresolved decisions block processing.
+
+The following paired examples use two synthetic pages. Page 1 has a listed
+image and starts with "# Opening". Page 2 has only text and starts with
+"Final thoughts". An outline container groups a parent title absent from the
+Markdown, its bound first child, and a second manually identified heading.
+Replace all example IDs, locations and labels with the reviewed source data.
 
 Decision JSON shape:
 
@@ -175,11 +186,24 @@ Decision JSON shape:
   "source_fingerprint": "<copy from toc_structure_review_manifest.json>",
   "candidate_inventory_sha256": "<copy from toc_heading_candidates.json>",
   "candidate_decisions": [
-    {{"candidate_id":"cand-p12-l8-a1b2c3d4e5f6a7b8c9d0", "disposition":"toc_node", "node_id":"cand-p12-l8-a1b2c3d4e5f6a7b8c9d0", "binding_mode":"visible"}},
-    {{"candidate_id":"outline-a1b2c3d4e5f678901234", "disposition":"toc_node", "node_id":"cand-p12-l8-a1b2c3d4e5f6a7b8c9d0"}},
-    {{"candidate_id":"cand-...", "disposition":"body_text", "reason":"repeated running head; OCR marked it as a heading"}}
+    {{"candidate_id":"outline-0e7eb3245164122b13a6","node_id":"outline-0e7eb3245164122b13a6",
+     "disposition":"toc_node","binding_mode":"container_only","reason":"Outline grouping without a printed heading."}},
+    {{"candidate_id":"layout-f72302856ddc3ecf3fe5","node_id":"layout-f72302856ddc3ecf3fe5",
+     "disposition":"toc_node","reason":"Page image shows the omitted part heading above Opening.",
+     "evidence":{{"kind":"layout_region","page":1,"block":0,"source":"pages/page_001.ocr.json",
+                 "bbox":[0.1,0.1,0.8,0.15],"start_line":1}}}},
+    {{"candidate_id":"cand-8922651c99eb7063223a","node_id":"cand-8922651c99eb7063223a",
+     "disposition":"toc_node","navigation_visibility":"include"}},
+    {{"candidate_id":"layout-d3cd6c4c614542b8f2b8","node_id":"cand-8922651c99eb7063223a",
+     "disposition":"toc_node","evidence":{{"kind":"layout_region","page":1,"block":1,
+     "source":"pages/page_001.ocr.json","bbox":[0.1,0.2,0.8,0.25]}}}},
+    {{"candidate_id":"reviewer-a3219ad348298092091f","node_id":"reviewer-a3219ad348298092091f",
+     "disposition":"toc_node","evidence":{{"page":2,"line":1}},"excerpt":"Final thoughts"}}
   ],
-  "page_coverage": [{{"page":1,"reviewed":true,"evidence":["visual"]}}]
+  "page_coverage": [
+    {{"page":1,"reviewed":true,"evidence":["visual"]}},
+    {{"page":2,"reviewed":true,"evidence":["page_text"]}}
+  ]
 }}
 ```
 
@@ -188,7 +212,7 @@ Use `evidence: ["visual"]` when checking an allowlisted PDF/page image and
 page. Copy `candidate_inventory_sha256` from the candidate inventory into the
 decisions object as well as copying `source_fingerprint` from its manifest.
 Replace sample IDs with IDs copied from actual evidence. A visible node ID is
-the canonical heading line candidate ID; outline candidates supporting that
+the canonical text, layout or reviewer candidate ID; outline candidates supporting that
 same node reuse the ID. The local step checks coverage, IDs, source fingerprints and
 whether every body ATX heading was either modeled or explicitly reasoned before merging;
 it does not decide heading semantics for you.
@@ -255,19 +279,18 @@ Required output shape:
   "metadata_source_pages": [1],
   "footnote_mode": "footnotes",
   "chapters": [
-    {{
-      "title": "Part One",
-      "level": 1,
-      "start_page": 12,
-      "end_page": 40,
-      "node_id": "<canonical candidate ID for page 12 line 8>",
-      "binding_mode": "visible",
-      "children": [
-        {{"title":"Chapter 1","level":2,"start_page":12,"end_page":30,"node_id":"<candidate ID for chapter heading>","binding_mode":"visible","boundary_info":{{"start_line":8}},"children":[
-          {{"title":"Section 1.1","level":3,"start_page":14,"end_page":20,"node_id":"<candidate ID for section heading>","binding_mode":"visible","boundary_info":{{"start_line":3}},"children":[]}}
-        ]}}
-      ]
-    }}
+    {{"title":"Collection","node_id":"outline-0e7eb3245164122b13a6","binding_mode":"container_only",
+     "level":1,"start_page":1,"end_page":2,"children":[
+      {{"title":"Part A","node_id":"layout-f72302856ddc3ecf3fe5","level":2,"start_page":1,"end_page":1,
+       "boundary_info":{{"start_line":1,"heading_action":"insert","heading_evidence_id":"layout-f72302856ddc3ecf3fe5",
+                        "heading_checked_range":{{"start_line":1,"end_line":2}}}},
+       "children":[
+         {{"title":"Opening","node_id":"cand-8922651c99eb7063223a","level":3,"start_page":1,"end_page":1,
+          "navigation_visibility":"include","boundary_info":{{"start_line":1,"heading_action":"bind","heading_end_line":2}}}}
+       ]}},
+      {{"title":"Final thoughts","node_id":"reviewer-a3219ad348298092091f","level":2,"start_page":2,"end_page":2,
+       "boundary_info":{{"start_line":1,"heading_action":"bind","heading_end_line":2}}}}
+    ]}}
   ]
 }}
 ```

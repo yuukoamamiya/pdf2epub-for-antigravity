@@ -13,8 +13,8 @@ from pdf2epub.ocr_correction import select_refinement_pages
 from pdf2epub.ocr_progress import assess_progress
 
 
-def _require_complete_ocr(output_dir) -> bool:
-    """Stop structure work until the physical OCR page set is complete."""
+def _ocr_readiness(output_dir):
+    """Read the current physical page status without creating a log."""
     probe = {}
     probe_path = output_dir / "pdf_text_probe.json"
     if probe_path.is_file():
@@ -22,12 +22,17 @@ def _require_complete_ocr(output_dir) -> bool:
             probe = json.loads(probe_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             probe = {}
-    report = assess_progress(
+    return assess_progress(
         output_dir / "pages",
         expected_total_pages=probe.get("page_count"),
         expected_source_sha256=probe.get("source_sha256"),
         require_sidecars=True,
     )
+
+
+def _require_complete_ocr(output_dir) -> bool:
+    """Stop structure work until the physical OCR page set is complete."""
+    report = _ocr_readiness(output_dir)
     if report["ready"]:
         return True
     logger.error("OCR is incomplete; structure refinement is blocked")
@@ -86,6 +91,10 @@ def refine_prepare_command(args):
     logger.success(f"Wrote subagent manifest: {paths['manifest']}")
     logger.success(f"Wrote TOC candidate inventory: {paths['candidates']}")
     logger.success(f"Wrote TOC review manifest: {paths['structure_review_manifest']}")
+    manifest = json.loads(paths["manifest"].read_text(encoding="utf-8"))
+    if (manifest.get("review_recovery") or {}).get("status") == "reused":
+        logger.info("目录决定已复用，无需重新派发。完成插图校验及应用后运行 refine-local --resume。")
+        return 0
     logger.info(
         "refine-prepare 与 illustration-prepare 可并行执行：两者只读 pages/ 与版面 sidecar，"
         "illustration-prepare 不以 toc_tree.json 为前提（TOC 只启用封面快速通道）。"
@@ -99,6 +108,36 @@ def refine_prepare_command(args):
         "与 illustration binding receipt，缺一即阻断。"
     )
     return 0
+
+
+def refine_validate_command(args):
+    """Check the reviewed tree and preview the same heading edits as refine-local."""
+    from pdf2epub.refine.validation import RefinementValidation, validate_refinement
+
+    result = RefinementValidation()
+    try:
+        context = load_book_context(args, "refine-validate", init_logging=False)
+        if context is None:
+            raise ValueError("A valid PDF book configuration with a title is required")
+        readiness = _ocr_readiness(context.output_dir)
+        if not readiness["ready"]:
+            result.record("inputs", readiness["errors"])
+        else:
+            pages_dir, _ = select_refinement_pages(
+                context.output_dir, require_correction=True, config=context.config
+            )
+            result = validate_refinement(context.output_dir, pages_dir, context.config)
+    except (OSError, ValueError, TypeError) as exc:
+        result.record("inputs", [str(exc)])
+    report = result.report
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif report["status"] == "passed":
+        logger.success("TOC structure and heading preview passed. No files were written.")
+    else:
+        for item in report["errors"]:
+            logger.error(f"{item['stage']}: {item['message']}")
+    return 0 if report["status"] == "passed" else 1
 
 
 def refine_local_command(args):
@@ -198,7 +237,9 @@ def illustration_prepare_command(args):
     logger.success(f"Wrote illustration candidate report: {paths['report']}")
     logger.success(f"Wrote illustration subagent manifest: {paths['manifest']}")
     logger.success(f"Wrote illustration subagent prompt: {paths['prompt']}")
-    if manifest.get("status") == "pending_review":
+    if (manifest.get("review_recovery") or {}).get("status") == "reused":
+        logger.info("插图决定已复用，无需重新派发。仍须运行 illustration-validate 和 illustration-apply。")
+    elif manifest.get("status") == "pending_review":
         logger.info(
             f"候选整页插图 {candidate_count} 页（复核窗口 review_pages {review_count} 页）："
             "请让工作区 Subagent 只复核 illustration_subagent_prompt.md 列出的候选页，"

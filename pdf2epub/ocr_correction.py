@@ -348,8 +348,10 @@ def validate_ocr_correction_reviews(
     from pdf2epub.ocr_anomalies import (
         detect_ocr_commentary,
         evidence_report_for_output,
+        page_note_findings,
         scan_ocr_pages,
     )
+    from pdf2epub.ocr_note_signals import NOTE_REVIEW
     evidence_report = evidence_report_for_output(ocr_evidence, output_dir)
     anomaly_report = evidence_report or scan_ocr_pages(output_dir, persist=False)
     if anomaly_report.get("scan_errors"):
@@ -447,16 +449,26 @@ def validate_ocr_correction_reviews(
         if is_anomaly and record.get("anomaly_decision") != "confirmed_source" and detect_ocr_commentary(target_text):
             errors.append({"file": name, "reason": "corrected page still contains OCR commentary"})
             continue
-        if structure_errors and not is_anomaly:
+        # A suspect note marker never licenses dropping headings or lines.
+        reasons = anomaly_report.get("anomalies", {}).get(name, {}).get("reasons", [])
+        if (NOTE_REVIEW in reasons and record.get("anomaly_decision") == "transcribed"
+                and any(item["review_required"] for item in page_note_findings(source, target_text))):
+            errors.append({"file": name, "reason": "corrected page still contains a suspect footnote marker"})
+            continue
+        allow_retranscription = is_anomaly and any(
+            reason.startswith("ocr_commentary_") or reason == "long_ocr_text_on_visually_blank_page"
+            for reason in reasons
+        )
+        if structure_errors and not allow_retranscription:
             errors.extend({"file": name, "reason": reason} for reason in structure_errors)
             continue
         if recorded_source != source_stats or recorded_target != target_stats:
             errors.append({"file": name, "reason": "OCR review line counts do not match the files"})
             continue
-        if not is_anomaly and target_stats["line_count"] < source_stats["line_count"]:
+        if not allow_retranscription and target_stats["line_count"] < source_stats["line_count"]:
             errors.append({"file": name, "reason": "corrected page has fewer total lines than raw OCR"})
             continue
-        if not is_anomaly and target_stats["nonempty_line_count"] < source_stats["nonempty_line_count"]:
+        if not allow_retranscription and target_stats["nonempty_line_count"] < source_stats["nonempty_line_count"]:
             errors.append({"file": name, "reason": "corrected page has fewer non-empty lines than raw OCR"})
             continue
         image_path = review_image_dir(output_dir) / f"{Path(name).stem}.png"
@@ -645,7 +657,7 @@ def select_refinement_pages(
             )
         if require_correction:
             raise ValueError(
-                "OCR commentary anomaly requires visual review; run ocr-correct and "
+                "OCR anomaly requires visual review; run ocr-correct and "
                 "ocr-correct-validate before refinement"
             )
         return raw, "ocr"

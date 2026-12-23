@@ -16,10 +16,7 @@ from ..utils.fingerprints import pages_fingerprint
 from ..workflow_contracts import atomic_write_json, schema_major_matches
 from .toc_tree import TOCNode, dict_list_to_toc_tree
 from .page_merger import PageMerger
-from .subagent_workflow import page_numbers, validate_toc_tree_data
-from .toc_structure_review import create_structure_review_snapshot, selected_page_source_kind, validate_structure_review
-from .pagination import build_pagination_map
-from .toc_sanitization import sanitize_toc_titles
+from .validation import validate_refinement
 from .unit_splitter import split_markdown_unit
 from .footnote_stitcher import scan_boundary_footnotes
 from .illustration_prepare import load_current_illustration_pages
@@ -243,93 +240,21 @@ class RefinedBreakdown:
         hand-off, estimates tokens, merges OCR pages, and writes the
         ``ocr_markdown`` artifacts used by the local build pipeline.
         """
-        output_dir.mkdir(parents=True, exist_ok=True)
         pages_dir = Path(pages_dir) if pages_dir is not None else output_dir / "pages"
-        available = page_numbers(pages_dir)
-        if not available:
-            raise ValueError(f"Pages not found in {pages_dir}. Run 'pdf2epub ocr-pages' first.")
-
+        validation = validate_refinement(output_dir, pages_dir, self.config)
+        validation.require_valid()
         toc_tree_file = output_dir / "toc_tree.json"
-        if not toc_tree_file.exists():
-            raise ValueError(
-                f"{toc_tree_file} not found. Run 'pdf2epub refine-prepare', "
-                "then ask the Antigravity subagent to write it."
-            )
-        try:
-            toc_data = json.loads(toc_tree_file.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"Invalid TOC JSON: {exc}") from exc
-
-        review_manifest_path = output_dir / "toc_structure_review_manifest.json"
-        prepare_manifest_path = output_dir / "refine_subagent_manifest.json"
-        if not prepare_manifest_path.is_file() or not review_manifest_path.is_file():
-            raise ValueError(
-                "Modern TOC structure review is required; run refine-prepare and "
-                "complete toc_tree.json plus toc_structure_decisions.json"
-            )
-        try:
-            prepare_manifest = json.loads(prepare_manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError("refine_subagent_manifest.json is invalid; rerun refine-prepare") from exc
-        if not isinstance(prepare_manifest, dict) or not isinstance(prepare_manifest.get("structure_review"), dict):
-            raise ValueError("TOC review contract is missing from refine_subagent_manifest.json; rerun refine-prepare")
-        try:
-            review_manifest = json.loads(review_manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ValueError("toc_structure_review_manifest.json is invalid; rerun refine-prepare") from exc
-        if prepare_manifest["structure_review"] != review_manifest:
-            raise ValueError("TOC structure review manifest differs from refine_subagent_manifest.json; rerun refine-prepare")
-        errors = validate_toc_tree_data(toc_data, max(available), available)
-        if errors:
-            raise ValueError("Invalid subagent TOC: " + "; ".join(errors[:10]))
-
-        # The Subagent's TOC can inherit a right-aligned printed page number
-        # from the scan (for example, ``Chapter title 197``).  Regenerate the
-        # local page-label evidence from the current OCR pages, then remove a
-        # suffix only when that physical page also contains the title without
-        # the suffix.  The report and TOC hash make this deterministic change
-        # visible to resume/checkpoint logic.
         pagination_map_path = output_dir / "pagination_map.json"
-        build_pagination_map(pages_dir, pagination_map_path)
-        original_toc_bytes = toc_tree_file.read_bytes()
-        normalized_toc_data, normalization_report = sanitize_toc_titles(
-            toc_data,
-            pages_dir,
-            pagination_map_path,
-        )
-        normalized_errors = validate_toc_tree_data(
-            normalized_toc_data,
-            max(available),
-            available,
-        )
-        if normalized_errors:
-            raise ValueError(
-                "Invalid normalized TOC: " + "; ".join(normalized_errors[:10])
-            )
-
-        # Recompute current source evidence without rewriting review artifacts.
-        # Validate after deterministic page-label sanitation so the reviewer
-        # can retain its source node identity while titles lose verified folios.
-        page_source_kind = selected_page_source_kind(output_dir, pages_dir)
-        expected_snapshot = create_structure_review_snapshot(
-            output_dir, pages_dir, page_source_kind,
-            output_dir / "outline_toc_draft.json",
-            output_dir / "input_original.pdf" if (output_dir / "input_original.pdf").is_file() else output_dir / "input.pdf",
-            self.config,
-        )
-        review_errors = validate_structure_review(
-            output_dir, normalized_toc_data, expected_snapshot=expected_snapshot
-        )
-        if review_errors:
-            raise ValueError("TOC structure review failed: " + "; ".join(review_errors[:10]))
+        toc_data = validation.tree
+        normalization_report = validation.normalization
+        atomic_write_json(pagination_map_path, validation.pagination)
         if normalization_report["changed_count"]:
-            atomic_write_json(toc_tree_file, normalized_toc_data)
-        toc_data = normalized_toc_data
+            atomic_write_json(toc_tree_file, toc_data)
         normalization_report.update(
             {
                 "toc_path": str(toc_tree_file),
                 "pagination_map_path": str(pagination_map_path),
-                "source_toc_sha256": hashlib.sha256(original_toc_bytes).hexdigest(),
+                "source_toc_sha256": validation.source_toc_sha256,
                 "normalized_toc_sha256": hashlib.sha256(
                     toc_tree_file.read_bytes()
                 ).hexdigest(),
@@ -440,6 +365,8 @@ class RefinedBreakdown:
             ocr_markdown_dir,
             illustration_pages=illustration_pages,
         )
+        from .review_recovery import toc_checkpoint_dependencies
+
         atomic_write_json(
             tree_progress_file,
             {
@@ -447,6 +374,7 @@ class RefinedBreakdown:
                 "fingerprint": source_fingerprint or {},
                 "units": unit_metadata,
                 "book_metadata": book_metadata,
+                **toc_checkpoint_dependencies(output_dir, pages_dir, self.config),
             },
         )
         try:

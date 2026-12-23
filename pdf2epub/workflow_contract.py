@@ -51,6 +51,7 @@ CLI_COMMANDS: Final[frozenset[str]] = frozenset(
         "refine",
         "refine-local",
         "refine-prepare",
+        "refine-validate",
         "repair-page-furniture",
         "repair-page-furniture-validate",
         "status",

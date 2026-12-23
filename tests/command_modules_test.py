@@ -87,6 +87,7 @@ def test_command_registry_registers_every_workflow_command():
         "refine",
         "refine-local",
         "refine-prepare",
+        "refine-validate",
         "translate",
         "term-memory-publish",
         "term-memory-review-prepare",

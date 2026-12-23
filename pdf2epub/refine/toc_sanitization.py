@@ -37,10 +37,10 @@ def _iter_nodes(entries: Iterable[Mapping[str, Any]], path: str = "chapters"):
             yield from _iter_nodes(children, f"{node_path}.children")
 
 
-def _load_pagination_map(path: Path) -> Dict[int, list[dict[str, Any]]]:
+def _load_pagination_map(path: Path | Mapping[str, Any]) -> Dict[int, list[dict[str, Any]]]:
     """Load page-label evidence keyed by the physical OCR page number."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = path if isinstance(path, Mapping) else json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
     pages = data.get("pages") if isinstance(data, Mapping) else None
@@ -119,7 +119,7 @@ def _canonical_hash(value: Mapping[str, Any]) -> str:
 def sanitize_toc_titles(
     toc_data: Mapping[str, Any],
     pages_dir: Path,
-    pagination_map_path: Path,
+    pagination_map_path: Path | Mapping[str, Any],
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Remove only strongly evidenced trailing printed page labels.
 

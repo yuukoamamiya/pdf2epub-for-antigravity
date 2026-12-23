@@ -940,11 +940,12 @@ def _validate_atx_heading_acceptance(
 
 
 def validate_structure_review(output_dir: Path, tree: Any = None,
-                              *, expected_snapshot: tuple[dict[str, Any], dict[str, Any]]) -> list[str]:
+                              *, expected_snapshot: tuple[dict[str, Any], dict[str, Any]],
+                              decisions_override: dict[str, Any] | None = None) -> list[str]:
     """Validate candidate coverage, decision bijection, freshness and tree IDs."""
     manifest = _json(output_dir / "toc_structure_review_manifest.json")
     candidates_doc = _json(output_dir / "toc_heading_candidates.json")
-    decisions = _json(output_dir / "toc_structure_decisions.json")
+    decisions = decisions_override if decisions_override is not None else _json(output_dir / "toc_structure_decisions.json")
     tree = tree if tree is not None else _json(output_dir / "toc_tree.json")
     errors = _validate_review_artifact_headers(manifest, candidates_doc, decisions)
     if not isinstance(manifest, dict):

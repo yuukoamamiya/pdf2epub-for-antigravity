@@ -241,6 +241,9 @@ def test_pagewise_secondary_consensus_scopes_visual_review(monkeypatch, tmp_path
         (output_dir / "ocr_consensus" / "page_002.json").read_text(encoding="utf-8")
     )
     assert record["action"] == "visual_review"
+    manifest["records"]["page_001.md"].pop("footnote_marker_findings")
+    (output_dir / "ocr_consensus.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert not consensus_is_current(output_dir, config, primary_backend="chandra")
 
 
 def test_rebuild_consensus_reuses_existing_page_artifacts(tmp_path: Path):

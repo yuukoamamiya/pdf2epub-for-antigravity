@@ -36,6 +36,11 @@ from .pdf_evidence import (
     pdf_evidence_mode,
     require_current_consensus,
 )
+from .review_recovery import (
+    illustration_checkpoint_dependencies,
+    illustration_projection,
+    recover_illustration_review,
+)
 
 
 ILLUSTRATION_PREPARE_SCHEMA_VERSION = 1
@@ -473,6 +478,8 @@ def prepare_illustration_subagent(
         "toc_tree_available": (output_dir / "toc_tree.json").is_file(),
         "status": report_status,
     }
+    if review_candidates:
+        report["review_dependencies"] = illustration_projection(output_dir, report)
     report_path = _write_report(output_dir, report)
     report_hash = report["report_sha256"]
 
@@ -494,6 +501,12 @@ def prepare_illustration_subagent(
         "output_file": "illustration_decisions.json",
         "status": report["status"],
     }
+    if review_candidates:
+        recovery = recover_illustration_review(output_dir, report)
+        manifest["review_recovery"] = recovery
+        if recovery["status"] == "reused":
+            manifest.update(status="reused", review_candidate_pages=[], review_pages=[])
+            review_candidates = []
     manifest_path = output_dir / "illustration_subagent_manifest.json"
     atomic_write_json(manifest_path, manifest)
 
@@ -632,6 +645,17 @@ def _current_source_hashes(
     return page_hashes, sidecar_hashes, secondary_hashes
 
 
+def _check_review_images(output_dir: Path, report: dict) -> None:
+    if not report.get("review_dependencies"):
+        return
+    try:
+        current = illustration_projection(output_dir, report)
+    except (KeyError, OSError, ValueError, TypeError, AttributeError) as exc:
+        raise ValueError("illustration review evidence is missing or invalid; rerun illustration-prepare") from exc
+    if current != report["review_dependencies"]:
+        raise ValueError("illustration review PDF or images changed; rerun illustration-prepare")
+
+
 def validate_illustration_decisions(
     output_dir: Path,
     config: Optional[Mapping[str, Any]] = None,
@@ -707,6 +731,10 @@ def validate_illustration_decisions(
         atomic_write_json(output_dir / "illustration_validation.json", result)
         return result
 
+    try:
+        _check_review_images(output_dir, report)
+    except ValueError as exc:
+        errors.append(str(exc))
     receipt_recorded = report.get("evidence_receipt")
     if isinstance(receipt_recorded, Mapping):
         # One aggregate receipt replaces the per-file hash walk; a minor
@@ -836,6 +864,7 @@ def load_current_illustration_pages(
         # A minor schema/policy bump is forward-compatible, and page hashes
         # cannot change the (empty) binding set.
         return set()
+    _check_review_images(output_dir, candidate_report)
     bindings_receipt = bindings.get("evidence_receipt")
     if isinstance(bindings_receipt, Mapping):
         current, receipt_errors = evidence_receipt_is_current(
@@ -897,6 +926,7 @@ def apply_illustration_bindings(
         atomic_write_json(output_dir / "illustration_bindings.json", result)
         return {**result, "valid": True}
     decisions = validation.get("decisions", [])
+    report = _load_json(output_dir / "illustration_candidate_report.json", "illustration candidate report")
     bindings = []
     for decision in decisions:
         if not isinstance(decision, Mapping) or decision.get("role") != "full_page_insert":
@@ -920,9 +950,8 @@ def apply_illustration_bindings(
         "source_secondary_hashes": validation.get("source_secondary_hashes", {}),
         "ocr_evidence_mode": validation.get("ocr_evidence_mode", "single_ocr"),
         "evidence_receipt": validation.get("evidence_receipt"),
-        "candidate_report_sha256": (
-            _load_json(output_dir / "illustration_candidate_report.json", "illustration candidate report").get("report_sha256")
-        ),
+        "candidate_report_sha256": report.get("report_sha256"),
+        **illustration_checkpoint_dependencies(report, decisions),
         "bindings": sorted(bindings, key=lambda item: item["page"]),
         "decision_roles": {
             str(item.get("page")): item.get("role")

@@ -59,8 +59,8 @@ def _printed_candidates(text: str) -> List[Dict[str, Any]]:
     return candidates
 
 
-def build_pagination_map(pages_dir: Path, output_path: Path) -> Dict[str, Any]:
-    """Write a JSON map of likely printed page labels and offset hints."""
+def build_pagination_map(pages_dir: Path, output_path: Path | None = None) -> Dict[str, Any]:
+    """Compute printed page hints, writing them only when an output path is supplied."""
     pages = []
     for page in sorted(Path(pages_dir).glob("page_*.md")):
         match = re.fullmatch(r"page_(\d+)\.md", page.name)
@@ -89,6 +89,6 @@ def build_pagination_map(pages_dir: Path, output_path: Path) -> Dict[str, Any]:
         "offset_confidence": confidence,
         "notes": "Printed labels are OCR heuristics for Subagent review; do not use them as physical page ranges.",
     }
-    output_path = Path(output_path)
-    atomic_write_json(output_path, result)
+    if output_path is not None:
+        atomic_write_json(Path(output_path), result)
     return result
