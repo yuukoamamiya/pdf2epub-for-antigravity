@@ -1,6 +1,14 @@
 # Antigravity Subagent 工作流
 
-本项目的推荐翻译路径不从 Python 调用 Google 或 Antigravity API。需要判断和翻译的工作交给 Antigravity IDE 中的 Subagent，Python 只做本地文件处理和确定性校验。
+本项目的推荐翻译路径不从 Python 调用 Google 或 Antigravity API。需要判断和翻译的工作交给 Antigravity IDE 中的 Subagent，Python 做本地文件处理和确定性校验。显式启用外部译后校对时，主代理另行通过 `proofread-run` 调度只读 Codex CLI。
+
+## 译后校对（可选）
+
+PDF 或 HTML 正文翻译全量校验通过后，启用 `proofreading.enabled` 的书籍进入
+`proofread-prepare → proofread-run → proofread-validate`。主代理用 `proofread-status --json`
+查看当前进度。出现修订清单时，仅将对应校对报告和单文件任务交给工作区 Subagent，修订后重跑单文件、
+全量翻译校验和校对。仅校对通过且其他门禁也通过时才可打包。未启用时沿用下文的原有顺序。
+详见[校对配置及恢复](proofreading.md)。
 
 执行时以仓库根目录的 `AGENTS.md` 为唯一规范源；本文档只提供背景说明和示例，
 不应被主 Agent 当作独立的简化 SOP。尤其是正文翻译、润色、结构判断和术语提取，

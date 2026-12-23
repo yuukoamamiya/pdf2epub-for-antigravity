@@ -21,6 +21,18 @@
 
 pipeline: translation
 
+# 可选的外部译后校对，仅 PDF 翻译和 HTML/EPUB。详见 docs/proofreading.md。
+# 只有显式启用并执行 proofread-run 才会将逐单元原文、译文和术语发送给 Codex。
+proofreading:
+  enabled: false
+  backend: codex_cli
+  model: auto
+  reasoning_effort: high
+  max_concurrency: 2
+  mode: review_only
+  max_revision_rounds: 2
+  timeout_seconds: 900
+
 # Antigravity Subagent 模型（只作为 IDE 子 Agent 的任务提示，不调用任何 API）
 # 翻译优先级：task_models -> models[task] -> models.translation -> models.default。
 subagent:

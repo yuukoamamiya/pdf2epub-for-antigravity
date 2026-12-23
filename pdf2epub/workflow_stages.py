@@ -37,6 +37,16 @@ class WorkflowStage:
     when_secondary_ocr: bool = False
 
 
+PROOFREADING_STAGE = WorkflowStage(
+    key="proofreading",
+    command="proofread-status",
+    invocation="proofread-status --json",
+    summary="inspect optional external proofreading before packaging",
+    note="仅启用外部校对时按顺序运行 proofread-prepare、proofread-run、proofread-validate，再检查状态",
+    requires_translation=True,
+)
+
+
 PDF_WORKFLOW_STAGES: tuple[WorkflowStage, ...] = (
     WorkflowStage(
         key="status",
@@ -182,6 +192,7 @@ PDF_WORKFLOW_STAGES: tuple[WorkflowStage, ...] = (
         summary="validate translated Markdown and write the receipt",
         requires_translation=True,
     ),
+    PROOFREADING_STAGE,
     WorkflowStage(
         key="package",
         command="build-epub",
@@ -220,6 +231,7 @@ HTML_WORKFLOW_STAGES: tuple[WorkflowStage, ...] = (
         invocation="html-validate",
         summary="validate translated compressed units and metadata",
     ),
+    PROOFREADING_STAGE,
     WorkflowStage(
         key="metadata-prepare",
         command="metadata-prepare",
@@ -353,7 +365,7 @@ def render_pdf_workflow(*, include_translation: bool = True) -> str:
     for stage in PDF_WORKFLOW_STAGES:
         if stage.requires_translation and not include_translation:
             continue
-        if stage.key in {"extract-entities", "translate-toc", "translate", "translate-validate"}:
+        if stage.key in {"extract-entities", "translate-toc", "translate", "translate-validate", "proofreading"}:
             continue
         lines.extend(_render_stage(stage))
     return "\n".join(lines)

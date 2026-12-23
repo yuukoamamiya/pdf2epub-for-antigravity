@@ -60,6 +60,7 @@ def write_build_receipt(
     *,
     kind: str,
     inputs: Optional[Mapping[str, Optional[str]]] = None,
+    proofreading: bool = False,
     metadata_plan: Optional[Mapping[str, Any]] = None,
     metadata_outcome: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -83,6 +84,8 @@ def write_build_receipt(
         relative = epub_path.name
         external_epub_path = str(resolved_epub)
     bound_inputs = dict(inputs) if inputs is not None else current_build_inputs(output_dir, kind)
+    if proofreading:
+        bound_inputs["proofreading/validation.json"] = sha256_file(output_dir / "proofreading/validation.json")
     if metadata_plan is not None:
         bound_inputs["metadata_enrichment_effective"] = effective_metadata_digest(metadata_plan)
         cover = (metadata_plan.get("metadata") or {}).get("cover_path")
@@ -147,6 +150,12 @@ def receipt_status(output_dir: Path, kind: str, *, config: Optional[Mapping[str,
     if not isinstance(recorded, Mapping):
         return "stale", f"{kind} build receipt has no input hashes"
     current = current_build_inputs(output_dir, kind)
+    if kind in {PDF_TRANSLATED, HTML_TRANSLATED} and (
+        ((config or {}).get("proofreading") or {}).get("enabled") or
+        (config is None and "proofreading/validation.json" in recorded)
+    ):
+        review_path = output_dir / "proofreading/validation.json"
+        current["proofreading/validation.json"] = sha256_file(review_path) if review_path.is_file() else None
     if "metadata_enrichment_effective" in recorded and config is None:
         return "stale", f"{kind} receipt requires configuration to verify current metadata enrichment"
     # Enrichment state is optional for older receipts. New receipts include an

@@ -5,6 +5,10 @@
 # 顶层键浅合并：本文件声明了哪个顶层键，就整体替换基文件里的同名键。
 base: config.base.yaml
 
+# 启用 Codex 只读校对时取消下面两行注释。涉及向外部服务发送原文与译文，详见 docs/proofreading.md。
+# proofreading:
+#   enabled: true
+
 title: "Your Book Title"
 input_pdf: "input/your_book.pdf"
 author: "Author Name"

@@ -1,0 +1,361 @@
+"""Translation receipts -> real subprocess boundary -> scoped revision -> packaging gate."""
+
+import json
+import sys
+
+import pytest
+
+from pdf2epub.commands.diagnostics import build_doctor, build_status
+from pdf2epub.markdown_handoff import prepare_markdown_subagent
+from pdf2epub.markdown_handoff_context import MarkdownHandoffRequest
+from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+from pdf2epub.proofreading import Options, reviewer
+from pdf2epub.proofreading.service import Review, require_review
+from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def book(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "output" / "Book"
+    source = root / "polished_markdown" / "validated"
+    target = root / "translated"
+    terms = root / "translation_glossaries" / "unit_contexts"
+    for path in (source, target, terms):
+        path.mkdir(parents=True)
+    contexts = {}
+    for name in ("a.md", "b.md"):
+        (source / name).write_text(f"Source paragraph for {name}.", encoding="utf-8")
+        (target / name).write_text(f"原始中文译文，针对{name}。", encoding="utf-8")
+        contexts[name] = terms / f"{name}.json"
+        atomic_write_json(contexts[name], {"source_file": name, "entries": [{"original": name, "target": "词条"}]})
+    config = {"title": "Book", "input_pdf": "test.pdf", "proofreading": {"enabled": True, "max_revision_rounds": 1}}
+    (tmp_path / "test.pdf").write_bytes(b"synthetic")
+    path = tmp_path / "config.yaml"
+    atomic_write_json(path, config)
+    prepare_markdown_subagent(
+        MarkdownHandoffRequest(
+            output_dir=root,
+            task="translate",
+            source_dir=source,
+            target_dir=target,
+            source_language="English",
+            target_language="Chinese",
+            unit_context_files=contexts,
+            config=config,
+        )
+    )
+    assert validate_markdown_subagent(root, "translate", source, target)["all_passed"]
+    return Review(root, config, path)
+
+
+@pytest.fixture
+def mock_executable(tmp_path, monkeypatch):
+    script = tmp_path / "fake codex.py"
+    script.write_text(
+        """
+import sys,json,os
+from pathlib import Path
+args=sys.argv
+assert args[1]=="exec" and args[-1]=="-" and "--ephemeral" in args
+assert args[args.index("--sandbox")+1]=="read-only"
+assert "--no-subagents" in args and "shell_tool" in args and "--ignore-user-config" in args
+assert Path.cwd()!=Path(__file__).parent
+schema=json.loads(Path(args[args.index("--output-schema")+1]).read_text())
+assert "issues" in schema["properties"]
+data=json.loads(sys.stdin.buffer.read().decode().splitlines()[-1])
+name=data["file"]
+assert data["terms"][0]["original"]==name
+assert ("b.md" if name=="a.md" else "a.md") not in str(data)
+with (Path(__file__).parent/name).open("a") as f: f.write("call ")
+if os.environ.get("FAIL_FILE")==name:
+    print("private body",file=sys.stderr)
+    sys.exit(13)
+print(json.dumps({"task_id":data["task_id"],"completed":True,"issues":[]}))
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(reviewer, "codex_command", lambda: [sys.executable, str(script)])
+
+
+def ok(task, payload, options):
+    return {"task_id": task, "completed": True, "issues": []}
+
+
+def flag(task, payload, options):
+    data = ok(task, payload, options)
+    if payload["file"] == "a.md":
+        data["issues"].append(
+            {
+                "category": "logic",
+                "severity": "major",
+                "source_quote": "Source",
+                "target_quote": "中文",
+                "explanation": "synthetic issue",
+                "suggestion": "check meaning",
+            }
+        )
+    return data
+
+
+def test_run_resume_and_receipt(book, mock_executable, monkeypatch, tmp_path):
+    assert book.status()["status"] == "not_prepared"
+    assert not book.directory.exists()
+    with pytest.raises(ValueError, match="not prepared"):
+        book.execute("run")
+    assert book.execute("prepare")["pending_files"] == ["a.md", "b.md"]
+    monkeypatch.setenv("FAIL_FILE", "b.md")
+    result = book.execute("run")
+    assert result["pending_files"] == ["b.md"] and "private body" not in str(result)
+    assert not book.execute("validate")["current"]
+    monkeypatch.delenv("FAIL_FILE")
+    assert book.execute("run")["status"] == "validation_required"
+    with pytest.raises(ValueError, match="Proofreading"):
+        require_review(book.root, book.config, book.config_path)
+    assert book.execute("validate")["current"]
+    require_review(book.root, book.config, book.config_path)
+    book.execute("prepare")
+    book.execute("run")
+    assert (tmp_path / "a.md").read_text() == "call "
+    assert (tmp_path / "b.md").read_text() == "call call "
+    unit = book.units["a.md"]
+    path = book.path(f"reports/{unit.task_id}.json")
+    path.write_text("{}", encoding="utf-8")
+    assert book.status()["invalid_files"] == ["a.md"]
+    assert not book.execute("validate")["current"]
+    book.execute("run")
+    assert book.execute("validate")["current"]
+    assert (tmp_path / "a.md").read_text() == "call call "
+    book.config["proofreading"]["max_concurrency"] = 1
+    assert Review(book.root, book.config, book.config_path).status()["current"]
+    book.config["proofreading"]["model"] = "changed"
+    assert Review(book.root, book.config, book.config_path).status()["status"] == "not_prepared"
+
+
+def test_revisions_and_human_review_are_unit_scoped(book, monkeypatch):
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", flag)
+    book.execute("prepare")
+    result = book.execute("run")
+    first = result["revision_required"]["a.md"]["report_sha256"]
+    assert book.execute("run")["revision_required"]["a.md"]["review_round"] == 1
+    handoff = read(book.root / book.execute("validate")["revision_required"]["a.md"]["handoff"])
+    assert handoff["assigned_files"] == ["a.md"] and handoff["target"] == "translated/a.md"
+    target = book.root / "translated"
+    (target / "a.md").write_text("经修订的中文译文。", encoding="utf-8")
+    assert book.status()["status"] == "blocked"
+    report = validate_markdown_subagent(book.root, "translate", book.root / "polished_markdown/validated", target)
+    assert report["all_passed"]
+    assert book.execute("prepare")["pending_files"] == ["a.md"]
+    book.execute("run")
+    summary = book.execute("validate")
+    assert summary["status"] == "human_review_required" and not summary["revision_required"]
+    second = summary["human_review_required"]["a.md"]["report_sha256"]
+    with pytest.raises(ValueError, match="Human acceptance"):
+        book.execute("validate", file="a.md", decision="manual-1", report_sha256=first)
+    accepted = book.execute("validate", file="a.md", decision="manual-1", report_sha256=second)
+    assert accepted["current"] and accepted["accepted_by_human"] == ["a.md"]
+    assert book.status()["current"]
+    (book.root / "translation_glossaries/unit_contexts/a.md.json").write_text("{}")
+    assert not book.status()["current"]
+
+
+def test_stale_or_bad_response(book, monkeypatch):
+    def invented(task, payload, options):
+        data = flag(task, payload, options)
+        if data["issues"]:
+            data["issues"][0]["source_quote"] = "invented"
+        else:
+            data["task_id"] = "stale"
+        return data
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", invented)
+    book.execute("prepare")
+    with pytest.raises(ValueError, match="assigned"):
+        book.execute("run", file="../other.md")
+    result = book.execute("run")
+    assert len(result["errors"]) == 2 and result["reviewed"] == 0
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", ok)
+    assert book.execute("run", file="a.md")["pending_files"] == ["b.md"]
+    assert not book.execute("validate")["current"]
+    book.execute("run")
+    assert book.execute("validate")["current"]
+    path = book.root / "translate_validation.json"
+    atomic_write_json(path, {**read(path), "scope": "file"})
+    assert book.status()["status"] == "blocked"
+    with pytest.raises(ValueError):
+        require_review(book.root, book.config, book.config_path)
+
+
+def test_disabled_and_doctor(book, monkeypatch):
+    from pdf2epub.pipeline_policy import PipelinePolicy
+
+    monkeypatch.setattr(reviewer.shutil, "which", lambda *_, **kw: None)
+    doctor = build_doctor(book.config_path)
+    assert any(row["name"] == "proofreading.codex_cli" and row["status"] == "blocked" for row in doctor["checks"])
+    assert any(s["name"] == "proofreading" for s in build_status(book.config_path)["stages"])
+    assert not book.directory.exists()
+    disabled = Review(book.root, {})
+    assert disabled.status()["status"] == "disabled"
+    require_review(book.root, {})
+    with pytest.raises(ValueError, match="opt in"):
+        disabled.execute("run")
+    with pytest.raises(ValueError, match="PDF translation"):
+        PipelinePolicy.from_config({"pipeline": "epub_conversion", "proofreading": {"enabled": True}})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"enabled": 1},
+        {"backend": "other"},
+        {"model": "--trust"},
+        {"max_concurrency": 0},
+        {"mode": "edit"},
+        {"max_revision_rounds": True},
+        {"timeout_seconds": 0},
+        {"reasoning_effort": "anything"},
+        {"executable": "path"},
+    ],
+)
+def test_invalid_config(bad):
+    with pytest.raises(ValueError):
+        Options.read({"proofreading": bad})
+
+
+def test_html_review(tmp_path, monkeypatch):
+    from pdf2epub.html_translation.translation_validation import HTMLTranslationValidator, HTMLValidationWorkspace
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", ok)
+    src = tmp_path / "compressed_units"
+    tgt = tmp_path / "translated_compressed"
+    src.mkdir()
+    tgt.mkdir()
+    (tmp_path / "input.epub").write_bytes(b"fixture")
+    (src / "chapter.md").write_text("<i>Hello</i>", encoding="utf-8")
+    (tgt / "chapter.md").write_text("<i>你好</i>", encoding="utf-8")
+    atomic_write_json(src / "chapter.mapping.json", {"original_extension": ".xhtml"})
+    atomic_write_json(tmp_path / "metadata_translation_source.json", {"original_title": "Hello", "toc": []})
+    atomic_write_json(
+        tmp_path / "translated_metadata.json",
+        {
+            "translated_title": "你好",
+            "toc": [],
+            "schema_version": 1,
+            "original_title": "Hello",
+            "preserved_metadata": {"author": "", "publisher": ""},
+            "translated_description": "",
+            "translated_rights": "",
+        },
+    )
+    cfg = {"input_epub": "input.epub", "proofreading": {"enabled": True}, "translation": {"require_entities": False}}
+    paths = prepare_markdown_subagent(
+        MarkdownHandoffRequest(
+            output_dir=tmp_path,
+            task="translate-html",
+            source_dir=src,
+            target_dir=tgt,
+            source_language="English",
+            target_language="Chinese",
+            config=cfg,
+        )
+    )
+    atomic_write_json(
+        paths["manifest"], {**read(paths["manifest"]), "input_epub_sha256": sha256_file(tmp_path / "input.epub")}
+    )
+    report = HTMLTranslationValidator(HTMLValidationWorkspace(tmp_path, src, tgt, cfg)).validate()
+    assert report["all_passed"], json.dumps(report, ensure_ascii=False)
+    atomic_write_json(tmp_path / "translate-html_validation.json", report)
+    review = Review(tmp_path, cfg)
+    review.execute("prepare")
+    review.execute("run")
+    assert review.execute("validate")["current"]
+    (tmp_path / "input.epub").write_bytes(b"changed")
+    assert review.status()["status"] == "blocked"
+
+
+def test_command_contract_and_build_gate(book, monkeypatch, capsys):
+    import argparse
+
+    from pdf2epub.commands.registry import register_command_parsers
+    from pdf2epub.build_epub import BuildEpubConfig, build_epub
+    from pdf2epub.build_receipt import PDF_TRANSLATED, receipt_status, write_build_receipt
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", ok)
+    parser = argparse.ArgumentParser()
+    register_command_parsers(parser.add_subparsers(dest="command"))
+
+    def command(*args):
+        parsed = parser.parse_args([*args, "--json"])
+        parsed.config = str(book.config_path)
+        code = parsed.func(parsed)
+        return code, json.loads(capsys.readouterr().out)
+
+    assert command("proofread-prepare", "--resume")[0] == 0
+    assert command("proofread-run", "--file", "a.md")[1]["pending_files"] == ["b.md"]
+    assert command("proofread-validate")[0] == 1
+    with pytest.raises(ValueError, match="Proofreading"):
+        build_epub(
+            BuildEpubConfig(
+                "Book",
+                book.root,
+                book.root / "translated/validated",
+                book.root / "toc_tree.json",
+                translated=True,
+                config=book.config,
+                config_path=book.config_path,
+            )
+        )
+    assert command("proofread-run", "--resume")[0] == 0
+    assert command("proofread-validate")[0] == 0
+    assert command("proofread-status")[1]["current"]
+    epub = book.root / "synthetic.epub"
+    epub.write_bytes(b"fixture")
+    write_build_receipt(book.root, epub, kind=PDF_TRANSLATED, proofreading=True)
+    assert receipt_status(book.root, PDF_TRANSLATED, config=book.config)[0] == "current"
+    atomic_write_json(book.receipt, {})
+    assert receipt_status(book.root, PDF_TRANSLATED, config=book.config)[0] == "stale"
+    assert not command("proofread-status")[1]["current"]
+
+
+def test_concurrency_and_recheck_after_change(book, monkeypatch):
+    from threading import Barrier
+    from pdf2epub.state_lock import state_lock
+
+    barrier = Barrier(2, timeout=5)
+
+    def concurrent(task, payload, options):
+        barrier.wait()
+        if payload["file"] == "a.md":
+            (book.root / "translated/a.md").write_text("concurrent change", encoding="utf-8")
+        return ok(task, payload, options)
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", concurrent)
+    book.execute("prepare")
+    with state_lock(book.path("review")), pytest.raises(TimeoutError):
+        book.execute("run")
+    with pytest.raises(ValueError, match="Unvalidated"):
+        book.execute("run")
+    assert not book.receipt.exists()
+    assert not book.status()["current"]
+
+
+def test_timeout_and_malformed_output(book, monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(reviewer, "codex_command", lambda: [sys.executable])
+
+    def run(cmd, **kwargs):
+        if b"a.md" in kwargs["input"]:
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"private provider error")
+
+    monkeypatch.setattr(reviewer.subprocess, "run", run)
+    book.execute("prepare")
+    result = book.execute("run")
+    assert "timed out" in result["errors"]["a.md"]
+    assert "invalid JSON" in result["errors"]["b.md"] and "private" not in str(result)
+    assert not book.execute("validate")["current"]

@@ -35,6 +35,26 @@ def register_command_parsers(subparsers) -> None:
     _register_html_commands(subparsers)
     _register_novel_commands(subparsers)
     _register_metadata_commands(subparsers)
+    _register_proofreading_commands(subparsers)
+
+
+def _register_proofreading_commands(subparsers) -> None:
+    for action, help_text in (
+        ("prepare", "Prepare per-unit reviews from fully validated translations"),
+        ("run", "Send pending units to the configured external reviewer"),
+        ("validate", "Check review evidence and produce scoped revision handoffs"),
+        ("status", "Inspect translation review progress without writing files"),
+    ):
+        parser = subparsers.add_parser(f"proofread-{action}", help=help_text)
+        parser.add_argument("--json", action="store_true")
+        if action in {"prepare", "run"}:
+            parser.add_argument("--resume", action="store_true", help="Reuse current reviews (also the default)")
+        if action in {"run", "validate"}:
+            parser.add_argument("--file", help="Run one unit or identify a human decision")
+        if action == "validate":
+            parser.add_argument("--human-decision-id", help="Record explicit human acceptance of all findings on --file")
+            parser.add_argument("--report-sha256", help="Exact reviewed report for the human decision")
+        parser.set_defaults(func=_lazy_handler("pdf2epub.commands.proofreading", "proofread_command"))
 
 
 def _register_metadata_commands(subparsers) -> None:

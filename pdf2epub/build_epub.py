@@ -1366,6 +1366,9 @@ def build_epub(config: BuildEpubConfig) -> Path:
         from .pipeline_policy import PipelinePolicy
 
         book_config = config.config or {}
+        from .proofreading.service import require_review
+
+        require_review(config.output_dir, book_config, config.config_path)
         if PipelinePolicy.from_config(book_config).dynamic_terminology_enabled:
             try:
                 manifest = json.loads(
@@ -1497,6 +1500,7 @@ def build_epub(config: BuildEpubConfig) -> Path:
         config.output_dir,
         epub_path,
         kind=PDF_TRANSLATED if config.translated else PDF_SOURCE,
+        proofreading=config.translated and bool(((config.config or {}).get("proofreading") or {}).get("enabled")),
         metadata_plan=getattr(config, "enrichment_applied_plan", enrichment_plan),
         metadata_outcome=getattr(config, "enrichment_outcome", {"status": "applied", "requested_fields": list(enrichment_plan.get("verified_fields", []))}),
     )

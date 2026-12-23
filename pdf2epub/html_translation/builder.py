@@ -329,6 +329,9 @@ def build_html_epub(
     book_config = config or {}
     from ..pipeline_policy import PipelinePolicy
     policy = PipelinePolicy.from_config(book_config, default_kind="html")
+    from ..proofreading.service import require_review
+
+    require_review(Path(output_dir or Path(translated_dir).parent), book_config, config_path)
     enrichment_plan = {"status": "disabled", "metadata": {}, "verified_fields": []}
     enrichment_outcome = {"status": "applied"}
     if policy.metadata_enrichment_mode != "disabled":
@@ -368,6 +371,7 @@ def build_html_epub(
     from ..build_receipt import HTML_TRANSLATED, write_build_receipt
 
     write_build_receipt(Path(output_dir or Path(translated_dir).parent), epub_path, kind=HTML_TRANSLATED,
+                        proofreading=bool((book_config.get("proofreading") or {}).get("enabled")),
                         metadata_plan=getattr(builder.config, "enrichment_applied_plan", enrichment_plan),
                         metadata_outcome=getattr(builder.config, "enrichment_outcome", enrichment_outcome))
     return epub_path

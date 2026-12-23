@@ -46,6 +46,9 @@ class HTMLReconstructor:
         from .compressor import HTMLCompressor
 
         context = self.context
+        from pdf2epub.proofreading.service import require_review
+
+        require_review(context.output_dir, context.config or {}, context.config_path)
         validation = context.validate_units()
         if not validation["all_passed"] and not allow_partial:
             metadata_errors = validation.get("metadata", {}).get("errors", [])

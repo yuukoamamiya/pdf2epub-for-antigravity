@@ -124,6 +124,10 @@ class PipelinePolicy:
                 f"(aliases: {sorted(PIPELINE_KIND_ALIASES)})"
             )
         kind = raw_kind
+        from pdf2epub.proofreading import Options as ProofreadingOptions
+
+        if ProofreadingOptions.read(config).enabled and kind not in {PDF_TRANSLATION_PIPELINE, HTML_PIPELINE}:
+            raise ValueError("proofreading is available for PDF translation and HTML/EPUB only")
 
         translation = config.get("translation")
         translation = translation if isinstance(translation, Mapping) else {}

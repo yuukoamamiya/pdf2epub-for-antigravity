@@ -581,6 +581,14 @@ def run_readiness_check(
             except (OSError, json.JSONDecodeError, AttributeError, TypeError):
                 validation_detail = "translate_validation.json is invalid"
         record("translation_validation", validation_ready, validation_detail)
+        from pdf2epub.proofreading.service import require_review
+
+        if (config.get("proofreading") or {}).get("enabled"):
+            try:
+                require_review(output_dir, config, Path(config_path))
+                record("proofreading", True, "Current translation reviews are validated")
+            except ValueError as exc:
+                record("proofreading", False, str(exc))
     elif stage == "package":
         record("translated_output", True, "not required for pipeline: epub_conversion")
         record("translation_validation", True, "not required for pipeline: epub_conversion")

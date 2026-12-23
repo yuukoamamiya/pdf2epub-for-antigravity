@@ -271,6 +271,15 @@ def build_epub_command(args):
         logger.error("Refusing to build from unvalidated Subagent output")
         return 1
 
+    if translated_mode:
+        from pdf2epub.proofreading.service import require_review
+
+        try:
+            require_review(output_dir, config, context.config_path)
+        except ValueError as exc:
+            logger.error(str(exc))
+            return 1
+
     # Set up images directory
     images_dir = output_dir / "images"
     if not images_dir.exists():

@@ -269,6 +269,33 @@ def _current_translation(output_dir: Path, config_path: Path, config: Mapping[st
         return False
 
 
+def _append_proofreading(stages, output_dir, config, config_path):
+    from pdf2epub.proofreading import Options
+    from pdf2epub.proofreading.service import Review
+
+    if not Options.read(config).enabled:
+        return
+    try:
+        summary = Review(output_dir, config, config_path).status()
+    except ValueError as exc:
+        summary = {"status": "blocked", "error": str(exc)}
+    state = summary["status"]
+    command = {
+        "pending": "proofread-run --resume",
+        "not_prepared": "proofread-prepare --resume",
+        "validation_required": "proofread-validate",
+    }.get(state, "proofread-status --json")
+    status = "passed" if state == "passed" else "blocked" if state in {
+        "blocked", "human_review_required", "revision_required"
+    } else "pending"
+    detail = summary.get("error", state)
+    if state in {"human_review_required", "revision_required"}:
+        detail += " - run proofread-validate --json and review the reported files"
+    record = _status_record("proofreading", command, status, detail, pending_files=summary.get("pending_files"))
+    record["review"] = summary
+    stages.append(record)
+
+
 def _pdf_stages(
     output_dir: Path,
     config_path: Path,
@@ -495,6 +522,7 @@ def _pdf_stages(
         if policy.requires_translation
         else "build-epub"
     ) if input_path.suffix.lower() == ".pdf" else "build-html-epub"
+    _append_proofreading(stages, output_dir, config, config_path)
     enrichment_status = _metadata_enrichment_status(output_dir, config, config_path=config_path)
     if enrichment_status:
         required = enrichment_status.get("mode") == "required"
@@ -679,6 +707,7 @@ def _html_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path 
             ),
         ]
     )
+    _append_proofreading(stages, output_dir, config, config_path)
     enrichment_status = _metadata_enrichment_status(output_dir, config, config_path=config_path)
     if enrichment_status:
         required = enrichment_status.get("mode") == "required"
@@ -1254,6 +1283,15 @@ def build_doctor(config_path: str | Path = "config.yaml") -> dict[str, Any]:
         check("ocr.configuration", True, "OCR configuration is internally consistent")
     except ValueError as exc:
         check("ocr.configuration", False, str(exc))
+
+    if policy is not None and (config.get("proofreading") or {}).get("enabled"):
+        from pdf2epub.proofreading.reviewer import codex_command
+
+        try:
+            executable = codex_command()[0]
+            check("proofreading.codex_cli", True, f"{executable} (offline PATH check only)")
+        except ValueError as exc:
+            check("proofreading.codex_cli", False, str(exc))
 
     required_modules: dict[str, str] = {
         "chandra": "openai",

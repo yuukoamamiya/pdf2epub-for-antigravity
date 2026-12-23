@@ -213,9 +213,24 @@ Subagent 必须读取本地命令生成的 `*_subagent_prompt.md` 和 manifest�
 
 打包只消费当前已验证的元数据，并将实际采用值和证据绑定到构建收据；这不会放宽 OCR、结构、正文校验或 package readiness 门禁，也不会触发正文重译。详见 [`docs/metadata-enrichment.md`](docs/metadata-enrichment.md)。
 
+## 0.4 可选的外部译后校对
+
+仅 PDF 翻译与高保真 HTML/EPUB 支持 `proofreading.enabled: true`。默认关闭。只有用户明确选择
+外部校对时才启用。启用后由 agy 主代理在全量 `translate-validate` 或 `html-validate` 通过后依次执行
+`proofread-prepare --resume`、`proofread-run --resume`、`proofread-validate --json`。检查
+`proofread-status --json` 的 `current`，通过后方可打包译文。完整操作见[译后校对](docs/proofreading.md)。
+
+这是第 0 节中针对只读校对的有限例外。只有 `proofread-run` 可调用外部 Reviewer，按文件传递原文、
+译文、语言、角色、标题和稀疏术语。Codex CLI 只返回校对报告，不代替翻译 worker，不写译文或决定放行。
+主 Agent 只看状态、分派文件和校验结果。将每个 `revision_required` 的当前 handoff 连同对应翻译规则
+交给独立的 Antigravity 工作区 Subagent。只允许修改该文件原始译稿，禁止修改 validated、报告或收据。
+完成单文件和全量翻译校验后，重新准备、运行和验证校对。不得重派已失效的原翻译任务。
+遇到 `human_review_required` 或不采纳校对意见时停下请人类裁定。只有获得对应报告的明确人工决定后，
+才可使用 `--human-decision-id` 和 `--report-sha256`。不得关闭配置绕过未完成的校对。
+
 ## 1. 通用执行边界
 
-- Python 只做拆分、压缩、校验、合并和打包，不调用翻译 API，不创建模型客户端。
+- Python 负责拆分、压缩、校验、合并、打包及第 0.4 节的可选校对 CLI 调度，不调用翻译 API，不创建翻译客户端。
 - 只有 `ocr-pages` 可以按 OCR 配置调用 OCR 服务；OCR 服务不得用于翻译或结构判断。
 - 外部术语表只读。先用 `glossary-candidates` 扫描并生成候选报告；程序只做格式和
   语言筛选，不凭文件名猜领域。唯一且明确匹配时才写入 `translation.glossaries`，
@@ -1068,7 +1083,7 @@ Bibliography 仅翻译标题，条目正文
    Subagent；首次 `review_required` 也重新派发。若报告出现 `human_review_required`，必须暂停
    并询问人工，不能继续自动重试。只有完成复核后才可显式使用
    `translate-validate --allow-review-warnings` 放行。
-10. `translate-validate` 通过后，执行 `build-epub --only-translated` 构建使用译名的译文 EPUB。
+10. `translate-validate` 通过后，若启用外部校对须先按第 0.4 节通过校对，再执行 `build-epub --only-translated` 构建使用译名的译文 EPUB。
    原语言 EPUB 已在翻译准备前构建并检查。若需在翻译验收后从当前产物一次重建两个正式版本，
    可选运行便利脚本：
 
@@ -1216,7 +1231,7 @@ uv run pdf2epub -c config.yaml build-epub
 8. 正文 worker 只对自己 `assigned_files` 中的文件（包括 `.partN.md`）运行
    `html-validate --file <文件名>`，退出码为 0 才报告完成，不运行全书校验。正文分片和
    `translated_metadata.json` 全部完成后，由主代理运行全量 `html-validate`。
-9. 全量通过后执行：
+9. 全量通过后，若启用外部校对须先按第 0.4 节通过校对，再执行下列命令。
 
    ```text
    uv run pdf2epub -c config_epub.yaml build-html-epub
