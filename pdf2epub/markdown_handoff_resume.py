@@ -715,6 +715,17 @@ def _evaluate_unit_resume_status(
         checkpoint_current = _polish_semantic_checkpoint_current(
             name, source, target, request=request, validation=validation
         )
+    elif checkpoint_current and task == "polish" and context.file_roles.get(name) == "index":
+        # Explicit review may have authorized a split. Reapply the ordinary
+        # 1:1 check if that review is no longer enabled for this unit.
+        reviews = validation.get("polish_footnote_semantic_review_sha256", {})
+        if isinstance(reviews, Mapping) and reviews.get(name):
+            from .special_role_audit import validate_special_role_markers
+
+            checkpoint_current = not validate_special_role_markers(
+                source.read_text(encoding="utf-8"), target.read_text(encoding="utf-8"),
+                "index", allow_page_furniture_deletion=True,
+            )
     if checkpoint_current:
         receipt_roles = validation.get("file_roles", {})
         receipt_sources = validation.get("file_role_sources", {})

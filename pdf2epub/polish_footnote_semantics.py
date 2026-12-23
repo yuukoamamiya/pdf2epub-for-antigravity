@@ -7,7 +7,6 @@ and, when needed, the upstream footnote workflow.
 from __future__ import annotations
 
 import hashlib
-from pdf2epub.workflow_contracts import sha256_file
 import json
 import re
 from pathlib import Path
@@ -345,7 +344,8 @@ def validate_semantic_review_sidecar(
         }
 
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw_review = path.read_bytes()
+        data = json.loads(raw_review.decode("utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         return {"valid": False, "contract_valid": False, "errors": [f"review sidecar is missing or unreadable: {exc}"], "stale_fields": []}
     if not isinstance(data, Mapping):
@@ -445,11 +445,24 @@ def validate_semantic_review_sidecar(
     if status == "issues" and not issues:
         errors.append("issues review status requires at least one issue")
 
+    splits = data.get("reviewed_index_splits")
+    if "reviewed_index_splits" in data:
+        from .special_role_audit import reviewed_index_source
+
+        if status != "clear" or data.get("reviewed_all") is not True or data.get("issues") != []:
+            errors.append("reviewed_index_splits requires an explicit clear, fully reviewed sidecar without issues")
+        try:
+            reviewed_index_source(source_text, target_text, splits)
+        except ValueError as exc:
+            errors.append(str(exc))
+
     return {
         "valid": not errors and status == "clear",
         "contract_valid": not errors,
         "status": status,
         "implicit_clear": False,
+        "sidecar_sha256": hashlib.sha256(raw_review).hexdigest(),
+        **({"reviewed_index_splits": splits} if splits and not errors else {}),
         "errors": errors,
         "stale_fields": sorted(set(stale_fields)),
         "issues": normalized_issues,
@@ -533,6 +546,10 @@ def validate_prepared_file_review(
     result = validate_semantic_review_sidecar(
         sidecar, contract, source_text=source_text, target_text=target_text,
     )
+    if result.get("reviewed_index_splits"):
+        roles = manifest.get("file_roles")
+        if not isinstance(roles, Mapping) or roles.get(filename) != "index":
+            errors.append("reviewed_index_splits is restricted to prepared index units")
     if errors:
         result["errors"] = errors + list(result.get("errors", []))
         result["valid"] = False
@@ -547,10 +564,7 @@ def validate_prepared_file_review(
             result["resolved_issue_task_ids"] = resolved_ids
     result["stale_fields"] = sorted(set([*result.get("stale_fields", []), *stale_fields]))
     result["sidecar"] = str(sidecar_relative or "")
-    try:
-        result["sidecar_sha256"] = sha256_file(sidecar)
-    except OSError:
-        result["sidecar_sha256"] = None
+    result.setdefault("sidecar_sha256", None)
     return result
 
 

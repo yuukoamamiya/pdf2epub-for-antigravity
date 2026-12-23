@@ -225,6 +225,34 @@ def _markers_match_with_optional_furniture(
     return True
 
 
+_PAGE_RANGE_HEAD = re.compile(
+    r"(?:\b(?:pp?|pages?|S|Seiten?)\.?[ \t]*|[:,，：][ \t]*|第[ \t]*)"
+    r"(?P<start>\d{1,5})[ \t]*(?P<dash>[-‐‑‒–—])?[ \t]*$", re.IGNORECASE,
+)
+_PAGE_RANGE_TAIL = re.compile(
+    r"^[ \t]*(?!-[ \t])(?P<dash>[-‐‑‒–—])?[ \t]*(?P<end>\d{1,5})"
+    r"(?=[ \t]*(?:页)?(?:[.)。、；;，,]*[ \t]*$|[,，;；][ \t]+(?:pp?\.|doi:|https?://)))",
+    re.IGNORECASE,
+)
+
+
+def _bibliography_page_ranges(text: str) -> str:
+    """Compare a visibly wrapped page range without renumbering subsequent source lines."""
+    lines = text.splitlines()
+    for i in range(len(lines) - 1):
+        head = _PAGE_RANGE_HEAD.search(lines[i])
+        if head is None:
+            continue
+        tail = _PAGE_RANGE_TAIL.match(lines[i + 1])
+        if tail is None or bool(head["dash"]) == bool(tail["dash"]):
+            continue
+        # A blank line, a new list item or the next citation's author is not
+        # a range endpoint. Preserve the newline even for a bare final number.
+        lines[i] = lines[i][:head.end("start")] + "-" + tail["end"]
+        lines[i + 1] = lines[i + 1][tail.end():]
+    return "\n".join(lines)
+
+
 def validate_special_role_markers(
     source_text: str,
     target_text: str,
@@ -240,6 +268,9 @@ def validate_special_role_markers(
     translated naturally.  Sequence comparison catches both dropped markers
     and accidental reordering of page mappings.
     """
+    if role == "bibliography":
+        source_text = _bibliography_page_ranges(source_text)
+        target_text = _bibliography_page_ranges(target_text)
     source_pairs = _special_role_numeric_markers_with_lines(source_text)
     target_pairs = _special_role_numeric_markers_with_lines(target_text)
     source_markers = [value for _, value in source_pairs]
@@ -352,6 +383,15 @@ class _IndexEntry:
     group_reason: str = "line boundary"
 
 
+_INDEX_REFERENCE = re.compile(
+    r"(?i)(?:see(?: also)?\b|siehe(?:\s+auch)?\b|voir(?:\s+aussi)?\b|参见|另见条目|另见|见)"
+)
+
+
+def _index_plain_text(value: str) -> str:
+    return re.sub(r"</?(?:em|i|strong|b)\b[^>]*>", "", value, flags=re.IGNORECASE).strip("*_`~ ")
+
+
 def _index_entry_groups(
     text: str,
     *,
@@ -378,19 +418,15 @@ def _index_entry_groups(
             if (
                 candidate
                 and candidate.get("confidence") == "high"
-                and candidate.get("kind")
-                in {"running_header", "running_title_plus_page_label"}
+                # A term and its locator look just like a running title and
+                # page number. They must still count as an index entry.
+                and candidate.get("kind") == "running_header"
             ):
                 continue
         indent = len(line) - len(line.lstrip())
         stripped = line.strip()
         markers = special_role_numeric_markers(stripped)
-        plain_stripped = re.sub(r"</?(?:em|i|strong|b)\b[^>]*>", "", stripped, flags=re.IGNORECASE)
-        plain_stripped = plain_stripped.strip("*_`~ ")
-        cross_reference = bool(re.match(
-            r"(?i)(?:see(?: also)?\b|siehe(?:\s+auch)?\b|voir(?:\s+aussi)?\b|参见|另见|见|另见条目)",
-            plain_stripped,
-        ))
+        cross_reference = bool(_INDEX_REFERENCE.match(_index_plain_text(stripped)))
         explicit_nested_marker = bool(re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", stripped))
         # Distinguish a term with a locator from a locator-only continuation.
         has_term_locator = bool(markers and _index_line_has_term_before_locator(stripped))
@@ -549,3 +585,77 @@ def _index_indent_depths(entries: list[_IndexEntry]) -> list[int]:
             stack.append(entry.indent)
         depths.append(max(0, len(stack) - 1))
     return depths
+
+
+def reviewed_index_source(source_text: str, target_text: str, decisions: object) -> str:
+    """Project approved breaks only, leaving both physical files untouched.
+
+    Offsets are Python string indices in the original line. Every resulting
+    entry must survive in place, including its locators and cross-reference
+    text. Normal role checks still run over the complete logical index.
+    """
+    if not isinstance(decisions, list) or not decisions:
+        raise ValueError("reviewed_index_splits must be a non-empty array")
+    source_lines = source_text.splitlines()
+    replacements: dict[int, list[str]] = {}
+    for item in decisions:
+        if not isinstance(item, dict):
+            raise ValueError("reviewed_index_splits requires decision objects")
+        line_no = item.get("source_line")
+        if type(line_no) is not int or not 1 <= line_no <= len(source_lines) or line_no in replacements:
+            raise ValueError("reviewed_index_splits requires unique in-range source_line values")
+        if not isinstance(item.get("reason"), str) or not item["reason"].strip():
+            raise ValueError(f"reviewed_index_splits requires a reason for line {line_no}")
+        line = source_lines[line_no - 1]
+        offsets = item.get("split_offsets")
+        if (
+            not isinstance(offsets, list) or not offsets
+            or any(type(n) is not int or not 0 < n < len(line) for n in offsets)
+            or offsets != sorted(set(offsets))
+            or any(
+                line[n].isspace()
+                or (line[n - 1].isdigit() and line[n].isdigit())
+                or (line[n - 1].isalpha() and line[n].isalpha())
+                for n in offsets
+            )
+        ):
+            raise ValueError(f"invalid reviewed_index_splits split_offsets for line {line_no}")
+        indent = line[:len(line) - len(line.lstrip())]
+        pieces = []
+        for start, end in zip([0, *offsets], [*offsets, len(line)]):
+            value = line[start:end].strip()
+            plain = _index_plain_text(value)
+            reference = _INDEX_REFERENCE.match(plain)
+            locator = re.search(r"\d", plain)
+            if (
+                value.startswith("#")
+                or not (
+                    (locator and any(c.isalpha() for c in plain[:locator.start()]))
+                    or (reference and any(c.isalpha() for c in plain[reference.end():]))
+                )
+            ):
+                raise ValueError(f"invalid reviewed index entry on source line {line_no}")
+            pieces.append(indent + value)
+        replacements[line_no] = pieces
+
+    projected: list[str] = []
+    affected: set[int] = set()
+    for line_no, line in enumerate(source_lines, 1):
+        if line_no in replacements:
+            affected.update(range(len(projected) + 1, len(projected) + len(replacements[line_no]) + 1))
+            projected.extend(replacements[line_no])
+        else:
+            projected.append(line)
+    source = "\n".join(projected)
+    source_entries = _index_entry_groups(source)
+    target_entries = _index_entry_groups(target_text)
+    if len(source_entries) != len(target_entries):
+        raise ValueError(_index_structure_diagnostic(source_entries, target_entries))
+    for before, after in zip(source_entries, target_entries):
+        if before.start_line in affected:
+            if before.text != after.text or before.indent != after.indent:
+                raise ValueError(f"reviewed index split changed entry text or indentation at target line {after.start_line}")
+            affected.remove(before.start_line)
+    if affected:
+        raise ValueError("reviewed index splits must produce independent entries, not page or text continuations")
+    return source

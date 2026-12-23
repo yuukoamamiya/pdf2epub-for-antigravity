@@ -107,7 +107,7 @@ def _audit_polish_semantic_reviews(
                 "issues": [],
             }
         else:
-            result = validate_prepared_file_review(
+            result = audit.index_reviews.get(name) or validate_prepared_file_review(
                 context.paths.output_dir,
                 name,
                 source_text=source_text,

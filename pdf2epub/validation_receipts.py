@@ -264,10 +264,17 @@ def validation_receipt_is_current(
                 if current_config is not None
                 else True
             )
+            reviews = report.get("polish_footnote_semantic_reviews")
+            if not semantics_required and isinstance(reviews, Mapping) and any(
+                isinstance(review, Mapping) and review.get("reviewed_index_splits")
+                for review in reviews.values()
+            ):
+                # A split was approved under the explicit review contract.
+                # Turning that contract off cannot certify a changed entry count.
+                return False
             if semantics_required:
                 manifest = json.loads((semantic_output_dir / "polish_subagent_manifest.json").read_text(encoding="utf-8"))
                 semantic = manifest.get("footnote_semantics") if isinstance(manifest, Mapping) else None
-                reviews = report.get("polish_footnote_semantic_reviews")
                 if not isinstance(semantic, Mapping) or semantic.get("enabled") is not True or not isinstance(reviews, Mapping):
                     return False
                 from .polish_footnote_semantics import validate_prepared_file_review
@@ -289,6 +296,7 @@ def validation_receipt_is_current(
                         or current_review.get("valid") is not True
                         or not isinstance(recorded_review, Mapping)
                         or recorded_review.get("sidecar_sha256") != current_review.get("sidecar_sha256")
+                        or recorded_review.get("reviewed_index_splits") != current_review.get("reviewed_index_splits")
                     ):
                         return False
             source_files = sorted(path.name for path in Path(source_dir).glob("*.md"))

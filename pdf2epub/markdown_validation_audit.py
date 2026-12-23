@@ -11,7 +11,7 @@ from .footnote_markdown import collect_footnote_definition_blocks
 from .refine.footnote_result_audit import _visible as _visible_footnote_text
 from .footnote_normalization import _is_math_or_formula_superscript
 from .markdown_validation import (validate_footnote_markers, detect_bilingual_output, detect_markdown_syntax_issues, detect_polish_page_furniture, fix_reference_heading_mismatch, is_bibliography_text, is_front_matter_text, polish_content_integrity_check, polish_structure_audit, strip_outer_markdown_fences, target_language_ratio_check, translation_diff_summary)
-from .special_role_audit import validate_special_role_markers
+from .special_role_audit import reviewed_index_source, validate_special_role_markers
 from .subagent_safety import detect_refusal
 from .utils.ocr_artifacts import clean_ocr_page_artifacts
 from .toc_model import normalize_toc_source_label, toc_title_match_key
@@ -270,6 +270,7 @@ class MarkdownFileInput:
 
 @dataclass
 class MarkdownAuditBatch:
+    index_reviews: Dict[str, Dict[str, Any]]
     missing: List[str]
     invalid: List[Dict[str, str]]
     safety_blocked: List[str]
@@ -332,7 +333,7 @@ def load_file_input(source_path: Path, target_path: Path) -> MarkdownFileInput:
 
 
 def audit_markdown_file(
-    file: MarkdownFileInput, options: MarkdownAuditOptions
+    file: MarkdownFileInput, options: MarkdownAuditOptions, *, index_review: dict | None = None,
 ) -> MarkdownFileAuditResult:
     """Purely audit one byte snapshot; never reads or writes a filesystem path."""
     result_missing = []
@@ -534,7 +535,16 @@ def audit_markdown_file(
                     else:
                         valid_files.append(file.name)
 
-                role_errors = audit_role_markers(task, role, source_text, target_text)
+                role_source = source_text
+                if (
+                    task == "polish" and role == "index" and options.require_footnote_semantic_review
+                    and index_review and index_review.get("valid") is True
+                    and index_review.get("reviewed_index_splits")
+                ):
+                    role_source = reviewed_index_source(
+                        source_text, target_text, index_review["reviewed_index_splits"]
+                    )
+                role_errors = audit_role_markers(task, role, role_source, target_text)
                 invalid.extend({"file": file.name, "reason": error} for error in role_errors)
                 if role_errors and file.name in valid_files:
                     valid_files.remove(file.name)
@@ -615,12 +625,32 @@ def audit_markdown_files(context: MarkdownValidationContext) -> MarkdownAuditBat
     """Load and aggregate assigned files; each content audit receives one snapshot."""
     aggregate = {name: ({} if name in {"source_sha256", "target_sha256", "diff_summary", "target_language_audits", "polish_content_integrity", "polish_structure_audits", "normalized_targets", "file_roles"} else [])
                  for name in (['missing', 'invalid', 'safety_blocked', 'valid_files', 'source_sha256', 'target_sha256', 'normalized_files', 'normalized_targets', 'reference_heading_fixes', 'diff_summary', 'structural_warnings', 'target_language_audits', 'target_language_blocked', 'polish_page_furniture_warnings', 'polish_toc_label_exemptions', 'polish_content_integrity', 'polish_structure_audits', 'review_required', 'bilingual_warnings', 'file_roles'])}
+    index_reviews = {}
     for source in context.sources:
         file = load_file_input(source, context.paths.target_dir / source.name)
-        result = audit_markdown_file(file, context.options)
+        if (
+            context.options.task == "polish" and context.options.require_footnote_semantic_review
+            and context.options.file_roles.get(file.name) == "index"
+            and file.source_bytes is not None and file.target_bytes is not None
+        ):
+            # Reuse this exact review for the receipt. All other audits still
+            # compare the original bytes, including the source digest.
+            from .polish_footnote_semantics import validate_prepared_file_review
+
+            try:
+                source_text = file.source_bytes.decode("utf-8")
+                target_text, _ = strip_outer_markdown_fences(file.target_bytes.decode("utf-8"))
+            except UnicodeDecodeError:
+                pass  # The ordinary file audit reports decoding errors.
+            else:
+                index_reviews[file.name] = validate_prepared_file_review(
+                    context.paths.output_dir, file.name, source_text=source_text,
+                    target_text=target_text, required=True,
+                )
+        result = audit_markdown_file(file, context.options, index_review=index_reviews.get(file.name))
         for name, value in vars(result).items():
             if isinstance(value, dict):
                 aggregate[name].update(value)
             else:
                 aggregate[name].extend(value)
-    return MarkdownAuditBatch(**aggregate)
+    return MarkdownAuditBatch(index_reviews=index_reviews, **aggregate)

@@ -39,7 +39,14 @@ POLISH_ROLE_EMPHASIS = {
     "index": (
         "Index entries must remain 1:1 with the source. Never merge wrapped "
         "subentries; preserve hierarchy, page numbers, ranges, and "
-        "cross-reference targets."
+        "cross-reference targets. If multiple entries were glued into one physical line, "
+        "split only after review and only with an assigned semantic sidecar. Keep each "
+        "entry verbatim with the original indent. Record status clear, reviewed_all true, "
+        "issues [], file, schema_version 1 and all three hashes. Add reviewed_index_splits, "
+        'e.g. [{"source_line":1,"split_offsets":[9],"reason":"Two adjacent entries"}] '
+        "for 'Alpha 10 Beta 20'. Use 1-based source lines and increasing 0-based Unicode "
+        "character offsets at the first character of each subsequent entry. Each piece "
+        "must have a term and locator or be an explicit cross-reference with a target."
     ),
     "bibliography": (
         "Keep each bibliography entry separate; do not merge wrapped entries. "
@@ -501,9 +508,9 @@ def render_worker_prompt(
         semantic_files = {}
     if task == "polish" and semantic_files:
         footnote_semantics_notice = (
-            "\n\n## Footnote semantic review sidecars (on-demand for issues only)\n\n"
+            "\n\n## Semantic review sidecars (issues and reviewed index splits)\n\n"
             "Scan each assigned file for leaked footnote continuations or body/note "
-            "misplacement. For clean files with no semantic footnote issues, do NOT "
+            "misplacement. For clean files without reviewed index splits, do NOT "
             "write a sidecar file (a missing sidecar is treated as an implicit `clear`). "
             "Only if you detect a genuine semantic footnote issue, write a JSON sidecar "
             "with `status: \"issues\"` to the exact `sidecar` path below, bound to the "
