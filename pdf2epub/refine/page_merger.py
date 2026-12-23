@@ -15,7 +15,7 @@ from loguru import logger
 from .toc_tree import TOCNode
 from ..toc_model import normalize_toc_source_label
 from .layout_evidence import normalized_bbox, text_from_block
-from .heading_ranges import source_range_matches_title
+from .heading_ranges import heading_label_matches, heading_range_errors, source_range_matches_title
 from ..utils.ocr_artifacts import (
     clean_ocr_page_artifacts,
     native_repeated_edge_furniture_index,
@@ -248,9 +248,11 @@ class PageMerger:
         untouched; inline markup and footnote references are retained.
         """
         regions = []
-        for node in self._toc_nodes:
-            if getattr(node, "start_page", None) != page_num:
-                continue
+        nodes = [node for node in self._toc_nodes if getattr(node, "start_page", None) == page_num]
+        conflicts = heading_range_errors(nodes)
+        if conflicts:
+            raise ValueError("; ".join(conflicts))
+        for node in nodes:
             if getattr(node, "binding_mode", "visible") != "visible":
                 continue
             node_id = str(getattr(node, "node_id", "") or "")
@@ -264,7 +266,7 @@ class PageMerger:
             if heading_action not in {"bind", "insert"}:
                 raise ValueError(f"Reviewed visible heading requires explicit heading_action for TOC node {node_id}")
             if heading_action == "insert":
-                if not boundary.get("heading_evidence_id"):
+                if boundary.get("heading_evidence_id") != node_id:
                     raise ValueError(f"Reviewed inserted heading lacks evidence for TOC node {node_id}")
                 checked = boundary.get("heading_checked_range")
                 if (not isinstance(checked, dict) or type(checked.get("start_line")) is not int
@@ -272,7 +274,10 @@ class PageMerger:
                         or not 1 <= checked["start_line"] < checked["end_line"] <= len(source_lines) + 1
                         or not checked["start_line"] <= start_line <= checked["end_line"]):
                     raise ValueError(f"Reviewed insertion lacks a valid bounded absence check for TOC node {node_id}")
-                if source_range_matches_title(source_lines, checked["start_line"], checked["end_line"], str(node.title), anchor_line=start_line):
+                if source_range_matches_title(
+                    source_lines, checked["start_line"], checked["end_line"], str(node.title),
+                    anchor_line=start_line, numbering_label=getattr(node, "numbering_label", None),
+                ):
                     raise ValueError(f"Reviewed insertion range already contains the heading for TOC node {node_id}; bind that source range")
                 level = getattr(node, "level", 1)
                 if type(level) is int and 1 <= level <= 6:
@@ -295,17 +300,7 @@ class PageMerger:
                 source_body_line = re.sub(r"^\s*#{1,6}\s*", "", source_line)
                 if not source_body_line.startswith(heading_prefix):
                     raise ValueError(f"Reviewed heading_prefix does not match source line for TOC node {node_id}")
-                prefix_label = normalize_toc_source_label(heading_prefix, markdown_source=True)
-                canonical_label = normalize_toc_source_label(node.title, markdown_source=False)
-                numbering_label = getattr(node, "numbering_label", None)
-                if numbering_label:
-                    from ..toc_model import compose_numbered_title
-                    numbered_label = normalize_toc_source_label(
-                        compose_numbered_title(node.title, numbering_label), markdown_source=False
-                    )
-                else:
-                    numbered_label = canonical_label
-                if prefix_label not in {canonical_label, numbered_label}:
+                if not heading_label_matches(heading_prefix, node.title, getattr(node, "numbering_label", None)):
                     raise ValueError(f"Reviewed heading_prefix does not match canonical title for TOC node {node_id}")
                 if len(raw_region) != 1:
                     raise ValueError(f"Multiline reviewed heading_prefix is unsupported for TOC node {node_id}")
@@ -325,17 +320,7 @@ class PageMerger:
                 regions.append((start_line, start_line + 1, level, title_markup, False, remainder))
                 continue
             label_lines = [re.sub(r"^\s*#{1,6}\s*", "", line).strip() for line in raw_region]
-            source_heading_label = normalize_toc_source_label(" ".join(label_lines), markdown_source=True)
-            canonical_label = normalize_toc_source_label(node.title, markdown_source=False)
-            numbering_label = getattr(node, "numbering_label", None)
-            if numbering_label:
-                from ..toc_model import compose_numbered_title
-                numbered_label = normalize_toc_source_label(
-                    compose_numbered_title(node.title, numbering_label), markdown_source=False
-                )
-            else:
-                numbered_label = canonical_label
-            if source_heading_label not in {canonical_label, numbered_label}:
+            if not heading_label_matches(" ".join(label_lines), node.title, getattr(node, "numbering_label", None)):
                 raise ValueError(f"Reviewed heading range does not match canonical TOC title for TOC node {node_id}")
             level = getattr(node, "level", 1)
             if type(level) is not int or level < 1:
@@ -351,18 +336,17 @@ class PageMerger:
                     heading_text = f"{label} {heading_text}"
             regions.append((start_line, end_exclusive, level, heading_text, False, ""))
 
-        ordered_regions = sorted(regions, key=lambda region: (region[0], region[1]))
-        for previous, current in zip(ordered_regions, ordered_regions[1:]):
-            if current[0] < previous[1] or current[0] == previous[0]:
-                raise ValueError("Reviewed heading source ranges overlap or share an insertion position")
-        by_start = {start: (end, level, title, layout_only, remainder) for start, end, level, title, layout_only, remainder in regions}
+        # At most one insertion followed by one bound region may share an anchor.
+        by_start = {}
+        for region in sorted(regions, key=lambda item: item[:2]):
+            by_start.setdefault(region[0], []).append(region)
         output: list[str] = []
         line_positions: dict[int, int] = {}
         boundary_positions: dict[int, int] = {1: 0}
         line_no = 1
         while line_no <= len(source_lines) + 1:
-            if line_no in by_start:
-                end_exclusive, level, title, layout_only, remainder = by_start[line_no]
+            edits = by_start.get(line_no, [])
+            for index, (_, end_exclusive, level, title, layout_only, remainder) in enumerate(edits):
                 if output and output[-1].strip():
                     output.append("")
                 heading_position = len(output)
@@ -375,19 +359,16 @@ class PageMerger:
                         and not remainder
                         and source_lines[following_index].strip()):
                     output.append("")
-                boundary_positions[line_no] = heading_position
+                if index == 0:
+                    boundary_positions[line_no] = heading_position
                 if not layout_only:
                     for consumed in range(line_no, end_exclusive):
                         line_positions[consumed] = heading_position
                     line_no = end_exclusive
                     boundary_positions[line_no] = len(output)
-                    continue
-                # The original source row still maps after an inserted heading;
-                # boundary_positions retains the logical unit start at the title.
-                line_positions[line_no] = len(output)
-                if line_no > len(source_lines):
-                    break
-            if line_no not in by_start:
+            if edits and not edits[-1][4]:
+                continue
+            if not edits:
                 boundary_positions[line_no] = len(output)
             line_positions.setdefault(line_no, len(output))
             if line_no > len(source_lines):

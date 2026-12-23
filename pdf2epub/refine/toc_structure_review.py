@@ -13,6 +13,7 @@ from typing import Any, Mapping
 from pdf2epub.toc_model import (
     TOC_TREE_SCHEMA_VERSION,
     iter_toc_nodes,
+    normalize_toc_quotes,
     normalize_toc_source_label,
     validate_toc_node_identities,
 )
@@ -22,7 +23,7 @@ from pdf2epub.workflow_contracts import (
     sha256_file as _file_sha,
 )
 from pdf2epub.numbering import standalone_number_label
-from .heading_ranges import atx_heading_level, source_range_matches_title
+from .heading_ranges import atx_heading_level, heading_label_matches, heading_range_errors, source_range_matches_title
 
 SCHEMA_VERSION = 2
 DISPOSITIONS = {"toc_node", "body_text", "page_number", "running_header", "ornament", "unresolved"}
@@ -448,45 +449,6 @@ def _validate_candidate_decisions_and_evidence(output_dir: Path, candidates: lis
     return errors, toc_links, records, decisions_by_node
 
 
-def _validate_source_range_overlaps(chapters: list[Any], errors: list[str]) -> None:
-    starts: dict[tuple[int, int], str] = {}
-    source_ranges: list[tuple[int, int, int, str, str]] = []
-    for _, source_node in iter_toc_nodes(chapters):
-        source_id = source_node.get("node_id")
-        source_page = source_node.get("start_page")
-        source_boundary = source_node.get("boundary_info")
-        source_line = source_boundary.get("start_line") if isinstance(source_boundary, dict) else None
-        if type(source_page) is int and type(source_line) is int and isinstance(source_id, str):
-            location = (source_page, source_line)
-            prior = starts.get(location)
-            if prior is not None and prior != source_id:
-                errors.append(
-                    f"TOC nodes {prior} and {source_id} share source insertion position {source_page}/{source_line}"
-                )
-            starts[location] = source_id
-            action = source_boundary.get("heading_action") if isinstance(source_boundary, dict) else None
-            end = source_boundary.get("heading_end_line") if isinstance(source_boundary, dict) else None
-            if source_node.get("binding_mode", "visible") == "visible":
-                source_ranges.append((
-                    source_page, source_line, end if type(end) is int else source_line + 1,
-                    source_id, action or "",
-                ))
-    for page in {record[0] for record in source_ranges}:
-        page_ranges = sorted((record for record in source_ranges if record[0] == page), key=lambda item: (item[1], item[2]))
-        for index, current in enumerate(page_ranges):
-            for following in page_ranges[index + 1:]:
-                if current[4] == "insert":
-                    overlap = current[1] == following[1] or (
-                        following[4] == "bind" and following[1] <= current[1] < following[2]
-                    )
-                elif following[4] == "insert":
-                    overlap = current[1] <= following[1] < current[2]
-                else:
-                    overlap = following[1] < current[2]
-                if overlap:
-                    errors.append(f"reviewed heading source ranges overlap for TOC nodes {current[3]} and {following[3]}")
-
-
 def _validate_node_heading_prefix(
     node: Mapping[str, Any],
     node_id: str,
@@ -526,15 +488,7 @@ def _validate_node_heading_prefix(
     if normalized_source_line is None or not normalized_source_line.startswith(heading_prefix):
         errors.append(f"TOC node {node_id} heading_prefix does not match its source line")
         return
-    from ..toc_model import compose_numbered_title
-    source_prefix = normalize_toc_source_label(heading_prefix, markdown_source=True)
-    bare_title = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-    numbering_label = node.get("numbering_label")
-    numbered_title = normalize_toc_source_label(
-        compose_numbered_title(str(node.get("title") or ""), numbering_label),
-        markdown_source=False,
-    ) if numbering_label else bare_title
-    if source_prefix not in {bare_title, numbered_title}:
+    if not heading_label_matches(heading_prefix, node.get("title", ""), node.get("numbering_label")):
         errors.append(f"TOC node {node_id} heading_prefix visible text does not match its title")
 
 
@@ -572,11 +526,6 @@ def _validate_node_numbering_evidence(
         )
     ):
         errors.append(f"TOC node {node_id} numbering_evidence does not support its label")
-
-
-def _normalize_label_quotes(value: str) -> str:
-    value = re.sub(r"[\u2018\u2019\u02bc]", "'", value)
-    return re.sub(r"[\u201c\u201d]", '"', value)
 
 
 def _validate_node_text_correspondence(
@@ -617,24 +566,10 @@ def _validate_node_text_correspondence(
     if source_region:
         source_region = [re.sub(r"^\s*#{1,6}\s*", "", item) for item in source_region]
     reviewed_prefix = (node.get("boundary_info") or {}).get("heading_prefix")
-    source_label = normalize_toc_source_label(
+    if not heading_label_matches(
         reviewed_prefix if isinstance(reviewed_prefix, str) else " ".join(source_region),
-        markdown_source=True,
-    )
-    tree_label = normalize_toc_source_label(node.get("title", ""), markdown_source=False)
-    numbering_label = node.get("numbering_label")
-    if numbering_label:
-        from ..toc_model import compose_numbered_title
-        numbered_label = normalize_toc_source_label(
-            compose_numbered_title(str(node.get("title") or ""), numbering_label),
-            markdown_source=False,
-        )
-    else:
-        numbered_label = tree_label
-    if not source_label or _normalize_label_quotes(source_label) not in {
-        _normalize_label_quotes(tree_label),
-        _normalize_label_quotes(numbered_label),
-    }:
+        node.get("title", ""), node.get("numbering_label"),
+    ):
         errors.append(f"TOC node {node_id} title does not match its reviewed source region")
     boundary_info = node.get("boundary_info") or {}
     heading_end = boundary_info.get("heading_end_line") if isinstance(boundary_info, dict) else None
@@ -680,7 +615,10 @@ def _validate_node_layout_correspondence(
                 page_lines = source_path.read_text(encoding="utf-8").splitlines()
             except (OSError, ValueError):
                 page_lines = []
-            if source_range_matches_title(page_lines, checked["start_line"], checked["end_line"], node.get("title", ""), anchor_line=line):
+            if source_range_matches_title(
+                page_lines, checked["start_line"], checked["end_line"], node.get("title", ""),
+                anchor_line=line, numbering_label=node.get("numbering_label"),
+            ):
                 errors.append(f"inserted layout TOC node {node_id} range already contains its title; bind that source range")
     if heading_action == "bind":
         heading_end = node_boundary.get("heading_end_line")
@@ -694,17 +632,14 @@ def _validate_node_layout_correspondence(
                 raw_region = source_path.read_text(encoding="utf-8").splitlines()[line - 1:heading_end - 1]
             except (OSError, ValueError):
                 raw_region = []
-            source_title = normalize_toc_source_label(
+            if not heading_label_matches(
                 " ".join(re.sub(r"^\s*#{1,6}\s*", "", value) for value in raw_region),
-                markdown_source=True,
-            )
-            if _normalize_label_quotes(source_title) != _normalize_label_quotes(
-                normalize_toc_source_label(node.get("title", ""), markdown_source=False)
+                node.get("title", ""), node.get("numbering_label"),
             ):
                 errors.append(f"bound layout TOC node {node_id} source range does not match its title")
     title_matches = (
-        _normalize_label_quotes(normalize_toc_source_label(node.get("title", ""), markdown_source=False))
-        == _normalize_label_quotes(normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False))
+        normalize_toc_quotes(normalize_toc_source_label(node.get("title", ""), markdown_source=False))
+        == normalize_toc_quotes(normalize_toc_source_label(layout_row.get("text", ""), markdown_source=False))
     )
     if not title_matches:
         errors.append(f"layout TOC node {node_id} title does not match its reviewed layout region")
@@ -830,7 +765,7 @@ def _validate_toc_node_source_correspondence(output_dir: Path, tree: Any, toc_li
     if set(valid_node_ids) != set(toc_links.values()):
         errors.append("tree node_id set must match accepted toc_node candidate decisions")
 
-    _validate_source_range_overlaps(tree["chapters"], errors)
+    errors.extend(heading_range_errors(node for _, node in iter_toc_nodes(tree["chapters"])))
     exact_text_ids = {
         cid for cid, row in allowed.items()
         if row.get("kind") in {"text_line", "standalone_number", "explicit_page_label"} and row.get("line") is not None

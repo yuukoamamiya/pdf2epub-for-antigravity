@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 from pdf2epub.subagent_runtime import resolve_subagent_model
 from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text, relative_posix_path
 from .footnote_options import TOC_FOOTNOTE_MODES
+from .heading_ranges import shared_heading_anchor
 from .pagination import build_pagination_map
 from .pdf_outline import extract_pdf_outline
 from .toc_structure_review import build_structure_review, selected_page_source_kind
@@ -290,6 +291,9 @@ Rules:
 - When a parent and its first child begin on the same page, always provide
   the child's `start_line`. A visible parent requires an earlier `start_line`
   so the first emitted child unit retains the parent's heading and introduction.
+  The only visible exception is a reviewed parent insertion immediately before
+  its first child's bound source row. Give both the same start_line and include
+  the row in the parent's checked range. Do not bind two headings to one row.
   An invisible `container_only` parent may omit its `start_line` or start on
   the same line as its first child, but never later.
 - A visible parent heading remains `visible` even if its first child heading
@@ -501,10 +505,11 @@ def validate_toc_tree_data(
                             f"{node_path} starts on its parent's first page; "
                             "both parent and child boundary_info.start_line values are required"
                         )
-                    elif start_line == parent_start_line:
+                    elif start_line == parent_start_line and not shared_heading_anchor(parent, node):
                         errors.append(
                             f"{node_path}.boundary_info.start_line must be after "
-                            "the parent's start_line for a same-page first child"
+                            "the parent's start_line for a same-page first child unless a reviewed "
+                            "parent insertion precedes the bound child at that line"
                         )
             if previous is not None:
                 if start < previous["start_page"]:

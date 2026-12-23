@@ -269,11 +269,17 @@ def normalize_toc_source_label(value: str, *, markdown_source: bool = True) -> s
     return value.strip()
 
 
+def normalize_toc_quotes(value: str) -> str:
+    """Compare typographic quotes without folding case or changing stored text."""
+    return str(value).translate(_TOC_QUOTES)
+
+
+_TOC_QUOTES = str.maketrans({"‘": "'", "’": "'", "ʼ": "'", "“": '"', "”": '"'})
+
+
 def toc_title_match_key(value: str) -> str:
     """Normalize whitespace and case for already-cleaned source or HTML labels."""
-    value = re.sub(r"[\u2018\u2019\u02bc]", "'", str(value))
-    value = re.sub(r"[\u201c\u201d]", '"', value)
-    return re.sub(r"\s+", " ", value).strip().lower()
+    return re.sub(r"\s+", " ", normalize_toc_quotes(value)).strip().lower()
 
 
 def toc_markdown_visible_title_candidates(
