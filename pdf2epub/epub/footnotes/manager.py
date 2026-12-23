@@ -5,11 +5,11 @@ Main FootnoteManager class that coordinates all footnote processing.
 import html
 import json
 import re
-from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Mapping, Optional, Set
 from loguru import logger
 
+from .boundary import resolve_boundary_bindings
 from .content_index import ContentAddressIndex
 from .keys import display_footnote_key, display_footnote_key_html
 from .models import FootnoteStyle, FootnoteDefinition
@@ -111,7 +111,10 @@ class FootnoteManager:
     or globally (centralized in specific chapters) and handles them appropriately.
     """
 
-    def __init__(self, markdown_dir: Path, force_global: bool = False, auto_global: bool = False, epub_structure=None):
+    def __init__(
+        self, markdown_dir: Path, force_global: bool = False, auto_global: bool = False,
+        epub_structure=None, *, source_texts: Optional[Mapping[str, str]] = None,
+    ):
         """
         Initialize the footnote manager.
 
@@ -120,6 +123,7 @@ class FootnoteManager:
             force_global: If True, force global footnote style via CLI flag
             auto_global: If True, auto-detected global mode (e.g., notes chapter found)
             epub_structure: Refined EPUB structure for local footnote scopes
+            source_texts: In-memory normalized texts for validation before apply
         """
         self.markdown_dir = Path(markdown_dir)
         self.force_global = force_global
@@ -148,7 +152,7 @@ class FootnoteManager:
         self._boundary_backrefs: dict[tuple[str, str], str] = {}
 
         # Analyze the footnote structure
-        self._analyze_footnote_structure()
+        self._analyze_footnote_structure(source_texts)
 
     # Expose scanner data for external access
     @property
@@ -175,7 +179,7 @@ class FootnoteManager:
     def reference_only_chapters(self) -> Set[str]:
         return self.scanner.reference_only_chapters
 
-    def _analyze_footnote_structure(self) -> None:
+    def _analyze_footnote_structure(self, source_texts: Optional[Mapping[str, str]] = None) -> None:
         """
         Analyze all markdown files to determine footnote style.
 
@@ -193,6 +197,7 @@ class FootnoteManager:
         self.scanner.scan_files(
             self._chapter_files,
             no_colon_definition_chapters=self.no_colon_definition_chapters,
+            source_texts=source_texts,
         )
 
         # Determine style
@@ -303,51 +308,18 @@ class FootnoteManager:
             current = current.parent
         return []
 
-    @staticmethod
-    def _binding_file_stem(value: str) -> str:
-        name = Path(str(value)).name
-        for suffix in (".md", ".html", ".xhtml"):
-            if name.lower().endswith(suffix):
-                return name[:-len(suffix)]
-        return name
-
     def _index_boundary_bindings(self) -> None:
-        """Reconcile refine's adjacent-file hints with the current Markdown scan.
-
-        Line numbers can move during polish or translation. Only a surviving
-        reference occurrence and a unique definition can authorize a link.
-        """
+        """Apply only current hints, leaving ordinary local/global mapping intact."""
         self._boundary_targets.clear()
         self._boundary_backrefs.clear()
         bindings = self._load_boundary_bindings()
-        if not bindings:
-            return
-
-        # Scanner and renderer both count page-note references by note number.
-        ref_counts = Counter(
-            (key, ref.chapter) for key, refs in self.references.items() for ref in refs
+        self.boundary_resolutions = (
+            resolve_boundary_bindings(bindings, self.references, self.definitions) if bindings else []
         )
-        def_counts = Counter(
-            (key, note.chapter) for key, notes in self.definitions.items() for note in notes
-        )
-        for binding in bindings:
-            key = binding.get("key")
-            if not isinstance(key, str) or not key:
+        for row in self.boundary_resolutions:
+            if row.status != "active":
                 continue
-            ref_stem = self._binding_file_stem(binding.get("reference_file", ""))
-            def_stem = self._binding_file_stem(binding.get("definition_file", ""))
-            occurrence = binding.get("reference_occurrence_in_file")
-            definition_occurrence = binding.get("definition_occurrence_in_file")
-            if (
-                type(occurrence) is not int
-                or not 1 <= occurrence <= ref_counts[key, ref_stem]
-                or def_counts[key, ref_stem]
-                or def_counts[key, def_stem] != 1
-                or type(definition_occurrence) is not int
-                or definition_occurrence != 1
-            ):
-                continue
-
+            key, ref_stem, occurrence, def_stem = row.key, row.source, row.occurrence, row.destination
             ref_id = (key, ref_stem, occurrence)
             def_id = (key, def_stem, 1)
             if self.style == FootnoteStyle.GLOBAL:
@@ -355,7 +327,7 @@ class FootnoteManager:
                 # derives every backlink from this same occurrence mapping.
                 target = self.mapper.definition_occurrence_in_file[def_id]
                 self.mapper.reference_occurrence_in_file[ref_id] = target
-                if ref_counts[key, ref_stem] == 1:
+                if (key, ref_stem, 2) not in self.mapper.reference_occurrence_in_file:
                     self.mapper.reference_occurrence_count[key, ref_stem] = target
                 continue
 

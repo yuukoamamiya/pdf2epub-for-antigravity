@@ -106,6 +106,8 @@ def _preflight_footnote_apply(
     normalized_decisions: list[dict[str, Any]],
     continuation_reviews: Optional[list[dict[str, Any]]] = None,
     endnote_definition_decisions: Optional[list[dict[str, Any]]] = None,
+    *,
+    boundary_diagnostics: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[list[str], list[dict[str, Any]], dict[str, str]]:
     """Build the same complete normalization plan that apply will materialize."""
     from .footnote_normalization_plan import (
@@ -144,7 +146,17 @@ def _preflight_footnote_apply(
         scope_error=scope_error,
         endnote_definition_decisions=endnote_definition_decisions,
     ))
-    return list(plan.errors), list(plan.effective_decisions), dict(plan.source_sha256)
+    errors = list(plan.errors)
+    if plan.valid and plan.edit_plan is not None:
+        from .footnote_boundary_preflight import preflight_boundary_links
+
+        link_errors, links = preflight_boundary_links(
+            output_dir, plan.edit_plan.transformed_texts, source.records, toc_tree,
+        )
+        errors.extend(link_errors)
+        if boundary_diagnostics is not None:
+            boundary_diagnostics.extend(links)
+    return errors, list(plan.effective_decisions), dict(plan.source_sha256)
 
 
 def _current_source_hashes(output_dir: Path) -> tuple[dict[str, str], Optional[str]]:
@@ -313,6 +325,8 @@ def validate_footnote_decisions(
 
     effective_decisions: list[dict[str, Any]] = []
     source_sha256: dict[str, str] = {}
+    boundary_diagnostics: list[dict[str, Any]] = []
+    base_fields["boundary_preflight"] = boundary_diagnostics
     required = required_review_addresses(report)
     continuation_tasks = report.get("continuation_reviews", [])
     result_audit_tasks = audit_data.get("findings", []) if isinstance(audit_data, Mapping) else []
@@ -333,7 +347,8 @@ def validate_footnote_decisions(
                 else None
             )
             preflight_errors, effective_decisions, source_sha256 = _preflight_footnote_apply(
-                output_dir, report, [], [], endnote_decisions
+                output_dir, report, [], [], endnote_decisions,
+                boundary_diagnostics=boundary_diagnostics,
             )
         else:
             source_sha256, source_error = _current_source_hashes(output_dir)
@@ -499,6 +514,7 @@ def validate_footnote_decisions(
             preflight_errors, effective_decisions, source_sha256 = _preflight_footnote_apply(
                 output_dir, report, normalized, continuation_decisions,
                 endnote_decisions,
+                boundary_diagnostics=boundary_diagnostics,
             )
             errors.extend(preflight_errors)
         except Exception as exc:

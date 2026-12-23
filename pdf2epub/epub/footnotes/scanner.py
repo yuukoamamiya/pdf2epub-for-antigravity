@@ -4,7 +4,7 @@ Footnote scanning and analysis functionality.
 
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Mapping, Optional, Set
 from ...footnote_markdown import collect_footnote_definition_blocks
 from loguru import logger
 
@@ -32,6 +32,8 @@ class FootnoteScanner:
         self,
         files: List[Path],
         no_colon_definition_chapters: Optional[Set[str]] = None,
+        *,
+        source_texts: Optional[Mapping[str, str]] = None,
     ) -> None:
         """
         Scan all provided files for footnotes.
@@ -43,9 +45,13 @@ class FootnoteScanner:
         """
         no_colon_definition_chapters = no_colon_definition_chapters or set()
         for md_file in files:
-            self._scan_file(md_file, no_colon_definition_chapters)
+            lines = source_texts[md_file.name].splitlines(keepends=True) if source_texts is not None else None
+            self._scan_file(md_file, no_colon_definition_chapters, lines)
 
-    def _scan_file(self, file_path: Path, no_colon_definition_chapters: Set[str]) -> None:
+    def _scan_file(
+        self, file_path: Path, no_colon_definition_chapters: Set[str],
+        source_lines: Optional[List[str]] = None,
+    ) -> None:
         """
         Scan a single file for footnote definitions and references.
 
@@ -57,8 +63,11 @@ class FootnoteScanner:
         referenced_keys = set()
 
         try:
-            with open(file_path, 'r', encoding='utf-8') as f:
-                raw_lines = f.readlines()
+            if source_lines is None:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    raw_lines = f.readlines()
+            else:
+                raw_lines = source_lines
             lines = mask_markdown_code_and_comments(raw_lines)
 
             visible_definitions, consumed = collect_footnote_definition_blocks(
@@ -114,6 +123,8 @@ class FootnoteScanner:
                     )
 
         except Exception as e:
+            if source_lines is not None:
+                raise
             logger.error(f"Error scanning {file_path}: {e}")
             return
 
