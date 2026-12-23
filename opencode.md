@@ -7,8 +7,8 @@
 ## 任务分类
 
 - **仓库维护**：代码、测试、文档、CI、工具或重构。不需要 Antigravity 工作区 Subagent。
-  Codex 主代理按 [`codex.md`](codex.md) 调度 GPT-6 Luna Codex 子代理实施并独立验收；OpenCode
-  等其他编码 Agent 可直接实施。
+  Codex 主代理按 [`codex.md`](codex.md) 自主决定是否委派、选用的模型及并发数，并负责最终验收。
+  OpenCode 等其他编码 Agent 可直接实施。
 - **已授权的既有产物格式修复**：用户明确要求修现有 EPUB、旧译稿的纯排版/格式，或用现有译文
   重建 EPUB 时，同样按维护任务处理，不要求工作区 Subagent。可读取定位和验收所需的正文及旧
   产物；在 `.work/` staging 或独立副本中修复（`.work/` 仅用于 staging、证据和脚本）。验收
