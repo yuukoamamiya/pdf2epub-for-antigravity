@@ -243,3 +243,42 @@ def test_controlled_worker_carries_role_tag_and_dedicated_prompt(tmp_path):
     prompt = (tmp_path / controlled["prompt"]).read_text(encoding="utf-8")
     assert "Controlled special-unit translation rules (highest priority)" in prompt
     assert "Translate only the heading" in prompt
+
+
+@pytest.mark.parametrize("kind, body", [
+    ("index", "# Index\n\nAlpha, 12\n"),
+    ("bibliography", "# References\n\n- Smith 2020\n"),
+])
+def test_controlled_units_reach_translate_cli(tmp_path, monkeypatch, kind, body):
+    from argparse import ArgumentParser
+    from pdf2epub.commands import markdown
+    from pdf2epub.commands.registry import register_command_parsers
+    from pdf2epub.commands.runtime import load_book_context
+    from pdf2epub import toc_translation_workflow as toc
+
+    monkeypatch.chdir(tmp_path)
+    cfg = tmp_path / "book.yaml"
+    cfg.write_text(json.dumps({"title": "Book", "pipeline": "pdf_translation",
+                               "translation": {"require_entities": False, "special_units": {kind: "controlled"}}}),
+                   encoding="utf-8")
+    root = tmp_path / "output/Book"
+    src = root / "polished_markdown/validated"
+    src.mkdir(parents=True)
+    name = f"{kind}.md"
+    (src / name).write_text(body, encoding="utf-8")
+    monkeypatch.setattr("pdf2epub.commands.runtime.configure_logging", lambda *_: None)
+    monkeypatch.setattr(markdown, "run_readiness_check", lambda *a, **kw: {"ready": True})
+    monkeypatch.setattr(markdown, "_resolve_pdf_markdown_source", lambda *_: (src, "polished"))
+    monkeypatch.setattr(markdown, "load_pdf_file_roles", lambda *_: {name: kind})
+    monkeypatch.setattr(toc, "validate_toc_translation_subagent", lambda *_: {"valid": True})
+    monkeypatch.setattr(toc, "build_toc_heading_contexts", lambda *a, **kw: {})
+    monkeypatch.setattr(toc, "build_global_toc_outline", lambda *a, **kw: "")
+    parser = ArgumentParser()
+    register_command_parsers(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(["translate"])
+    args.config = str(cfg)
+    assert args.func(args) == 0
+    manifest = json.loads((root / "translate_subagent_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["controlled_files"] == {name: kind}
+    for stage in ("translate-validate", "proofread-status", "build-epub"):
+        assert load_book_context(args, stage).output_dir.resolve() == root

@@ -47,10 +47,9 @@ def load_book_context(
     behavior and pass the inferred value through ``title``.
     """
     config, config_path = load_command_config(args)
-    policy = PipelinePolicy.from_config(config, default_kind=default_pipeline_kind)
-    if policy.special_unit_modes:
-        logger.error("translation.special_units is supported only for PDF Markdown translation")
-        return None
+    # The policy owns feature eligibility. PDF commands share this context
+    # across preparation, validation and packaging, including controlled units.
+    PipelinePolicy.from_config(config, default_kind=default_pipeline_kind)
     book_title = title or config.get("title")
     if not book_title:
         logger.error("No title found in config.yaml")
