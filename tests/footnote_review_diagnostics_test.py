@@ -254,3 +254,14 @@ def test_cli_missing_artifacts_outputs_json_error_and_nonzero(tmp_path, monkeypa
     code = footnote_review_summary_command(type("Args", (), {"config": "config.yaml", "json": True})())
     assert code != 0
     assert json.loads(capsys.readouterr().out)["available"] is False
+
+
+def test_replay_does_not_count_missing_reviews_as_safe(tmp_path):
+    sample(tmp_path)
+    put(tmp_path, "footnote_decisions.json", {"region_audits": [
+        {"region_id": "r1", "disposition": "body_region"},
+    ]})
+    replay = build_footnote_review_summary(tmp_path)["region_reason_replay"]
+    assert replay["boundary + overlap"]["would_misclassify_body"] == 1
+    assert replay["boundary"]["unresolved_or_missing"] == 1
+    assert replay["boundary"]["confirmed_footnotes"] == 0

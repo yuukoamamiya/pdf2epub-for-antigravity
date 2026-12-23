@@ -251,6 +251,7 @@ def _decision_aggregate(data: Mapping[str, Any] | None, candidate_data: Mapping[
         audit_counts[region_id] += 1
     conflicting_regions = {rid for rid, values in dispositions_by_id.items() if len(values) > 1}
     dispositions = Counter()
+    combinations: dict[str, Counter] = defaultdict(Counter)
     by_reason: dict[str, Counter] = defaultdict(Counter)
     duplicate_region_audits = sum(max(0, count - 1) for count in audit_counts.values())
     for rid, values in dispositions_by_id.items():
@@ -261,7 +262,10 @@ def _decision_aggregate(data: Mapping[str, Any] | None, candidate_data: Mapping[
         reasons = region_tasks[rid].get("reasons", [])
         if isinstance(reasons, str): reasons = [reasons]
         if isinstance(reasons, list):
-            for reason in set(str(x) for x in reasons): by_reason[reason][disposition] += 1
+            labels = sorted(set(str(x) for x in reasons))
+            combinations[" + ".join(labels) or "(no reason)"][disposition] += 1
+            for reason in labels:
+                by_reason[reason][disposition] += 1
     unmatched = len(known_regions - set(dispositions_by_id)) if data is not None else None
 
     validated = validation.get("decisions") if validation else None
@@ -277,6 +281,7 @@ def _decision_aggregate(data: Mapping[str, Any] | None, candidate_data: Mapping[
             "unknown_addresses": unknown, "invalid_entries": invalid + invalid_audits,
             "unknown_region_ids": unknown_region_ids, "duplicate_region_audits": duplicate_region_audits,
             "conflicting_region_ids": sorted(conflicting_regions), "unmatched_region_decisions": unmatched},
+        "combinations": {k: dict(v) for k, v in combinations.items()},
         "roles": dict(roles), "dispositions": dict(dispositions), "by_reason": {k: dict(v) for k, v in by_reason.items()}, "snapshot": snapshot,
     }
 
@@ -417,6 +422,16 @@ def build_footnote_review_summary(output_dir: Path) -> dict[str, Any]:
         "decision_diagnostics": {**decision["diagnostics"], "invalid_candidate_entries": candidate_data["invalid"]},
         "reviewer_region_disposition_distribution": decision["dispositions"], "reviewer_role_distribution": decision["roles"],
         "region_dispositions_by_region_reason": decision["by_reason"],
+        "region_reason_replay": {
+            reason: {
+                "regions": count,
+                "confirmed_footnotes": outcomes.get("footnote_region", 0),
+                "would_misclassify_body": outcomes.get("body_region", 0),
+                "unresolved_or_missing": count - outcomes.get("body_region", 0) - outcomes.get("footnote_region", 0),
+            }
+            for reason, count in region_summary["reason_combinations"].items()
+            for outcomes in [decision.get("combinations", {}).get(reason, {})]
+        },
         "validation_freshness": "candidate_report_stale" if loaded["validation"] and loaded["validation"].get("candidate_report_sha256") and loaded["validation"]["candidate_report_sha256"] != artifacts[ARTIFACTS["candidates"]]["sha256"] else ("candidate_report_hash_matches" if loaded["validation"] and loaded["validation"].get("candidate_report_sha256") else "candidate_hash_unavailable"),
         "decision_snapshot": decision["snapshot"],
         "decision_snapshot_note": "Canonical semantic comparison after candidate marker defaults; this is not a raw decision-file hash guarantee.",

@@ -32,6 +32,7 @@ CLI_COMMANDS: Final[frozenset[str]] = frozenset(
         "footnote-apply",
         "footnote-prepare",
         "footnote-review-summary",
+        "footnote-merge",
         "footnote-validate",
         "glossary-candidates",
         "html-prepare",

@@ -456,6 +456,11 @@ def _register_footnote_commands(subparsers) -> None:
     )
     footnote_prepare_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.refine", "footnote_prepare_command"))
 
+    footnote_merge = subparsers.add_parser(
+        "footnote-merge", help="Check and assemble all scoped footnote review decisions before validation"
+    )
+    footnote_merge.set_defaults(func=_lazy_handler("pdf2epub.commands.refine", "footnote_merge_command"))
+
     footnote_validate_parser = subparsers.add_parser(
         "footnote-validate",
         help="Validate compact footnote layout decisions from the Subagent",

@@ -871,6 +871,7 @@ def _write_footnote_prepare_artifacts(
     audit: dict[str, Any],
     model: str,
     book_title: str,
+    config: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Path]:
     """Write packet, contexts, manifest, and prompt for the reviewer."""
     report["result_audit"] = audit
@@ -919,6 +920,9 @@ def _write_footnote_prepare_artifacts(
         recovery_required=recovery_required,
         polish_semantic_escalated=polish_semantic_escalated,
     ))
+    from .footnote_shards import prepare_review_shards
+
+    prepare_review_shards(output_dir, report, manifest, config)
     manifest_path = output_dir / "footnote_subagent_manifest.json"
     atomic_write_json(manifest_path, manifest)
 
@@ -933,6 +937,13 @@ def _write_footnote_prepare_artifacts(
         model=model,
         polish_semantic_escalated=polish_semantic_escalated,
     )
+    if manifest["worker_handoffs"]:
+        prompt = (
+            "Operator reference only. Dispatch the pending scoped worker prompts listed in "
+            "footnote_subagent_manifest.json. Workers must write only their own decisions. "
+            "After every shard is ready, run footnote-merge, footnote-validate and footnote-apply. "
+            "Handle any centralized endnote ambiguities separately.\n\n" + prompt
+        )
     prompt_path = output_dir / "footnote_subagent_prompt.md"
     atomic_write_text(prompt_path, prompt)
     return {
@@ -980,6 +991,7 @@ def prepare_footnote_subagent(
         audit=audit,
         model=context.model,
         book_title=book_title,
+        config=config,
     )
 
 

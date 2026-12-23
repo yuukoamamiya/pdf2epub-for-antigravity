@@ -344,7 +344,12 @@ def footnote_prepare_command(args):
     logger.success(f"Wrote footnote candidate report: {paths['report']}")
     logger.success(f"Wrote footnote subagent manifest: {paths['manifest']}")
     logger.success(f"Wrote footnote subagent prompt: {paths['prompt']}")
-    if manifest["status"] == "pending_review":
+    if manifest.get("worker_handoffs"):
+        logger.info(
+            "运行 dispatch-plan --task footnote 查看分片，仅派发待处理任务。"
+            "完成后依次运行 footnote-merge、footnote-validate 和 footnote-apply。"
+        )
+    elif manifest["status"] == "pending_review":
         logger.info(
             "请让工作区 Subagent 只复核 footnote_subagent_prompt.md 和 "
             "footnote_visual_audit_manifest.json 中列出的异常区域，并写入 "
@@ -353,6 +358,22 @@ def footnote_prepare_command(args):
     else:
         logger.info("脚注候选均达到本地预筛选条件，本次不需要 Subagent 复核。")
     return 0
+
+
+def footnote_merge_command(args):
+    """Assemble scoped reviews without certifying or applying the result."""
+    from pdf2epub.refine.footnote_shards import merge_footnote_decisions
+
+    context = load_book_context(args, "footnote-merge")
+    if context is None:
+        return 1
+    try:
+        result = merge_footnote_decisions(context.output_dir, config=context.config)
+    except (OSError, ValueError) as exc:
+        logger.error("Could not merge footnote reviews: {}", exc)
+        return 1
+    logger.info("Footnote review merge: {}. Run footnote-validate next.", result)
+    return 0 if result.get("valid") else 1
 
 
 def footnote_validate_command(args):

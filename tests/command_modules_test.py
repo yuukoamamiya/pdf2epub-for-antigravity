@@ -66,6 +66,7 @@ def test_command_registry_registers_every_workflow_command():
         "footnote-apply",
         "footnote-prepare",
         "footnote-review-summary",
+        "footnote-merge",
         "footnote-validate",
         "illustration-apply",
         "illustration-prepare",

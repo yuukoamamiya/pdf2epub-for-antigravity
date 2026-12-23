@@ -154,13 +154,23 @@ def _review_prompt_base(
     book_title: str,
     source_guidance: str,
     page_text: str,
+    scoped_worker: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the base footnote review prompt and marker contracts."""
+    if scoped_worker:
+        instructions = (
+            f"Read only {scoped_worker['manifest']} and the visual evidence and sidecars it names. "
+            "Write one decision per assigned_candidates address. optional_candidates may only support "
+            "assigned audit tasks. All other candidates and adjacent pages are read-only context. "
+            "Copy assignment_sha256 from this manifest into your response."
+        )
+    else:
+        instructions = """Read `footnote_subagent_manifest.json`, `footnote_review_packet.json`, and `footnote_visual_audit_manifest.json`. The compact packet is hash-bound by the manifest. `footnote_candidates.json` remains the audit and recovery source; do not load it for routine review."""
     prompt = f"""# Footnote review
 
 Book: {book_title}
 
-Read `footnote_subagent_manifest.json`, `footnote_review_packet.json`, and `footnote_visual_audit_manifest.json`. The compact packet is hash-bound by the manifest. `footnote_candidates.json` remains the audit and recovery source; do not load it for routine review. Review exact page/source/block references and region IDs in the packet. Retain and inspect every listed adjacent-page window, primary/secondary sidecar, full-page image, and gap-review image even when no continuation candidate was emitted. Do not reread or rewrite the whole book. {source_guidance}
+{instructions} Review exact page/source/block references and region IDs in the packet. Retain and inspect every listed adjacent-page window, primary/secondary sidecar, full-page image, and gap-review image even when no continuation candidate was emitted. Do not reread or rewrite the whole book. {source_guidance}
 
 Candidate page sidecars and visual evidence:
 {page_text}
@@ -177,7 +187,7 @@ Use these meanings strictly:
 - `bibliography`: a reference-list/bibliography entry; it must stay in place and must never be moved.
 - `body`: ordinary prose or an uncertain block that is not a footnote.
 
-Write one `region_audits` entry for every audit region, with its exact `region_id`, a `disposition` of `footnote_region`, `body_region`, or `review_required`, and nested block decisions. A `review_required` region or block is unresolved and will block the workflow. Also keep a flat `decisions` array for compatibility; it may repeat the nested decisions, but do not emit duplicates. For each review/audit block assign exactly one role and keep its page, source, and block number. `source` defaults to `primary`; use `source: "secondary"` only for a candidate listed under `secondary_only_candidates`. For `footnote_start` and `footnote_definition`, copy the visible numeric key when present. For `footnote_continuation`, provide the key of the footnote it continues. A numeric marker alone is not enough to call something a footnote: if it is a citation or reference, use `citation` or `bibliography`.
+Write one `region_audits` entry for every audit region, with its exact `region_id`, a `disposition` of `footnote_region`, `body_region`, or `review_required`, and nested block decisions. A `review_required` region or block is unresolved and will block the workflow. Also keep a flat `decisions` array for compatibility; do not repeat nested decisions. For each review/audit block assign exactly one role and keep its page, source, and block number. `source` defaults to `primary`; use `source: "secondary"` only for a candidate listed under `secondary_only_candidates`. For `footnote_start` and `footnote_definition`, copy the visible numeric key when present. For `footnote_continuation`, provide the key of the footnote it continues. A numeric marker alone is not enough to call something a footnote: if it is a citation or reference, use `citation` or `bibliography`.
 
 Write only valid JSON to `footnote_decisions.json` with this shape:
 
@@ -407,13 +417,14 @@ def render_review_prompt(
     polish_semantic_blockers: list[Any],
     model: str,
     polish_semantic_escalated: list[Any] | None = None,
+    scoped_worker: Mapping[str, Any] | None = None,
 ) -> str:
     """Render the footnote review prompt for the current prepared state."""
     page_text, source_guidance = _review_prompt_page_context(report, ambiguity_count)
     # Continuation text is appended after the base contract, matching the
     # historical ordering.
     prompt = (
-        _review_prompt_base(book_title, source_guidance, page_text)
+        _review_prompt_base(book_title, source_guidance, page_text, scoped_worker)
         + _review_prompt_continuation(report)
     )
     prompt = _apply_review_prompt_mode(
@@ -427,4 +438,8 @@ def render_review_prompt(
     prompt += _review_prompt_recovery(polish_semantic_blockers, recovery_required)
     prompt += _review_prompt_escalation(list(polish_semantic_escalated or []))
     prompt += f"\nRecommended model: `{model}`.\n"
+    if scoped_worker:
+        prompt = prompt.replace("footnote_decisions.json", scoped_worker["decision_file"]).replace(
+            '"region_audits": [', f'"assignment_sha256": "{scoped_worker["assignment_sha256"]}",\n  "region_audits": [', 1,
+        )
     return prompt

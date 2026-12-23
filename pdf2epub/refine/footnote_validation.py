@@ -373,7 +373,11 @@ def validate_footnote_decisions(
 
     try:
         decisions_data = json.loads(decision_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        if isinstance(decisions_data, dict):
+            from .footnote_shards import verify_merged_decisions
+
+            verify_merged_decisions(output_dir, report, decisions_data, config)
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
         result = {
             "valid": False,
             "status": "retry_required",
