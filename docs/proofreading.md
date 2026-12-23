@@ -9,7 +9,7 @@
 
 在启用校对的书籍工作区，可以这样交代 agy 主代理：
 
-> 按 AGENTS.md 处理本书。全量翻译校验通过后，按第 0.4 节运行外部校对。只把有问题的文件
+> 按 [AGENTS.md](../AGENTS.md#译后校对) 处理本书。全量翻译校验通过后，按下文运行外部校对。只把有问题的文件
 > 交给工作区 Subagent 核实修订。保留原有验证步骤，出现需要人工决定的报告时暂停。所有校验通过再打包。
 
 agy 调用仓库命令，命令通过 [Codex CLI 非交互模式](https://developers.openai.com/codex/noninteractive/)

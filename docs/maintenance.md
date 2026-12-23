@@ -1,259 +1,102 @@
-# 仓库维护指南（面向 Codex / OpenCode 等编码 Agent）
-
-本文件面向**维护仓库本身**的 Agent：改源码、修 bug、重构、补测试、改文档、改 CI、改配置
-模板。它不面向书稿处理流程。
-
-先记住一句话：
-
-> `AGENTS.md` 的“Subagent 总闸”只约束**书稿内容任务**，不约束**代码/测试/文档维护任务**。
-
-维护任务可以直接读取和修改 `pdf2epub/`、`tests/`、`docs/`、`README.md`、`AGENTS.md`、
-`pyproject.toml` 和 CI 配置，不需要打开 Antigravity 工作区 Subagent。Codex 的实现委派遵循
-[`codex.md`](../codex.md)；其他编码 Agent 可直接实施。
-
-接手别人做了一半的维护工作时，先读 [`agent-collaboration.md`](agent-collaboration.md)：
-它记录当前已完成批次、契约→测试映射和遗留 backlog，避免重复修或回退已有合同。
-
----
-
-## 1. 先判断任务类型
-
-### 1.1 书稿流程任务（必须遵守 AGENTS.md 的 Subagent 总闸）
-
-出现以下目标时，属于书稿流程，不是维护：
-
-- 翻译、润色、改写正文；
-- OCR 纠错、版面结构判断；
-- 生成或判断 `toc_tree.json`、章节层级、标题归属；
-- 提取术语、决定术语译法、翻译元数据；
-- 判断脚注、尾注、插图属于正文还是页面装饰；
-- 为新书稿生产而直接写入 `translated/`、`polished_markdown/`、`translated_compressed/`、
-  `translated_novel/`、`translated_tex_units/` 等译文目录。用户明确授权的既有 EPUB/旧译稿
-  纯格式修复不属于新书稿生产；其范围和隔离要求见第 2.4、2.5 节及 `codex.md`。
-
-以上书稿判断条目指新书稿生产；既有产物格式修复所需的局部核对按第 2.4 节处理。
-
-上述新生产任务必须按 `AGENTS.md` 使用 Antigravity 工作区 Subagent。主 Agent 不阅读正文并
-翻译，不把译文贴在聊天里，不代替 Subagent 写目标文件。
-
-### 1.2 仓库维护任务（本文件适用范围）
-
-出现以下目标时，属于维护：
-
-- 修复 Python 代码、CLI、校验器、构建器、OCR 后端适配；
-- 增加或修改测试、fixture、CI；
-- 更新 README、AGENTS.md、docs/；
-- 重构模块、拆分函数、调整报告字段；
-- 修复 Windows 兼容性、路径处理、编码问题；
-- 评估或实现某个工作流改进。
-
-一般编码 Agent 维护任务不需要 Antigravity Subagent，也不需要运行真实书稿流水线。Codex
-仓库维护遵循根目录 [`codex.md`](../codex.md)。主代理诊断并明确范围后，依据任务复杂度、风险、
-依赖关系和可用资源决定是否委派、模型选择与并发数。直接实施和委派均由主代理独立验收并按规则提交。
-
-### 1.3 混合任务
-
-如果用户同时要求“改代码”和“处理这本书”，把两件事分开：
-
-1. 代码改动直接做，用测试验证；
-2. 新翻译、语义润色及新生产中的 OCR/TOC/脚注/插图等结构判断按 `AGENTS.md` 交给工作区
-   Subagent；经明确授权的既有产物纯格式修复按第 2.4、2.5 节隔离处理，不要求 Antigravity
-   工作区 Subagent。Codex 的维护分工和验收流程见 `codex.md`。
-
-无法判断任务类型时，先只读检查，再向用户确认。不要用“可能涉及书稿”为理由拒绝修改代码。
-
----
-
-## 2. 绝对不要做的事
-
-### 2.1 不要创建临时分支
-
-本仓库直接在 `main` 上维护。不要因为 Codex/OpenCode 的默认习惯创建：
-
-- `codex/*`
-- `feature/*`
-- `fix/*`
-- `agent/*`
-
-除非用户明确要求新建分支或 PR。提交前先确认当前分支：
-
-```text
-git status -sb
-git branch -vv
-```
-
-### 2.2 提交授权与禁止自动推送
-
-- Codex 仓库维护中，普通委派只授权子代理实施和自测，不授权暂存或提交。子代理应汇报精确文件/范围、
-  diff 摘要和测试证据，并默认将改动留在工作区。主代理独立审查 diff、检查证据、运行适用测试
-  和安全检查后，Codex 主代理自动选择性暂存并提交本次任务；用户明确要求不提交时照办。
-- 子代理默认不得提交。主代理独立审查并批准精确范围后，若另行明确指示子代理提交，该子代理才
-  可提交指定改动。子代理不得夹带任务开始前已有的其他改动。涉及交叠文件时按 hunk 核对并选择性
-  暂存。
-- push 必须由人类另行明确授权，禁止自动推送。子代理不得自行 push。
-- 推送时默认只推 `fork`，不要推 `origin`（上游 `ShenSheiBot/pdf2epub`），除非用户明确要求。
-- 不要 force push，不要改写已推送历史，不要 amend 已推送提交。
-- GitHub 代理和推送命令见 4.7。
-
-### 2.3 不要 `git add .`
-
-只暂存本次实际修改的文件。提交前检查：
-
-```text
-git status --short
-git diff
-git diff --check
-```
-
-禁止提交：
-
-- `config.yaml`、`config_*.yaml`（用户本地配置）；
-- `input/`、`output/`（书稿和运行产物）；
-- `logs/`、`.work/`、`scratch/`、`.venv*/`；
-- 一次性验证脚本、临时报告、真实书稿快照。
-
-推送前按第 6 节运行 DeepSec 扫描。
-
-### 2.4 默认不修改用户配置和书稿目录
-
-维护任务默认不碰：
-
-- `config*.yaml`
-- `input/`
-- `output/`
-- `.secrets/`
-- `pages/`、`ocr_markdown/`、`translated/` 等运行产物
-
-除非用户明确要求修某个配置或检查某个产物。经用户明确授权的既有 EPUB/旧译稿纯格式修复，
-可以读取完成定位和验收所需的相关正文及产物；应保留原件，在 `.work/` staging 或独立副本
-中修复。`.work/` 仅用于 staging、证据和脚本。验收完成的修复 EPUB 必须以明确的修复版文件名
-另存到对应书籍的 `output/<title>/`，交付链接指向该文件；这是该项既有产物修复范围内的明确
-授权，不授权任意修改 `output/`、checkpoint 或正文原稿。该授权不包括新翻译、语义润色、OCR
-或翻译服务调用。为了跑测试而改 `config.yaml` 是错误做法；测试应使用 `tmp_path` 和合成
-fixture。
-
-### 2.5 不要在真实书稿目录运行生产流程
-
-维护验证默认不要在真实 `output/<title>/` 上运行：
-
-- `ocr-pages`
-- `refine-local`
-- `polish`
-- `translate`
-- `build-epub`
-
-这些命令会写文件、消耗额度、改变 checkpoint，并且可能覆盖用户正在进行的任务。需要验证
-代码时，用 `tmp_path`、最小 Markdown/JSON fixture 或单独复制的临时目录（放在 `.work/`，
-不要提交）。对明确授权的既有产物修复，如确需重建 EPUB，在 `.work/` staging 或独立副本上
-复用已有译文，不调用 OCR/翻译服务；保留原件，验收完成的修复 EPUB 另存到对应
-`output/<title>/`，并说明构建方式及 checkpoint 是否刷新。
-
-默认只读诊断可读 `output/<title>/*.json` 报告，不阅读正文。上述明确授权的产物格式修复可
-按授权范围读取必要正文以定位和验收，但不得借机翻译、润色或改写内容。
-
-### 2.6 代码修改不要求旧版本兼容
-
-代码修改无需保留旧 API、配置、schema 或 checkpoint 的兼容层。优先选择正确性、架构质量和
-可维护性最佳的方案；不得仅为缩小 diff 而选择次优实现。该原则不授权覆盖用户数据或夹带
-任务开始前已有的改动。既有 EPUB 格式修复仍须最小化译文内容变化，不得借此擅自语义改写。
-
-### 2.7 不要把书稿规则套到代码上
-
-以下说法都是错误的：
-
-- “我必须打开 Antigravity Subagent 才能改代码。”
-- “我不能直接写 `tests/`，因为 AGENTS.md 说主 Agent 不能写译文目录。”
-- “我应该先运行 `refine-prepare` 再改这个格式化函数。”
-- “为了验证这个 CLI，我要先翻译一章。”
-
-代码维护与书稿翻译是两条流水线，不要混用。
-
----
-
-## 3. 仓库结构速查
-
-```text
-pdf2epub/
-  cli.py                     CLI 入口和命令注册
-  commands/                  各子命令的编排、上下文加载和输出
-  ocr/                       OCR 后端、页面产物、consensus、纠错
-  refine/                    TOC、页面合并、脚注、尾注、插图、refine-local
-  epub/                      EPUB 构建底层（footnotes、builder 等）
-  build_epub.py              PDF Markdown -> EPUB 的结构化构建
-  markdown_to_html.py        Markdown -> XHTML、脚注预处理
-  html_translation/          EPUB/MOBI/AZW3 高保真翻译流程
-  tex_translation/           arXiv/TeX 流程
-  subagent_runtime.py        worker handoff、scoped manifest、prompt 生成
-  markdown_handoff.py        Markdown 交接合同
-  *_validation.py            内容、结构、安全校验
-  pipeline_policy.py         pipeline/mode 能力与门禁的唯一策略边界
-  workflow_contracts.py      原子写入、哈希、报告等公共合同
-tests/                       pytest 测试和合成 fixture
-docs/
-  architecture.md            模块边界、产物合同、维护细节
-  antigravity-workflow.md    Subagent 交接、校验和恢复细节
-  maintenance.md             本文件
-```
-
-文档读者分工：
-
-- `README.md`：使用者；
-- `AGENTS.md`：书稿流程执行者（主 Agent / 工作区 Subagent）；
-- `docs/maintenance.md`：编码维护 Agent；
-- `docs/architecture.md`、`docs/antigravity-workflow.md`：维护者深入细节。
-
-修改流程、配置、产物字段或 CLI 行为时，至少同步检查 `README.md`、`AGENTS.md` 和相关
-`docs/` 段落。
-
----
-
-## 4. 标准维护流程
-
-### 4.1 开工前
-
-```text
-git status --short
-git log --oneline -8
-```
-
-确认工作区已有改动，不要删除或覆盖不属于本次任务的文件。
-
-### 4.2 阅读范围
-
-按任务读取：
-
-- 目标模块及其直接调用方；
-- 对应测试；
-- 相关文档段落；
-- 如果改 CLI，读 `pdf2epub/commands/registry.py` 和命令实现。
-
-不要一开始就通读整个仓库，也不要把 `output/` 当源码阅读。
-
-### 4.3 修改
-
-- 跟随现有模块边界和命名风格。
-- 不新增第三方依赖，除非用户明确同意并同步 `pyproject.toml`/`uv.lock`。
-- 新增流程能力时，先更新 `pipeline_policy.py`，不要在命令模块里重新实现 `pipeline`/`mode`
-  判断。
-- 改报告或产物字段时，检查 freshness/checkpoint 逻辑和 schema 版本。
-- 不要为了让测试通过而削弱 fail-closed 校验。
-- 不为一次性验证新增脚本；临时脚本放 `.work/<task>/`，不提交。
-
-### 4.4 测试
-
-先跑目标测试，再跑全量：
-
-```text
-uv run pytest tests/<相关测试>.py -q
-uv run pytest -q
-git diff --check
-```
-
-基线以当前提交为准；如果全量测试数量变化，确认是新增测试而不是跳过/删除测试。
-
-GitHub Actions 在 push 到 `main` 和 pull request 时运行自动检查：Ubuntu、Windows 使用 Python 3.12
-运行 `uv run pytest -q`，Ubuntu 另运行 `uv run ruff check pdf2epub tests`。本地维护任务仍按改动范围
-运行验收命令；常用命令如下：
+# 仓库维护指南
+
+适用于源码、测试、CI、文档、工具和配置模板。不同编码代理的委派与提交约定见
+[Codex](../codex.md) 和 [OpenCode](../opencode.md)。书稿生产遵循 [AGENTS.md](../AGENTS.md)。
+维护可直接用本地工具，不需要 Antigravity 工作区 Subagent。
+
+## 开工与边界
+
+1. 先运行 `git status --short` 和 `git branch --show-current`，确认在 `main`。
+   不建临时分支，不清理、覆盖或夹带既有改动。需要了解演进时看 `git log --oneline -8`。
+2. 读目标模块、直接调用方、对应测试和相关文档。参见[架构与测试映射](architecture.md)。
+   用最小合成样例复现，明确可观察的失败、影响范围和验收方式。
+3. 默认不改 `config*.yaml`、`input/`、`output/`、`.secrets/` 或归档。
+   只读诊断按需看报告。混合任务区分维护和内容生产，具体修复授权只覆盖请求的范围。
+4. 测试使用 `tmp_path`、合成 fixture、mock 或隔离副本。不要为验证代码对真实书目运行
+   OCR、重排、翻译、校对、打包或远程查询。未经允许不向外发送书稿、凭据或报告。
+5. 无法确定权限或需要不可逆操作，先只读核实，仍不明确才向用户确认。
+
+## 实施原则
+
+- 沿现有模块边界修改。新增能力先检查 `pipeline_policy.py`，CLI 检查 `commands/registry.py`、
+  handler 与帮助。涉及 PDF 阶段顺序，改 `workflow_stages.py` 并检查诊断。
+- 改产物字段要同时核对写入者、读取者、schema、哈希、失效范围、错误报告与恢复行为。
+  不要求保留旧 API、配置或 checkpoint 兼容层。优先正确性和可维护性，保留用户数据。
+- 新增第三方依赖须用户同意，同时更新 `pyproject.toml` 和 `uv.lock`。不为修测试削弱门禁。
+- 以当前源和最后成功的已验证快照为基线。prepare 只生成计划，不推进成功状态。
+  失败时保留旧结果与失败证据。只按实际依赖变化使受影响单元失效。
+- 区分机械刷新、精确移动与语义变化。相同证据重复处理应稳定。
+  涉及跨阶段恢复时，测试准备、验证、应用、同步、恢复、再验证的实际组合。
+  覆盖失败重入、篡改、无关编辑和写入中断，避免只测模拟收据。
+- 复核者要检查工作区真实会话与 lease，不能依据旧模型名称或任务文件自行释放活跃租约。
+  按目标产物分别验证 readiness 和构建，不能凭目录里已有一本 EPUB 判断完成。
+
+## 文档放在哪里
+
+一条详细规则只放在直接负责它的页面。变更后检查受影响的入口和链接，
+不向每份手册追加同一段说明。历史批次、扫描数字和一次性排障经过留在 Git 或任务交接中。
+
+| 内容 | 维护位置 |
+|---|---|
+| 面向新用户的能力、初始化和第一本书 | [README](../README.md) |
+| 任务权限、跨流程约束和停止条件 | [AGENTS](../AGENTS.md) |
+| 单种输入的执行顺序、分支和交付 | [工作流索引](antigravity-workflow.md)指向的 `workflows/` |
+| 阶段决定、疑难案例、恢复命令 | `reference/` 或现有校对、书目、OCR 配置专题 |
+| 模块依赖、数据合同、测试定位 | [架构](architecture.md) |
+| 提交权限和工具差异 | [Codex](../codex.md)、[OpenCode](../opencode.md) |
+| 通用维护规则、验收和交接 | 本页 |
+
+使用相对 Markdown 链接和稳定的标题锚点。完整命令示例放在行内代码或独立代码块中，
+按 `uv run pdf2epub -c config.yaml doctor` 的形式写出真实子命令、选项和值域。路径等自由参数可用尖括号占位。
+示例涉及多个有条件的步骤时写清停点，不能让用户误以为可以连续执行。
+
+`scripts/check_workflow_contract.py` 检查根入口与 `docs/` 的本地链接、常规标题片段、
+必需页面可达性和完整 CLI 示例。新增必读手册时加入 `GUIDES` 并从现有入口链接。
+脚本只解析命令，不执行示例，不验证外部网址、书稿语义或实际运行结果。
+
+## 既有产物格式修复
+
+用户明确要求修复现有 EPUB、旧译稿排版，或复用旧译文重建时，按本节直接处理。
+不受新书稿 Subagent 开工清单限制。不调用 OCR 或翻译服务，不重译或作语义润色。
+可读定位和验收所需的正文、TOC、页图和上下文，直接判断局部页眉、段落和脚注归属。
+
+1. 保留原件。在 `.work/<任务>/` 暂存副本、证据和脚本。定位故障 XHTML、DOM、链接及源稿，
+   检查全书同类问题和反例。仅改显示时限定在相关 XHTML，涉及旧稿时只改隔离副本。
+2. 删除页眉要有位置、重复或标题等可靠证据。孤立疑项保留。具体误标经页图和上下文确证
+   可定点修复。不得按纯文本标题全局删除。保留真实标题、正文、编号、脚注和索引。
+3. 仅用户要求时去掉指定普通段落开头编号，保持段落边界、顺序与正文字符。
+   不改真实列表、附录编号、引用或脚注定义。多段注释、表格、公式、引文留在原容器内。
+4. 核对 ZIP、严格 XML/XHTML、锚点、脚注引用与回链、未授权文本差异。
+   用实际 EPUB 渲染器复查故障页和代表页，记录页码、截图和分页限制。
+5. 可用底层构建器复用旧译文，说明构建方式、是否绕过 CLI、是否刷新 checkpoint 及原因。
+   禁止伪造验证或静默跳过门禁。不修改原稿、原 EPUB 或原检查点。
+6. 验收版用清楚的修复版文件名另存到对应 `output/<title>/`，交付链接指向该正式文件。
+   此项写入授权仅限该修复。报告文件名、变更数量、检查结果、渲染证据与保留的原件。
+
+## Windows 与本地文件
+
+- 普通命令使用 Git Bash，路径 `C:\Users\AmamiyaYuuko\scoop\apps\git\current\bin\bash.exe`。
+  只在 Windows 专属操作或 Bash 与 Python 不适用时用 PowerShell。不要跨 shell 拼接语法。
+- 结构化处理使用 Python 和 `pathlib.Path`，显式 UTF-8。相对路径写入时统一 `/`。
+  CLI 的 UTF-8 设置只影响本进程和子进程。独立 Python 继承 GBK 时先覆盖
+  `PYTHONIOENCODING=UTF-8`，该变量优先于 `-X utf8`。
+- 一次性脚本、输出、对照资料放 `.work/<任务>/`。流程 scratch 留在对应书籍工作区。
+  `scripts/` 只收可复用工具，`tests/` 只收可重复测试。正式词表不移入工作台。
+  历史临时文件先核实用途，再可恢复地归档，不批量删除未知文件。
+- 遇到 LF/CRLF 噪声先核对实际 diff，不把 `git add --renormalize .` 混入功能改动。
+
+### 脱敏副本
+
+按请求用 `scripts/sanitize_output.sh [source_dir [destination_dir]]` 创建独立副本。
+默认来源 `output/`，目标在其旁的 `.work/sanitized-exports/` 下唯一命名。
+显式目标须不存在，且不能与源相同或互为祖先。源树含 symlink 或 junction 时拒绝导出。
+工具排除已知配置和原书文件，脱敏指定文本、JSON 和 YAML 中的凭据、代理及本地路径。
+其他二进制原样复制。分享前检查实际内容和授权，原始目录保持不变。
+
+## 本地验收
+
+纯文档不跑测试，核对链接、命令和 diff。代码先测受影响范围，再按任务要求运行相关或全量检查。
+可用 `uv run python scripts/check_maintenance.py` 依次执行下列命令，失败即停。
 
 ```text
 uv run pytest -q
@@ -262,170 +105,30 @@ uv run ruff check pdf2epub tests
 git diff --check
 ```
 
-可用一个本地入口按顺序运行以上整套检查，任何命令失败或缺失时都会停止并报告失败命令：
+[CI](../.github/workflows/tests.yml) 在 main 推送与 PR 时使用 Python 3.12，
+Windows 和 Ubuntu 跑 pytest，Ubuntu 另跑 Ruff 与工作流检查。
+核对测试数量变化及跳过原因。可设置 `PDF2EPUB_VISUAL_QA_DIR` 保存合成视觉回归证据。
 
-```text
-uv run python scripts/check_maintenance.py
-```
+代码改动按 DeepSec 技能扫描本次范围。CLI 一次接收一个路径，可将已核实的变更副本放在
+独立工作台目录，使用 `deepsec shield scan <路径> --format json`。默认离线扫描，
+读 `deepsec-report.json` 的 findings 并处理后复扫。报告实际扫描范围和无法验证的部分。
 
-该脚本只使用标准库编排 pytest、workflow contract、`uv run ruff check pdf2epub tests` 和 `git diff --check`；
-它不替代 GitHub Actions，也不增加项目依赖。视觉回归测试默认只使用 pytest 临时目录。若需保存合成
-EPUB 和页面/联系表 PNG 供人工检查，可显式设置 `PDF2EPUB_VISUAL_QA_DIR` 后运行对应测试；
-项目验收入口不设置该变量。
+## 提交与推送
 
-文档专属任务通常只需运行 `git diff --check`；维护代码时按改动范围运行相关测试，必要时再运行
-全量测试。`scripts/check_workflow_contract.py` 是额外的本地检查，不属于当前 GitHub Actions workflow。
-
-### 4.5 文档
-
-行为、配置、CLI、产物或错误处理发生变化时，更新对应文档。至少检查：
-
-- `README.md`（用户可见能力/用法）；
-- `AGENTS.md`（执行流程规则）；
-- `docs/architecture.md`、`docs/antigravity-workflow.md`（合同和维护细节）。
-
-文档中的工作区相对路径统一使用 `/`，不要生成 Windows 反斜杠路径。
-
-### 4.6 提交
-
-Codex 主代理独立审查改动、检查验收证据并运行适用测试和安全检查后，自动选择性暂存并提交本次任务；
-用户明确要求不提交时照办。普通委派的 Codex 子代理默认不暂存或提交。主代理审查并批准精确范围
-后，若另行明确指示子代理提交，该子代理才可提交指定改动。提交前核对暂存区，只纳入本次明确
-范围；交叠文件按 hunk 核查并选择性暂存。push 仍须人类另行明确授权，子代理不得自行 push。
-
-代码维护任务可按改动范围运行测试；文档专属任务不要求运行测试。基本提交流程：
-
-```text
-git status --short
-git diff --check
-git add <明确文件或经核对的 hunk...>
-git commit -m "<符合仓库风格的说明>"
-```
-
-代码改动按范围运行相关测试；文档专属任务不运行测试。
-
-提交信息使用现有风格，例如：
-
-- `fix(toc): ...`
-- `feat(footnotes): ...`
-- `test(ocr): ...`
-- `docs: ...`
-
-不要 `git add .`，不要把 `config.yaml`、`output/` 等本地文件带进提交。
-
-### 4.7 推送到 GitHub
-
-推送前先完成第 6 节的 DeepSec 扫描。本机直连 GitHub 可能失败（连接 reset），推送时给单次
-命令加 v2rayN 的本地 HTTP 代理，不要修改全局 git 配置：
+- 只在 `main`。Codex 主代理验收后默认选择性提交，OpenCode 默认不提交。用户另有指示时照办。
+  提交前检查 `git status --short`、实际 diff、`git diff --cached --check` 和暂存区内容。
+- 一个可独立验收的改动一个提交，说明目的。按明确路径或 hunk 暂存。禁止 `git add .`。
+  不提交书稿、个人配置、凭据、日志、归档、工作台、临时脚本和报告。
+- **推送必须另获人类明确授权**。禁止强推或改写已推送历史。推送前核对状态和空白，
+  运行全量测试、工作流检查与 DeepSec，处理发现并复扫，确认 `git check-ignore -v .secrets config.yaml`
+  均命中。只发布可公开的项目文件。
+- 默认推 `fork main`，只有用户指定才推上游 `origin`。本机单次设置 HTTP 代理，不改全局 Git 配置。
 
 ```text
 git -c http.proxy=http://127.0.0.1:10809 -c https.proxy=http://127.0.0.1:10809 push fork main
 ```
 
-- HTTP 代理：`http://127.0.0.1:10809`
-- SOCKS5 代理：`socks5://127.0.0.1:10808`
-- 代理未启动时先启动 v2rayN，或告知用户处理。
-- 默认推 `fork`；只有用户明确要求时才推 `origin`（上游）。
+## 交接
 
----
-
-## 5. 常见维护场景
-
-### 5.1 “修一个 bug”
-
-先写失败测试或最小复现，再修实现并按任务范围验证。Codex 主/子代理分工及提交边界遵循
-[`codex.md`](../codex.md)；其他编码 Agent 可直接实施，不需要 Antigravity 工作区 Subagent。
-
-### 5.2 “加一个新配置/新模式”
-
-1. 在 `pipeline_policy.py` 或对应 options 模块定义能力；
-2. 更新命令解析和校验；
-3. 更新 freshness/checkpoint；
-4. 加合法路径和阻断路径测试；
-5. 同步 README、AGENTS.md、docs。
-
-### 5.3 “改报告字段”
-
-检查：
-
-- 写入方；
-- 读取方；
-- schema/版本；
-- 旧 checkpoint 是否应失效；
-- 文档中的字段说明；
-- 测试中的精确断言。
-
-### 5.4 “处理 Windows 路径/编码问题”
-
-- 优先使用 `pathlib.Path`；
-- JSON/manifest/Prompt 中的相对路径使用 `/`；
-- 读写文本显式 `encoding="utf-8"`；
-- 命令使用 Git Bash，不把复杂 Bash 语法丢给 PowerShell；
-- 复杂文本/JSON 操作用 Python，不用一次性 shell 拼接。
-
-CLI 导入时会将自身 stdout/stderr 配置为 UTF-8，并把 `PYTHONIOENCODING` 设为 `utf-8`，
-因此可覆盖启动环境继承的 GBK 设置，并让它启动的 Python 子进程继承 UTF-8。这个设置只
-影响 CLI 进程及其后代；独立运行的 `python -c ...` 或父级终端不会被 CLI 改变。需要让
-独立 Python 进程使用 UTF-8 时，可运行 `python -X utf8 ...`，或在启动前设置
-`PYTHONIOENCODING=UTF-8`。显式设置的 `PYTHONIOENCODING` 优先于 `-X utf8`；若继承值为
-`gbk`，应先清除或覆盖该变量，单独使用 `-X utf8` 不能保证改用 UTF-8。
-
-### 5.5 “生成可分享的 sanitized export”
-
-使用 `scripts/sanitize_output.sh` 从现有输出目录创建独立副本；该工具不会修改源目录或调用者当前目录中的文件：
-
-```text
-scripts/sanitize_output.sh [source_dir [destination_dir]]
-```
-
-默认源目录是当前目录下的 `output/`。省略目标目录时，工具会在源目录旁的
-`.work/sanitized-exports/` 下生成唯一的新目录。指定目标必须尚不存在，且与源目录不能相同或互为祖先；
-工具不会删除任何目录。源树内出现 symlink/junction 时会在写出前失败，避免把源树外的数据复制进导出。
-导出副本会排除 `.DS_Store`、`config.yaml`、`config_*.yaml`、`input.epub` 和
-`input_original.pdf`；其余二进制文件按原字节复制，指定 UTF-8 文本扩展名中的 API token、Bearer
-token、代理 URL 和本地路径会做脱敏。JSON/YAML 会解析后递归脱敏并重新序列化，保留结构和值类型；
-格式、空白和 YAML 注释可能规范化。已知敏感字段（如 API key、authorization、token、secret）的字符串值
-会整体替换为 `[REDACTED]`。调用者应分享生成的目标目录，并保留原始输出不变。
-
-### 5.6 “用户要求翻译/润色一本书”
-
-停止维护模式，转到 `AGENTS.md`：
-
-1. 判断 PDF / EPUB / 轻小说 / TeX 流程；
-2. 运行准备命令生成 prompt 和 manifest；
-3. 打开 Antigravity 工作区 Subagent，让它直接写目标文件；
-4. 主 Agent 只做校验、调度、恢复和打包。
-
-这部分不是编码 Agent 的职责，也不要由编码 Agent 代写译文。
-
----
-
-## 6. 上传前安全扫描（DeepSec）
-
-推送 GitHub 前，对本次改动范围运行 DeepSec：
-
-```text
-deepsec shield scan <改动文件或目录> --format json
-```
-
-读取仓库根目录的 `deepsec-report.json`，按 `severity`（critical/high/medium/low）逐条修复
-`findings`，修完重跑，确认 findings 清零后再推送。
-
-DeepSec 已覆盖硬编码密钥、供应链/幻觉包、注入、XSS、路径穿越、不安全配置等安全限制，
-本文件不再重复列举。需要更深的语义分析时可加 `--layer l3`（需配置 LLM Key）；日常提交
-使用默认的 L1+L2 即可，L1/L2 完全离线。
-
-数据边界：
-
-- 测试默认离线，不访问真实 OCR/翻译 API；用 mock 或纯本地 fixture。
-- 不删除用户的 `input/`、`output/`、`.work/` 或已有 checkpoint。
-- 需要网络时先确认是否真的必要。
-
----
-
-## 7. 冲突与升级
-
-- Git 和书稿流程的正确性规则以 `AGENTS.md` 为准；安全扫描按第 6 节执行。
-- “谁可以改代码”的边界以本文件为准：维护任务不受 Subagent 总闸约束。
-- 如果两者看起来冲突，先做只读检查；仍无法判断时询问用户，不要自行扩大解释。
-- 如果维护改动会影响书稿流程的行为，必须在回复中说明影响范围，并提示需要重跑哪些阶段。
+说明改动和原因、实际验收结果、未运行的检查、影响的 schema 或重跑阶段、
+既有改动是否保留、提交状态和剩余风险。未完成时指出具体阻断与恢复入口。
