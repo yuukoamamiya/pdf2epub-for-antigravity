@@ -86,7 +86,8 @@ uv run pdf2epub -c config.yaml doctor
 的后端配置会在 `doctor` 阶段阻断，不能靠关闭开关绕过。
 
 `status` 的每个阶段同时给出 `current`（检查点是否仍对应当前输入）和 `reachable`
-（更早阶段是否都已当前）。产物存在但上游未通过时显示 `stale` 而不是 `passed`；没有任何
+（该阶段依赖是否都已当前）。元数据按自己的准备与校验依赖判断，在打包时与正文汇合。
+产物存在但上游未通过时显示 `stale` 而不是 `passed`；没有任何
 可执行阶段时输出 `blocked_stage`/`blocked_reason` 而不是给出必然失败的命令。
 `review_gates` 段汇总各阶段待复核文件数、候选数、worker 派发状态与波次数，用于判断
 "下一步要不要开 Subagent"，但它是只读摘要，不能替代 manifest 本身和正式校验。
@@ -247,6 +248,15 @@ Subagent 必须读取本地命令生成的 `*_subagent_prompt.md` 和 manifest�
   正文和元数据 worker 都不得直接读取完整原生参考表快照。
 - `translate`、`polish`、`refine`、`extract-entities`、`translate-toc` 只准备交接或
   执行本地处理；命令成功不代表正文已经完成。
+- PDF 和 EPUB 共用实体分片规则。`entity_subagent_manifest.json` 有非空 `worker_handoffs` 时，
+  按 `dispatch-plan --task extract-entities --json` 只派发计划内的工作区 Subagent。各片只写自己的
+  `proposal.json`。运行 `extract-entities-aggregate` 后，另开工作区 Reviewer，按
+  `entity_aggregate_prompt.md` 和 `entity_aggregate_manifest.json` 汇总，保留模板已有条目，
+  将 `aggregate_sha256` 复制到最终表的 `metadata.aggregate_sha256`，再运行 `extract-entities-validate`。
+  小任务无分片时沿用单份交接。所有分片和汇总复核均占全局并发额度。
+- 同一原文同时指作品与概念时，保留原拼写，分别在 `works` 和 `terms` 中写
+  `match_context: work` 和 `match_context: concept`，两者均须写非空 `disambiguation`。
+  先按语境选义，再用术语优先级。斜体只作提示，同一语境的译名冲突和别名冲突仍阻断。
 - `extract-entities` compares against the last validated entity snapshot. Repeated preparation
   does not advance that baseline. Formatting-only refreshes reuse the existing table; substantive
   changes create a scoped review for changed units with bounded adjacent excerpts. Preserve prior
@@ -445,17 +455,23 @@ PDF 结构阶段按以下并行轨道执行：
 
 ```text
 ocr-pages
-→ [two_ocr: ocr-correct → ocr-correct-validate]
-├─ A1 refine-prepare → 工作区 Subagent 写 toc_tree.json / toc_structure_decisions.json
+→ [双 OCR 或单 OCR 有必审页时执行 ocr-correct → ocr-correct-validate]
+├─ A1 refine-prepare → [待复核时由工作区 Subagent 写目录树和决定] → refine-validate --json
 └─ A2 illustration-prepare（只读 pages/ 与 sidecar，不等待 toc_tree.json）
-       → [有候选: 工作区 Subagent 写 illustration_decisions.json]
+       → [待复核时由工作区 Subagent 写 illustration_decisions.json]
        → illustration-validate → illustration-apply
 → refine-local（合并时同时校验 TOC structure receipt 与 illustration binding receipt）
 → footnote-prepare（可用 --scan-only 在 refine-local 前预扫描候选；之后只做 unit scope 绑定）
-→ [有待复核: 工作区 Subagent 写 footnote_decisions.json]
+→ [有分片时按 dispatch-plan --task footnote 派发，完成后运行 footnote-merge]
 → footnote-validate → footnote-apply
 → polish → polish-validate
 ```
+
+单、双 OCR 都会检查疑似退化上标。有同页未配对定义支持的异常交视觉复核，只有缺口时只作提示。
+不得直接补引用、删行或改写公式。旧双 OCR 共识缺少该检查时，先用 `ocr-consensus-rebuild` 离线重算。
+目录和插图分别检查准备清单的 `review_recovery.status`。仅 `reused` 可免去对应的重复语义复核。
+没有可用基线或依赖变化时按当前待复核项派发。只读 `refine-validate --json` 不写成功记录，
+不能代替正式的 `illustration-validate`、`illustration-apply` 或 `refine-local`。
 
 `refine-prepare` 与 `illustration-prepare` 是独立轨道：两者都只读 `pages/` 和版面
 sidecar，`illustration-prepare` 不以 `toc_tree.json` 为前提（存在 TOC 时只启用封面确定性
@@ -474,6 +490,13 @@ polish handoff 按显式 part mapping 为每个单元提供前后各最多 256 t
 resume 失效。脚注模式启用时，`polish_footnote_reviews/<stem>.json` 采用按需上报模式：干净分片免写 sidecar（缺失即隐式 `clear`），且只读 `footnote_contexts` 变更不再使 `source_sha256` 与边界上下文未变的 `polish` 产物失效。仅当发现漏网的脚注粘连或跨页续注污染时，才写出 `status: issues` 的 sidecar 并按报告回到
 `footnote-prepare` 的单页视觉复核、`footnote-validate` 和 `footnote-apply`；若所有上报 issue 对应的精确 `task_id` 均已在当前有效的 `footnote_normalization.json` 及已应用结果审计裁决（`confirmed_not_a_footnote`、`legitimate_non_footnote`、`truncated_source_exception`、`deferred_to_polish`）中正式关闭，`polish` 语义校验收敛通过，不再循环退回脚注阶段。正式 `polish-validate`（含 `--file` 单文件校验同步合并更新主 `polish_validation.json`）会更新
 当前 receipt 和 validated 副本并由 `polish --resume` 复用；不得手工重算哈希恢复旧检查点。
+
+索引粘连拆分是需要显式提交 `clear` 侧车的例外。仅限已启用语义复核且分配为 `index` 的 polish 单元。
+保留原文、缩进、页码、次序和交叉引用，在合同指定的侧车中写入文件名、版本、源/目标/上下文三项哈希、
+`status: clear`、`reviewed_all: true`、`issues: []` 和 `reviewed_index_splits`。
+每项含一基原文行号 `source_line`、递增的零基 Unicode 码点位置 `split_offsets`（下一条首字符）及
+非空 `reason`。缺少显式复核时不得拆分。参考文献同一条目内的跨行页码范围可合行，保留两端数字和顺序。
+
 polish 语义问题到脚注工作流的分流是**有界**的：回执写入书籍工作区的
 `review_escalation.json`（不依赖 polish manifest，删除并重建 manifest 不会重置轮数）。计数按
 source、target、context 哈希及规范化 issue task ID 集合绑定；对相同证据的重复 `polish-validate`
@@ -621,23 +644,23 @@ EPUB 构建器分配子章节锚点时先选精确标题，再接受仅前导编
    sidecar 的 `source_kind`/`backend`；无法确认属于同一运行时人工核对恢复元数据，不得一律重新 OCR；
    确认是完整旧原生运行后继续只读恢复。当 `ocr.secondary.enabled: true` 且配置了有效次 OCR 时，
    此命令还会逐页复核主 OCR，生成
-   `ocr_secondary/` 和 `ocr_consensus.json`；一致页自动接受，只有两个 OCR 有实质差异，
-   或被共同漏检哨兵选中的页面才进入下一步视觉 Subagent。
+   `ocr_secondary/` 和 `ocr_consensus.json`。两套 OCR 有实质差异、命中共同漏检哨兵或
+   疑似退化上标有对应未配对定义的页面进入视觉复核。
    哨兵默认每 20 页抽查一页，并把内部文本密度显著低于相邻页的页面列为风险页；这些规则
-   只增加复核，不会自动改写页面。`enabled: false` 时只运行主 OCR，不进行 OCR 纠错。
+   只增加复核，不会自动改写页面。`enabled: false` 时只运行主 OCR，按异常报告和人工选页决定复核范围。
    如果只是修改了共识判定规则而已有两套 OCR 产物完整，可运行
    `uv run pdf2epub -c config.yaml ocr-consensus-rebuild` 离线重建共识；该命令不得重新调用
    OCR 后端，也不能绕过当前性校验。
-4. 仅对视觉 OCR PDF 且 `ocr.secondary.enabled: true` 时执行 `ocr-correct`。然后打开工作区 Subagent，读取
+4. 双 OCR 或单 OCR 有必审页、人工选页时执行 `ocr-correct`。有待复核页时打开工作区 Subagent，读取
    生成的 Prompt，按 `ocr-correct_worker_handoffs/` 中 manifest 的 `assigned_files` 对照同名页图；
-   该 handoff 自动只包含 `ocr_consensus.json` 标记的差异页。将纠错后的同名文件写入
+   该 handoff 只包含当前待复核页。将纠错后的同名文件写入
    `ocr_corrected_pages/`，并为每页写入 `ocr_correction_reviews/page_NNN.json`，再运行
    `ocr-correct-validate`。校验会拒绝缺少审阅记录、标记为不确定、或比原始 OCR 少行的页面。
    原始 `pages/` 不得覆盖；未通过该校验不得继续。旧 native artifact 且
-   `recommendation == "use_text_layer"` 的运行跳过该阶段；第二套 OCR 开关关闭时也跳过。
-5. 执行 `refine-prepare`。然后打开工作区 Subagent，读取
-   `output/<title>/refine_subagent_prompt.md`，视觉 OCR 使用经过校验的
-   `ocr_corrected_pages/validated/`，旧原生运行使用 `pages/`，写入 `toc_tree.json`。
+   `recommendation == "use_text_layer"` 的运行跳过该阶段。
+5. 执行 `refine-prepare`。若已复用目录决定，直接做只读预检。需要复核时打开工作区 Subagent，读取
+   `output/<title>/refine_subagent_prompt.md`，按清单读取当前页稿。已纠错时使用经过校验的
+   `ocr_corrected_pages/validated/`，未要求纠错的单 OCR 和旧原生运行使用 `pages/`，写入 `toc_tree.json`。
    同时读取 `toc_heading_candidates.json` 与 `toc_structure_review_manifest.json`，只依据 manifest
    允许的页面/图像/正文证据完成全页审阅；写入 `toc_structure_decisions.json`，为每页记录覆盖证据，
    并为每个候选记录唯一处置。候选带 `atx_level` 时表示源 Markdown 自身标成了 ATX 标题；
@@ -769,9 +792,11 @@ EPUB 构建器分配子章节锚点时先选精确标题，再接受仅前导编
    Markdown/HTML 定义和 scope 识别不受影响。未对歧义行作出决定时 `footnote-apply`
    fail closed，并在错误中给出 `file:line`，不得把页码或多行引文静默当成新定义。
 
-   若 manifest 状态为 `pending_review`，打开工作区 Subagent，读取
-   `footnote_subagent_prompt.md`，只处理 manifest 中的候选窗口，并写入
-   `footnote_decisions.json`。当 manifest 的 `endnote_ambiguity_count` 大于 0 时，
+   若 `worker_handoffs` 非空，运行 `dispatch-plan --task footnote --json`，按全局额度和各波限制
+   只派发待处理片。每个工作区 Subagent 只读其 prompt、manifest 和列明的证据，邻页仅供参考。
+   将 `assignment_sha256` 复制到各自的 `decisions.json`，不得写总文件。全部完成后运行
+   `footnote-merge` 生成 `footnote_decisions.json`，再正式校验和应用。后文提到的区域、续注、
+   结果审计决定均遵循此写入范围。无分片时按父清单处理。当 manifest 的 `endnote_ambiguity_count` 大于 0 时，
    还要读取 `endnote_definition_ambiguities.json`，为每条歧义写入
    `endnote_definition_decisions.json`（`role` 只能是 `definition` 或
    `continuation`；`review_required` 视为未解决）。schema 2 决定必须按 manifest 的
@@ -891,7 +916,7 @@ EPUB 构建器分配子章节锚点时先选精确标题，再接受仅前导编
 
    另有一项上游候选召回改进：首次 `footnote-prepare` 会把通用 `Text` 块中的行首数字 `<sup>…</sup>` 作为视觉复核候选，即使常规候选逻辑会把该块压制为普通编号列表上下文，也按精确页/来源/block 和侧车哈希交给 Subagent。图像复核该块角色。apply 后的结果审计只检查转换后的稿件；若仍需复核，下一次 `footnote-prepare` 会把当前结果报告中的任务投影为补充视觉任务，且仅在报告绑定的源稿与归一化稿哈希仍匹配时复用。代码/注释、Markdown 脚注定义及其续行等结构会排除在对应残留标记扫描之外。主/次 OCR 及旧原生 layout 沿用各自当前证据模式；`endnotes_only` 不扫描页脚注候选，但会审计尾注定义、截断及归一化物化完整性；`disabled` 的状态为 `not_applicable`。
 
-   Subagent 在既有 `footnote_decisions.json` 中写 `result_audit_reviews`，逐项绑定当前 `task_id` 和 `evidence_sha256`，并提供所有指定页的图像依据。结果可以确认为合法非脚注、图像确认的原文截断，或确认某个精确候选为脚注；确认脚注还必须在普通 `decisions` 中有匹配的页/来源/block 决定。校验会验证地址、页图和哈希；apply 还会确认已确认的候选确实进入转换计划。审计任务缺决定或仍有歧义时，不得继续成功 checkpoint。
+   Subagent 在分配的决定文件中写 `result_audit_reviews`，逐项绑定当前 `task_id` 和 `evidence_sha256`，并提供所有指定页的图像依据。结果可以确认为合法非脚注、图像确认的原文截断，或确认某个精确候选为脚注；确认脚注还必须在普通 `decisions` 中有匹配的页/来源/block 决定。校验会验证地址、页图和哈希；apply 还会确认已确认的候选确实进入转换计划。审计任务缺决定或仍有歧义时，不得继续成功 checkpoint。
 
    非脚注例外绑定到具体 marker occurrence。相同 key 或相同文本的重复位置必须逐项复核。疑似脚注定义内的标题只有在 TOC 已复核标题范围与 consumed source span 于同一页精确、唯一定位并实际相交时才标为 confirmed，其他情况保留为 suspected 并交图像复核，不自动挪出注释。
 
@@ -995,8 +1020,8 @@ Bibliography 仅翻译标题，条目正文
 原语言 EPUB 检查通过后，按以下顺序准备实体、翻译目录和正文；实体提取前不运行
 `check-ready`。此处的结构完整门禁在 TOC 翻译校验后执行；此时不得提前开始正文翻译。
 
-1. 执行 `extract-entities`，立即打开工作区 Subagent，读取生成的 Prompt 和 manifest，
-   写入 `translation_entities.json`。
+1. 执行 `extract-entities`，检查 manifest。按第 1 节选择单份交接或分片加独立汇总，
+   仅在需要复核时派发，最终表为 `translation_entities.json`。
 2. 执行 `extract-entities-validate`。失败时不得继续。
 3. 执行 `translate-toc`，打开独立的工作区 Subagent，按目录 Prompt 写入
    `toc_translation_result.json`，然后运行 `translate-toc-validate`。本地校验会从不可变

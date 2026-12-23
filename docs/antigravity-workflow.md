@@ -377,6 +377,21 @@ html-validate --file <同名文件>.md
 输出哈希及源清单仍能证明时才标记为 `legacy_reuse`；其余情况以现有条目作为 bootstrap 提案，
 不要求为样式而改写条目。PDF/EPUB 的准备、就绪、翻译校验和诊断共用同一当前性服务。
 
+实体准备按 `subagent.batching.entity_max_files`（默认 16）与 `entity_max_tokens`（默认 48000）
+对待复核文件和相邻摘录计费。超预算的单文件独占一片。仅产生一批时仍使用单份交接。
+有多批时执行 `dispatch-plan --task extract-entities --json`。每个工作区 Subagent 只读取
+`entity_worker_handoffs/<摘要>/` 下的提示、模板、清单及其授权的源文件和摘录，写本片 `proposal.json`。
+保持 `metadata.source_files` 与 `metadata.assignment_sha256`，完整复核后设置 `extraction_complete`。
+重新准备只派发缺失、过期或无效的提案。所有分片完成后执行 `extract-entities-aggregate`，
+另开工作区 Reviewer 读取 `entity_aggregate_prompt.md` 和 `entity_aggregate_manifest.json`。
+汇总所有提案、已有条目与移除项，复制 `aggregate_sha256` 到最终表的 `metadata.aggregate_sha256`。
+在 `extract-entities-validate` 前更改任何提案，都须重新准备并复核汇总。
+
+作品和概念同形时保留两项原拼写，分别用 `works[].match_context = "work"`、
+`terms[].match_context = "concept"` 及非空 `disambiguation` 说明适用语境。两项同跨度命中时
+一起交给正文或元数据 worker，先据语境选义。斜体不能单独定性。同语境冲突和别名冲突仍阻断。
+受控索引无法判定适用语境时回退普通翻译。
+
 经验证的脚注迁移可按窄条件机械复用：规范化版本链必须有效，OCR 源哈希/证据/结构身份不变，
 同步记录必须逐操作成功且精确重建当前 polish 源，备份需与实体基线源哈希一致，脚注定义内容
 在移动前后保持完全相同。缺少任一证明时仅复核受影响单元。正文 HTML 校验同样锁定源单元集合、
@@ -444,14 +459,14 @@ sidecar 的 `source_kind`/`backend` 是否属于同一运行；元数据无法�
 
 ```text
 ocr-pages
-→（two_ocr：ocr-correct → ocr-correct-validate）
-├─ refine-prepare → Subagent 写 toc_tree.json
+→（双 OCR 或单 OCR 有必审页时执行 ocr-correct → ocr-correct-validate）
+├─ refine-prepare → 按需复核目录和决定 → refine-validate --json
 └─ illustration-prepare（只读 pages/ 与 sidecar，不等待 toc_tree.json）
      →（pending_review：Subagent 写 illustration_decisions.json）
      → illustration-validate → illustration-apply
 → refine-local（同时校验 TOC structure receipt 与 illustration binding receipt）
 → footnote-prepare（可在 refine-local 前用 --scan-only 预扫描候选）
-→（pending_review：Subagent 写 footnote_decisions.json）
+→（有分片时按波复核 → footnote-merge）
 → footnote-validate → footnote-apply
 → polish → polish-validate
 ```
@@ -460,7 +475,8 @@ ocr-pages
 
 ```text
 uv run pdf2epub -c config.yaml refine-prepare
-工作区 Subagent 阅读 refine_subagent_prompt.md 并按结构审阅合同写入 toc_tree.json
+# 待复核时，工作区 Subagent 按提示写入 toc_tree.json 和 toc_structure_decisions.json
+uv run pdf2epub -c config.yaml refine-validate --json
 # 可与上一条并行：
 uv run pdf2epub -c config.yaml illustration-prepare
 # 如果 manifest 为 pending_review：工作区 Subagent 写 illustration_decisions.json
@@ -468,10 +484,42 @@ uv run pdf2epub -c config.yaml illustration-validate
 uv run pdf2epub -c config.yaml illustration-apply
 uv run pdf2epub -c config.yaml refine-local --resume
 uv run pdf2epub -c config.yaml footnote-prepare
-# 如果 manifest 为 pending_review：工作区 Subagent 写 footnote_decisions.json
+# 以下两条仅在 worker_handoffs 非空时执行，按计划完成工作区复核后再合并
+uv run pdf2epub -c config.yaml dispatch-plan --task footnote --json
+uv run pdf2epub -c config.yaml footnote-merge
 uv run pdf2epub -c config.yaml footnote-validate
 uv run pdf2epub -c config.yaml footnote-apply
 ```
+
+单、双 OCR 的 `footnote_marker_findings` 记录疑似退化上标和未配对定义。只有缺口时仅提示，
+不自动补字。旧双 OCR 共识缺少此检查时，已有两套完整页面和侧车可用 `ocr-consensus-rebuild`
+离线重算。按新清单完成 OCR 复核并校验后，重新准备目录和插图。
+
+`toc_review_recovery.json`、`illustration_review_recovery.json` 分别报告变化页和原因。
+对应 manifest 的 `review_recovery.status` 为 `reused` 时免去该阶段重复派发。
+旧成功记录缺少依赖快照、决定变化、视觉证据缺失或相关范围变动时，按 `pending_review` 处理。
+插图窗口包含候选页和相邻页。目录检查行数、标题与已检查范围、候选、版面和视觉证据。
+两类决定各自整组复用，不能手动改写哈希。`refine-validate --json` 不改文件，
+返回 `stages`、`error_count` 和完整 `errors`，尽可能定位字段、节点、候选和页行。
+失败返回非零，下游未执行的检查显示 `skipped`。插图正式校验与应用以及 `refine-local` 仍须执行。
+
+脚注分片按 `footnotes.review_batching.max_images`（默认 32）、`max_bytes` 和 `max_tokens` 装箱。
+后两项默认取通用 `single_file_max_bytes` 和 `max_source_tokens`，按复核清单估算。跨页续注
+不可拆，单组超限时独占一波。各片只写 `footnote_worker_handoffs/<worker-id>/decisions.json`，
+复制 `assignment_sha256`，邻页只读。集中尾注歧义仍由独立决定文件处理。下文涉及总文件的
+区域、续注和结果审计字段均由 `footnote-merge` 从各片汇集。失败时保留上次总文件，重新准备后
+只派发未完成片。合并不替代 `footnote-validate` 和 `footnote-apply`。正式校验在结构证据完整时
+用归一化预演结果检查跨文件引用，`boundary_preflight` 列出文件、键、序号和目标。
+`footnote-review-summary --json` 的 `region_reason_replay` 按原因组合列出已确认脚注、
+若自动接收会误收的正文和未决数，仅供评估。
+
+索引粘连仅在启用语义复核的 polish 阶段可申请拆分。按已分配的
+`polish_footnote_reviews/<stem>.json` 合同填写版本、文件和源、目标、上下文哈希，
+并写 `status: clear`、`reviewed_all: true`、`issues: []`。原文第 2 行为
+`Alpha 10 Beta 20` 时可写 `"reviewed_index_splits": [{"source_line":2,"split_offsets":[9],"reason":"两个独立词条"}]`。
+行号从 1 起，偏移从 0 起，按原行 Unicode 码点指向后续条目首字符。只允许断行，保留文字、
+缩进、页码、顺序和交叉引用。关闭复核后不能沿用拆分许可。参考文献仅在同一条目内有明确范围
+证据时允许将跨行页码合行，不接受端点变化或跨条目拼接。
 
 `refine-prepare` 与 `illustration-prepare` 是两条并行轨道：两者都只读 `pages/` 和版面
 sidecar，`illustration-prepare` 不以 `toc_tree.json` 为前提（存在 TOC 时只启用封面确定性
@@ -756,7 +804,7 @@ OCR layout sidecar；旧原生文字运行在旧版本的 `ocr-pages` 阶段生�
 
 另有一个缺失续文审计：当页面最后一个明确标注的物理脚注候选（包括 review-all 模式下的 review 项）以断词连字符结束、下一张实际 PDF
 页没有可追溯的续文候选时，报告将前页源注释和后页设为 `continuation_reviews` 任务，附两页图像及
-哈希。Subagent 在 `footnote_decisions.json` 的同名字段中逐任务选择
+哈希。Subagent 在分配的决定文件的同名字段中逐任务选择
 `truncated_source_exception`（图像显示原文确实截断或连字符合法）、
 `confirmed_not_a_footnote`（图像显示候选实际是普通正文）或
 `recovered_continuation`（后页图像可读到续文，并提供精确文本和原注 key）。普通 block 决定
@@ -776,8 +824,8 @@ manifest、校验/应用结果和 CLI 会同时给出机器可读与双语警告
 边界冲突、跨页中/高置信度续文或正文/脚注交错区域交给工作区
 Subagent；双 OCR 模式下，主/次候选存在性或 layout 证据不同的页面会把主、次两套 sidecar
 一起交给 Subagent；正文共识的行粒度差异不会单独禁用脚注本地规则。次 OCR 独有的连续物理
-行会聚合成一个 `secondary_only_candidates` 窗口。Subagent 写
-`footnote_decisions.json` 中的 `region_audits` 和每个 review block 的决定，随后用
+行会聚合成一个 `secondary_only_candidates` 窗口。Subagent 在分配的决定文件中写
+`region_audits` 和每个 review block 的决定，分片任务先合并，随后用
 `footnote-validate` 校验；兼容恢复仍接受 flat `decisions`。旧原生文字运行不运行视觉 OCR
 共识，即使配置残留次 OCR 开关，也只使用原生版面证据。
 候选/区域报告可附 `layout_scope`；bbox、粗略位置及附近结构标签只是几何提示，不证明语义归属。
@@ -887,7 +935,7 @@ refinement unit 和正文定位；任何一层失败都必须修正决定后重�
    以及明确处在正文流中的数字块，会记录为 `suppressed_native_citations` 并从视觉队列排除；
    其他小字号数字仍保留复核。没有形成阶梯时，字号不能单独排除候选。
 4. Subagent 只读取 manifest 列出的 `footnote_contexts/*.json`、区域 manifest 和 sidecar/图片窗口，
-   逐个异常区域写入 `footnote_decisions.json`。本地已标记 `confidence: high` 的候选不需要重复决定；
+   逐个异常区域写入分配的决定文件。本地已标记 `confidence: high` 的候选不需要重复决定；
    它必须区分 `footnote_start`、
    `footnote_continuation`、`footnote_definition`、`citation`、`bibliography`、`body` 和
     `review_required`；数字开头本身不是决定理由。跨页续文仍按视觉顺序处理，不能默认贴到
@@ -1039,7 +1087,7 @@ scope 内的编号缺口、可能未闭合/截断的注释定义，以及 apply 
 和 legacy native-text 仍使用各自当前的证据模式。`endnotes_only` 不扫描页脚注候选，但仍审计适用的
 尾注定义、截断和物化完整性；`disabled` 的结果审计状态为 `not_applicable`。
 
-Subagent 将结果放入既有 `footnote_decisions.json` 的 `result_audit_reviews`，校验其任务 ID、证据哈希、
+Subagent 将结果放入分配的决定文件的 `result_audit_reviews`，校验其任务 ID、证据哈希、
 指定页图和结果。可将条目标记为图像确认的合法非脚注、原文确实截断，或确认一个精确候选为脚注；
 最后一种结果还要求同一页/来源/block 在普通决定中具有相符角色，apply 必须确认候选已写入归一化计划。
 遗漏或未解决的发现会阻止有效 `footnote_normalization.json` checkpoint，因而不能通过 polish 和构建门禁。
@@ -1181,7 +1229,7 @@ native sidecar；旧运行若缺少 sidecar，只能使用旧版本恢复，或�
 ```text
 refine-local --resume
 → footnote-prepare
-→ [Subagent 写 footnote_decisions.json]
+→ [分片复核后执行 footnote-merge]
 → footnote-validate
 → footnote-apply
 ```

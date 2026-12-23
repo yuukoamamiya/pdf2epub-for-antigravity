@@ -696,6 +696,28 @@ batch 在 `polish` 下按 `polish_max_files` 与 `max_packed_source_tokens` 预�
 
 ## 3. 主要工作流的数据流
 
+### 复核与恢复的模块边界
+
+- `ocr_note_signals.py` 为单 OCR 异常扫描和双 OCR 共识提供同一套上标信号。只有上标形态异常且
+  同页缺相应引用时才要求视觉复核。旧共识缺少 `footnote_marker_findings` 时可从现有文件离线重建。
+- `refine/validation.py` 在内存中校验原树、分页与标题清洗后的树、复核决定和标题编辑预演。
+  `refine-validate` 只返回报告，`refine-local` 通过后才发布分页和规范化结果。
+  `refine/review_recovery.py` 使用成功的 `tree_progress.json` 和 `illustration_bindings.json`
+  中的依赖快照，分别比对目录候选、行数和标题范围，以及插图窗口、图像和侧车。准备阶段的差异报告
+  不能替代成功记录。复用以整套目录或整套插图决定为单位。
+- `refine/footnote_shard_plan.py` 合并跨页依赖、投影证据窗口并按预算装箱。
+  `footnote_shards.py` 重建任务和唯一归属，校验独立决定后原子写入总文件。正式校验时再次比对。
+  `footnote_boundary_preflight.py` 将归一化预演文本交给 EPUB 的 `FootnoteManager`，
+  通过 `epub/footnotes/boundary.py` 按键及文件内序号复核跨文件提示。最终 EPUB 仍检查实际双向链接。
+- `entity_sources.py` 独立提供路径检查、文件清单和快照校验。`entity_context.py` 维护成功基线，
+  `entity_shards.py` 只准备分片和汇总任务。分片身份绑定本片源稿与相邻摘录，汇总身份另绑定
+  模板、源快照和全部提案。正文、元数据和压缩后的 worker 术语上下文都保留同形词的适用语境。
+- `special_role_audit.py` 在比较时临时拼合同条文献中的断行页码范围。索引仅允许在
+  `polish_footnote_semantics.py` 验证明确拆分决定后投影逻辑条目。检查点继续绑定原始文件与侧车，
+  `validation_receipts.py` 和 `markdown_handoff_resume.py` 防止关掉复核后复用拆分许可。
+- `commands/diagnostics.py` 分别追踪正文和元数据阻塞项，在 package 汇合。
+  `metadata_enrichment/network.py` 按查询和来源记录限流时间，保留同查询下其他来源的成功结果。
+
 ### 3.1 PDF 工作流
 
 ```text
@@ -706,9 +728,9 @@ ocr-pages 可选：主 OCR + 配置的次 OCR（文本/版面共识）→ ocr_co
 （仅当 ocr.secondary.enabled=true）ocr-correct + 工作区 Subagent + ocr-correct-validate
 （只复核差异页、共同漏检风险页和确定性抽样页；一致页其余页面自动接受；旧原生运行跳过）
   → ocr_corrected_pages/validated/
-（ocr.secondary.enabled=false 时直接使用 pages/，不运行 OCR 纠错）
-refine-prepare + 工作区 Subagent
-  → toc_tree.json
+（单 OCR 无异常和人工选页时直接使用 pages/）
+refine-prepare + 按需工作区 Subagent
+  → toc_tree.json + toc_structure_decisions.json → refine-validate --json
 illustration-prepare + 工作区 Subagent（只复核疑似整页插图页；只读 pages/+sidecar，
                                   不以 toc_tree.json 为前提，可与 refine-prepare 并行）
   → illustration_candidate_report.json → illustration-validate → illustration-apply
@@ -720,7 +742,7 @@ refine-local（合流：同时校验 TOC structure receipt 与 illustration bind
   → ocr_markdown/ + tree_progress.json
 footnote-prepare（可在 refine-local 前用 --scan-only 只做候选扫描）；
   正式运行在 refine-local 后把候选绑定到实际 unit scope
-  → footnote_candidates.json → footnote-validate → footnote-apply
+  → footnote_candidates.json → [分片复核 → footnote-merge] → footnote-validate → footnote-apply
   → footnote_normalized/
 polish + 工作区 Subagent + polish-validate（所有 PDF 必需；review_required 默认阻断，持续则人工；另做内容保真检查）
   → polished_markdown/validated/
@@ -738,7 +760,7 @@ validated 副本和 checkpoint 以该内容为准。后续打包和翻译门禁�
 翻译分支：
 check-ready --stage translate-prep（只校验 polished source receipt，不要求实体/TOC）
 ├─ build-epub（原语言正式书名 EPUB）→ 检查目录/段落/脚注/插图排版
-└─ extract-entities + 工作区 Subagent + extract-entities-validate
+└─ extract-entities → 单份复核或分片提案与 extract-entities-aggregate 汇总复核 → extract-entities-validate
      → translation_entities.json
 translate-toc + 工作区 Subagent + translate-toc-validate → check-ready --stage translate
   → toc_translation_result.json →（本地合并）toc_tree_translated.json

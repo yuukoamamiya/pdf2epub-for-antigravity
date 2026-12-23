@@ -24,6 +24,16 @@ metadata_enrichment:
 
 ## 操作流程
 
+`status` 单独判断 `metadata-prepare` 和 `metadata-validate` 的依赖。正文翻译未完成时，
+当前有效的元数据仍可显示通过。打包时合并检查正文与元数据，`required` 缺项仍会阻断。
+
+身份的 `identity.evidence_refs` 使用本地 `evidence.json` 中的 `location` 和 `sha256`。
+配置备注的地址是 `config:metadata_enrichment.source_note`，配置网址的地址是网址原文，
+哈希分别按对应字符串的 UTF-8 字节计算。在线候选 `fetch.json#<candidate_sha256>` 仅可用作字段证据。
+目录服务返回 HTTP 429 时，该来源标为 `rate_limited`。若有有效的 `Retry-After`，
+在 `retry_at_unix` 前即使传 `metadata-fetch --retry` 也不会再次访问该来源。
+届时使用同一查询重试即可复用成功来源。限流和未核验字段均不计作核验成功。
+
 新生产在 `auto` 或 `required` 模式下都必须完成以下阶段；只有 `disabled` 才省略。旧产物也可按同样命令单独恢复元数据补全。首先准备本地证据：
 
 ```text

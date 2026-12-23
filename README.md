@@ -81,6 +81,19 @@ EPUB、MOBI、AZW3 将 [config_epub.yaml.example](config_epub.yaml.example) 复�
 
 ## 常见流程
 
+处理多章、脚注密集的书稿时，可用以下命令检查进度。命令前统一加
+`uv run pdf2epub -c <配置>`。具体顺序见[工作流说明](docs/antigravity-workflow.md#pdf-结构精修)。
+
+| 场景 | 操作 |
+| --- | --- |
+| 目录已复核，准备生成章节 | `refine-validate --json` 只读预演标题编辑，列出各阶段发现的问题。通过后仍需用 `refine-local` 生成章节。 |
+| OCR 局部纠正 | 重新准备目录和插图。各自的 `review_recovery.status` 为 `reused` 时可省去重复派发，仍须完成正式校验和应用。 |
+| 脚注复核分片 | `dispatch-plan --task footnote` 查看派发计划。各片完成后运行 `footnote-merge`、`footnote-validate` 和 `footnote-apply`。 |
+| 实体抽取分片 | `dispatch-plan --task extract-entities` 查看派发计划。各片交稿后用 `extract-entities-aggregate` 准备独立汇总复核，最后运行 `extract-entities-validate`。 |
+
+脚注和实体仅在准备清单列有 `worker_handoffs` 时走分片路径。旧版双 OCR 共识缺少脚注上标检查时，
+可用 `ocr-consensus-rebuild` 从现有两套页稿和版面文件离线重算。程序不会根据注号推写漏掉的上标。
+
 - **PDF 翻译：** OCR 和结构整理 → 润色并验收 → 构建、检查原语言 EPUB → 翻译 → 验收并构建译文 EPUB。
   如果只想把 PDF 转成 EPUB，在配置中设置 `pipeline: epub_conversion`；此模式不做实体提取、目录或正文翻译。
 - **EPUB 翻译：** 准备正文和元数据任务 → 翻译 → 校验 → 构建 EPUB。
