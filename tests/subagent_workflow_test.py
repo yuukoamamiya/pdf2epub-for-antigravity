@@ -3992,6 +3992,46 @@ def test_validate_toc_tree_requires_same_page_parent_child_boundaries():
     assert any("both parent and child" in error for error in errors)
 
 
+@pytest.mark.parametrize(
+    "binding_mode,parent_line,child_line,expected_error",
+    [
+        ("container_only", 1, 1, None),
+        ("container_only", None, 1, None),
+        ("container_only", 1, 2, None),
+        ("container_only", None, None, "start_line is required for the same-page first child"),
+        ("container_only", 2, 1, "starts before parent"),
+        ("container_only", 1, False, "start_line must be a positive integer"),
+        ("container_only", 0, 1, "start_line must be a positive integer"),
+        ("visible", 1, 1, "must be after"),
+        ("visible", None, 1, "both parent and child"),
+        ("visible", 1, 2, None),
+    ],
+)
+def test_validate_toc_tree_same_page_first_child_boundaries(
+    binding_mode, parent_line, child_line, expected_error,
+):
+    child = {"title": "Section", "level": 2, "start_page": 1, "end_page": 2}
+    parent = {
+        "title": "Introduction",
+        "level": 1,
+        "start_page": 1,
+        "end_page": 2,
+        "binding_mode": binding_mode,
+        "children": [child],
+    }
+    if parent_line is not None:
+        parent["boundary_info"] = {"start_line": parent_line}
+    if child_line is not None:
+        child["boundary_info"] = {"start_line": child_line}
+
+    errors = validate_toc_tree_data({"chapters": [parent]}, 2, range(1, 3))
+    if expected_error is None:
+        assert errors == []
+    else:
+        assert len(errors) == 1
+        assert expected_error in errors[0]
+
+
 def test_local_refine_generates_units_without_constructing_model(tmp_path: Path):
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()

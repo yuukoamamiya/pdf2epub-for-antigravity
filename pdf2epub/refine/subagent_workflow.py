@@ -287,15 +287,14 @@ Rules:
   page.  If the next heading is on a later page but not on its first line,
   still provide its `start_line`: the local step will assign that page prefix
   to the preceding unit.
-- When a parent heading and its first child begin on the same page, provide
-  `start_line` for both nodes.  The local step keeps the parent's heading and
-  introductory prose with the first emitted child unit, so neither the
-  parent preamble nor the preceding chapter is lost.
-- A parent heading may have no body at all.  When a parent heading is
-  immediately followed by its first child heading, record the parent as a
-  structural container and do not treat the child's paragraphs as parent
-  prose.  The descendant text must remain represented once, under the
-  descendant section.
+- When a parent and its first child begin on the same page, always provide
+  the child's `start_line`. A visible parent requires an earlier `start_line`
+  so the first emitted child unit retains the parent's heading and introduction.
+  An invisible `container_only` parent may omit its `start_line` or start on
+  the same line as its first child, but never later.
+- A visible parent heading remains `visible` even if its first child heading
+  follows immediately. Keep the child's paragraphs under the child section
+  exactly once.
 - Inspect the title page, copyright page, and front matter for bibliographic metadata.
   Copy the author and publisher exactly as printed; do not translate, normalize,
   or guess them. Use an empty string only when the information is genuinely not
@@ -490,14 +489,19 @@ def validate_toc_tree_data(
                 if isinstance(level, int) and level <= parent.get("level", 0):
                     errors.append(f"{node_path}.level must be deeper than its parent")
                 if index == 0 and start == parent.get("start_page"):
-                    parent_boundary = boundary_dict(parent)
-                    parent_start_line = parent_boundary.get("start_line")
-                    if not valid_line(start_line) or not valid_line(parent_start_line):
+                    # The shared parent range check above already rejects reversed lines.
+                    if parent.get("binding_mode") == "container_only":
+                        if "start_line" not in boundary_dict(node):
+                            errors.append(
+                                f"{node_path}.boundary_info.start_line is required for "
+                                "the same-page first child of a container_only parent"
+                            )
+                    elif not valid_line(start_line) or not valid_line(parent_start_line):
                         errors.append(
                             f"{node_path} starts on its parent's first page; "
                             "both parent and child boundary_info.start_line values are required"
                         )
-                    elif start_line <= parent_start_line:
+                    elif start_line == parent_start_line:
                         errors.append(
                             f"{node_path}.boundary_info.start_line must be after "
                             "the parent's start_line for a same-page first child"
