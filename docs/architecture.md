@@ -137,7 +137,13 @@ Subagent 合同层
   layout sidecar 和共识记录；不把次 OCR 静默写回主 OCR。
 - `ocr/backends/chandra.py`：调用 Chandra 原生 layout OCR，保留 block、bbox、图片资产和
   语义脚注；图片 alt 只作为证据元数据，不进入正文 Markdown。
-- `ocr_backends.py`：保留历史 VLLM chunk adapter；默认页面流程不依赖它。
+- `ocr/backends/deepseek.py`：渲染单页 PNG，调用独立的多模态服务。按阅读顺序解析
+  `ref`/`det`，以 JSON 校验检测框，生成 0–1000 坐标和像素框。主引擎从本地页图裁图，
+  次引擎不写主图。sidecar 保留 `raw_text`、原标签和页眉页脚。显式纯 Markdown 模式允许无位置文本。
+- `ocr/backends/deepseek_options.py`：离线参数校验与输出配置指纹。主进度和主次 sidecar 以
+  `backend_config_sha256` 绑定服务、模型、DPI、输出模式、token 上限及 n-gram 设置，排除凭据和调度预算。
+  恢复和离线重建还核对页码、`source_pdf_sha256` 和 `markdown_sha256`。详见[配置指南](deepseek-ocr.md)。
+- `ocr_backends.py`：保留历史 VLLM chunk adapter。其 DeepSeek 分支要求显式服务地址。
 - `refine/pdf_evidence.py`：统一决定当前页面集合使用旧 `native_text` 版面证据、`single_ocr`
   还是 `two_ocr` 共识，并集中校验共识检查点；脚注和插图阶段不得各自重新解释这个选择。
 - `refine/toc_structure_review.py`：生成 `toc_heading_candidates.json` 和
@@ -389,7 +395,7 @@ OCR 后端通过 `ocr/backends/__init__.py` 的 `OCRBackendSpec` 延迟注册。
 | 能力字段 | 用途 |
 |---|---|
 | `chunk_processor` | 兼容旧的 PDF chunk 调用，当前仅由 VLLM 使用 |
-| `native_page_processor` | 返回原生 layout 证据，当前由 Chandra 使用 |
+| `native_page_processor` | 返回单页 OCR 结果和可用的版面证据，由 Chandra 和 DeepSeek 使用 |
 
 Azure Document Intelligence 与 Google Cloud Vision 页面后端已移除；配置中出现这两个名字
 时按退役 backend 处理，`doctor`/配置校验会阻断，不会退回其他后端。
@@ -414,7 +420,7 @@ Azure Document Intelligence 与 Google Cloud Vision 页面后端已移除；配�
 raw fallback，即使 validation receipt 不在。恢复时保留 handoff/receipt 中可恢复的安全页名并合并新增选择。只有选择哈希
 而无法还原文件名时，需显式重选全部目标页。复核决定同时绑定当前 source、target 和 image 哈希。
 
-`local_credentials.py` 负责读取被 Git 忽略的本地凭据；各 OCR 后端不共享运行时状态。
+`local_credentials.py` 负责读取被 Git 忽略的本地凭据；DeepSeek 仅读取 `api_key_env` 指定的环境变量。各 OCR 后端不共享运行时状态。
 
 `commands/diagnostics.py` 提供只读的 `status` 和 `doctor`（`STATUS_SCHEMA_VERSION` 4）。
 每个阶段同时给出 `current`（检查点仍对应当前输入）和 `reachable`（更早阶段都已当前）；

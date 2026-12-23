@@ -105,7 +105,7 @@ def _resolve_input(config: Mapping[str, Any], config_path: Path, output_dir: Pat
     )
 
 
-def _pdf_ocr_status(output_dir: Path, input_path: Path) -> tuple[str, str]:
+def _pdf_ocr_status(output_dir: Path, input_path: Path, config: Mapping[str, Any]) -> tuple[str, str]:
     if not input_path.is_file():
         return "blocked", "input PDF is missing"
     probe = _read_json(output_dir / "pdf_text_probe.json")
@@ -116,6 +116,10 @@ def _pdf_ocr_status(output_dir: Path, input_path: Path) -> tuple[str, str]:
         require_sidecars=False,
     )
     if progress["ready"]:
+        from pdf2epub.ocr_consensus import primary_ocr_config_changed
+
+        if primary_ocr_config_changed(progress["progress"], config):
+            return "pending", "Primary OCR settings changed; rerun ocr-pages --resume"
         mode = str(progress["progress"].get("mode") or "ocr")
         return "passed", f"{mode} pages are complete ({len(progress['available_pages'])} pages)"
     if not (output_dir / "pages" / "ocr_progress.json").exists():
@@ -276,7 +280,7 @@ def _pdf_stages(
 
     manual_selection = manual_review_selection_state(output_dir)
     stages: list[dict[str, Any]] = []
-    ocr_status, ocr_detail = _pdf_ocr_status(output_dir, input_path)
+    ocr_status, ocr_detail = _pdf_ocr_status(output_dir, input_path, config)
     stages.append(_status_record("ocr-pages", "ocr-pages --resume", ocr_status, ocr_detail))
 
     try:
@@ -1253,12 +1257,22 @@ def build_doctor(config_path: str | Path = "config.yaml") -> dict[str, Any]:
 
     required_modules: dict[str, str] = {
         "chandra": "openai",
+        "deepseek": "openai, pymupdf, PIL",
         "vllm": "anthropic, google.genai, openai, tenacity",
     }
     selected_backends = [primary]
     if secondary_enabled and secondary:
         selected_backends.append(secondary)
     for backend in dict.fromkeys(selected_backends):
+        if backend == "deepseek":
+            from pdf2epub.ocr.backends.deepseek_options import DeepSeekOptions
+
+            try:
+                options = DeepSeekOptions.read(config)
+                options.request_key()
+                check("ocr.deepseek", True, f"{options.model}, {options.output_mode} (offline settings check)")
+            except ValueError as exc:
+                check("ocr.deepseek", False, str(exc))
         if backend not in required_modules:
             check(
                 f"dependency.{backend}",

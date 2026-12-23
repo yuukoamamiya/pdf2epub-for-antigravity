@@ -14,7 +14,7 @@ class OCRBackendSpec:
     """Describe one OCR backend without importing provider clients eagerly.
 
     ``chunk_processor`` is the compatibility interface used by the legacy
-    VLLM adapter.  Chandra has a richer native page result and therefore uses
+    VLLM adapter.  Chandra and DeepSeek return rich page results via
     ``native_page_processor``.
     """
 
@@ -23,7 +23,7 @@ class OCRBackendSpec:
     native_page_processor: Optional[Callable] = None
 
 
-_BACKEND_NAMES = ("vllm", "chandra")
+_BACKEND_NAMES = ("vllm", "chandra", "deepseek")
 
 
 def get_backend_spec(backend_name: str) -> OCRBackendSpec:
@@ -46,11 +46,11 @@ def get_backend_spec(backend_name: str) -> OCRBackendSpec:
             ),
         )
 
-    if name == "chandra":
+    if name in {"chandra", "deepseek"}:
         return OCRBackendSpec(
             name=name,
             native_page_processor=_lazy_backend_callable(
-                "pdf2epub.ocr.backends.chandra", "process_pdf_page"
+                f"pdf2epub.ocr.backends.{name}", "process_pdf_page"
             ),
         )
 

@@ -246,11 +246,11 @@ def ocr_pages_command(args):
     # Get OCR settings from config
     ocr_config = config.get('ocr', {})
     # Chandra is the documented primary OCR and the pagewise API default.
-    backend = ocr_config.get('backend', 'chandra')
+    backend = str(ocr_config.get('backend') or 'chandra').strip().lower()
     backend_config = ocr_config.get('backends', {}).get(backend, {})
     max_workers = args.max_workers or backend_config.get(
         'max_workers',
-        ocr_config.get('max_workers', 5),
+        ocr_config.get('max_workers', 1 if backend == 'deepseek' else 5),
     )
 
     # Legacy chunk callers may still pass credentials explicitly.

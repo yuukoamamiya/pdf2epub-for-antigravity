@@ -17,8 +17,9 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, Mapping, Optional
 
-from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
+from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text, sha256_file, sha256_text
 from pdf2epub.ocr.backends import supported_backends
+from pdf2epub.ocr.backends.deepseek_options import DeepSeekOptions
 
 
 OCR_CONSENSUS_SCHEMA_VERSION = 4
@@ -132,7 +133,7 @@ def validate_ocr_config(config: Mapping[str, Any]) -> None:
         raise ValueError(
             "retired OCR backend configuration is present: "
             + ", ".join(sorted(retired_configurations))
-            + "; remove it and use Chandra or VLLM"
+            + "; remove it and choose a registered backend: " + ", ".join(sorted(supported))
         )
     if primary_backend not in supported:
         supported_text = ", ".join(sorted(supported))
@@ -157,6 +158,9 @@ def validate_ocr_config(config: Mapping[str, Any]) -> None:
             raise ValueError(
                 "ocr.secondary.backend must differ from ocr.backend when secondary OCR is enabled"
             )
+
+    if "deepseek" in {primary_backend, secondary_backend_name(config)}:
+        DeepSeekOptions.read(config)
 
     if "layout" in ocr:
         raise ValueError(
@@ -185,6 +189,10 @@ def secondary_config_hash(config: Mapping[str, Any]) -> str:
         "backend_settings": backend_settings,
         "consensus": consensus_settings(config),
     }
+    if backend == "deepseek":
+        payload["backend_settings"] = DeepSeekOptions.read(config).fingerprint()
+    if str(ocr.get("backend") or "").strip().lower() == "deepseek":
+        payload["primary_deepseek"] = DeepSeekOptions.read(config).fingerprint()
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -544,6 +552,15 @@ def write_page_consensus(
     return record
 
 
+def primary_ocr_config_changed(progress: Mapping[str, Any], config: Mapping[str, Any]) -> bool:
+    """Only DeepSeek page checkpoints currently bind the provider settings."""
+    selected = str(_ocr_config(config).get("backend") or "chandra").strip().lower()
+    recorded = str(progress.get("backend") or "").strip().lower()
+    if "deepseek" not in {selected, recorded}:
+        return False
+    return recorded != selected or progress.get("backend_config_sha256") != DeepSeekOptions.read(config).fingerprint()
+
+
 def rebuild_ocr_consensus(
     output_dir: Path,
     config: Mapping[str, Any],
@@ -572,6 +589,8 @@ def rebuild_ocr_consensus(
         raise ValueError("pages/ocr_progress.json is missing or invalid") from exc
     if not isinstance(progress, Mapping):
         raise ValueError("pages/ocr_progress.json must contain an object")
+    if primary_ocr_config_changed(progress, config):
+        raise ValueError("Primary OCR settings changed; rerun ocr-pages --resume")
 
     try:
         total_pages = int(progress.get("total_pages") or 0)
@@ -612,6 +631,19 @@ def rebuild_ocr_consensus(
             secondary_sidecar = _load_sidecar(secondary_sidecar_path)
             if primary_sidecar is None or secondary_sidecar is None:
                 raise ValueError("primary or secondary layout sidecar is missing or invalid")
+            for backend, sidecar, markdown in (
+                (primary_backend, primary_sidecar, primary_text),
+                (secondary_backend, secondary_sidecar, secondary_text),
+            ):
+                if "deepseek" in (backend, sidecar.get("backend")) and (
+                    sidecar.get("backend") != backend
+                    or sidecar.get("backend_config_sha256") != DeepSeekOptions.read(config).fingerprint()
+                    or sidecar.get("source_pdf_sha256") != source_sha256
+                    or sidecar.get("markdown_sha256") != sha256_text(markdown)
+                    or not isinstance(sidecar.get("blocks"), list)
+                    or sidecar.get("page_number") != page_number
+                ):
+                    raise ValueError("DeepSeek OCR evidence changed; rerun ocr-pages --resume")
             record = write_page_consensus(
                 output_dir,
                 source_name=name,

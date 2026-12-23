@@ -12,12 +12,12 @@
 
 ## 当前实现基线
 
-- 默认 PDF 主 OCR 是 Chandra；可选第二套 OCR 使用配置的其他已注册后端。
+- 默认 PDF 主 OCR 是 Chandra。公共模板预选 DeepSeek-OCR 作为次引擎，默认关闭，也可[单独主用](deepseek-ocr.md)。
 - `ocr.secondary.enabled` 是单 OCR/双 OCR 的唯一开关，同时约束 OCR 纠错、脚注候选和整页插图候选。
 - 原生文本输入路径已删除：所有新 PDF 运行都使用视觉 OCR，不存在 `pdf_text.mode` 或
   其他页面来源开关。旧版本留下的 `source_kind: native_text` page-point layout sidecar
   只作为旧产物兼容读取，不再由新运行产生。
-- Chandra 写入完整的 layout sidecar；次 OCR 只写入独立的逐页文本和 layout sidecar，不静默
+- Chandra 和 DeepSeek 的 grounded 模式写入 layout sidecar。次 OCR 只写入独立的逐页文本和 layout sidecar，不静默
   覆盖主 OCR。
 - EPUB 公式使用 Unicode 优先、MathML 回退方案；当前没有 SVG 公式渲染器，也不要求
   `dvisvgm`、XeLaTeX 或 TeX Live 参与普通 EPUB 构建。
@@ -31,13 +31,14 @@
 | 后端 | 运行位置 | 进入主流程的接口 | 本地运行时是否随项目发布 |
 |---|---|---|---|
 | Chandra | 主项目 Python 进程 | `ocr/backends/chandra.py` 的 page result | 否；只发布接口和配置模板 |
+| DeepSeek-OCR | 主项目客户端连接独立模型服务 | `ocr/backends/deepseek.py` 的 page result | 否，模型与推理服务另行部署 |
 
 兼容性页面后端 VLLM 仍可作为显式主后端使用，但不属于默认双 OCR 路径；它的 SDK 通过可选
 依赖安装。Azure Document Intelligence 与 Google Cloud Vision 后端已移除；配置中出现
 未注册或退役的 backend（包括这两个旧名字）时，`doctor` 会直接失败，不能把它当作可选依赖
 缺失来处理。
 
-本地凭据只能来自被 Git 忽略的凭据目录；发布源码时只包含凭据读取接口和配置模板，不包含
+本地凭据使用被 Git 忽略的凭据目录。DeepSeek 通过 `api_key_env` 指定环境变量名。发布源码时不包含
 `.secrets/` 或 `config.yaml`。
 
 ## Subagent 模型配置
@@ -605,6 +606,7 @@ ocr:
   backend: chandra
   secondary:
     enabled: true
+    backend: deepseek
     performance:
       max_estimated_seconds: 3600
 

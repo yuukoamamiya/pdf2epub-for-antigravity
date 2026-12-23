@@ -82,7 +82,9 @@ class OCRClient:
 
             # Get base URL and model from config
             timeout = float(config.get("ocr_timeout", 120.0))
-            base_url = config.get('deepseek_base_url', 'https://deepseek-ocr.shenshei.fans/v1')
+            base_url = config.get('deepseek_base_url')
+            if not base_url:
+                raise ValueError("Set an explicit base_url for legacy DeepSeek OCR or use ocr.backend: deepseek")
             self.deepseek_model = config.get('deepseek_model', 'deepseek-ai/DeepSeek-OCR')
 
             # Initialize OpenAI-compatible client for DeepSeek
@@ -236,7 +238,7 @@ def init_client(config: Dict) -> OCRClient:
         model_type = 'deepseek'
         # For DeepSeek, inject credentials from ocr_vllm_models into config
         client_config['deepseek_api_key'] = model_config.get('api_key')
-        client_config['deepseek_base_url'] = model_config.get('base_url', 'https://deepseek-ocr.shenshei.fans/v1')
+        client_config['deepseek_base_url'] = model_config.get('base_url')
         client_config['deepseek_model'] = model_config.get('model', 'deepseek-ai/DeepSeek-OCR')
 
         if not client_config.get('deepseek_api_key'):

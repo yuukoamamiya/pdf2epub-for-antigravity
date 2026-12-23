@@ -55,6 +55,7 @@ ocr:
   # 可选的第二套 OCR。开启后逐页生成结果和共识报告，并把差异交给 Subagent 复核。
   secondary:
     enabled: false
+    backend: deepseek  # enabled 为 true 时与主 OCR 逐页交叉复核。主用 deepseek 时保持关闭或改用其他次引擎。
     # 双 OCR 会在第 1 页前估算总耗时；超过此阈值时先暂停，不会静默退回单 OCR。
     performance:
       max_estimated_seconds: 3600
@@ -65,6 +66,17 @@ ocr:
       density_ratio: 0.30
       min_neighbor_chars: 800
   backends:
+    deepseek:
+      base_url: http://127.0.0.1:8000/v1
+      model: deepseek-ai/DeepSeek-OCR
+      # api_key_env: DEEPSEEK_OCR_API_KEY  # 服务要求鉴权时填写环境变量名
+      output_mode: grounded
+      max_workers: 1
+      dpi: 144
+      max_tokens: 4096
+      request_timeout: 300
+      max_retries: 2
+      vllm_ngram: false
     chandra:
       base_url: https://chandra.shenshei.fans/v1
       model: chandra

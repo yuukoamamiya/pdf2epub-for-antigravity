@@ -112,6 +112,7 @@ def _toc_projection(
         inputs.extend((root / "ocr_secondary").glob("page_*.ocr.json"))
     ocr = (config or {}).get("ocr") or {}
     secondary = ocr.get("secondary") or {}
+    active_backend = secondary.get("backend") if secondary.get("enabled") else None
     return {
         "version": 1,
         "tree": sha256_file(root / "toc_tree.json"),
@@ -127,7 +128,7 @@ def _toc_projection(
         "evidence": _digest({p.relative_to(root).as_posix(): sha256_file(p)
                              for p in inputs if p.is_file()}),
         "mode": manifest["evidence_mode"],
-        "policy": _digest([ocr.get("backend"), secondary.get("enabled"), secondary.get("backend")]),
+        "policy": _digest([ocr.get("backend"), secondary.get("enabled"), active_backend]),
         "page_source_kind": manifest["page_source_kind"],
     }
 

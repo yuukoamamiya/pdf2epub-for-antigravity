@@ -215,7 +215,7 @@ def _register_ocr_commands(subparsers) -> None:
         "--max-workers",
         type=int,
         default=None,
-        help="Number of parallel OCR workers (default: from config or 5)"
+        help="Number of parallel OCR workers (default: from config, otherwise 1 for DeepSeek or 5)"
     )
     ocr_pages_parser.add_argument(
         "--allow-empty-pages",

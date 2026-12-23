@@ -112,8 +112,15 @@ PDF 转换要求原语言 EPUB；原语言 receipt 不能遮住缺失或过期�
 uv sync
 ```
 
-当前推荐的 PDF OCR 后端是 Chandra。可按需配置其他已注册的 OCR 后端；本地 OCR 不再额外
-启动独立版面检测或 GPU worker。
+PDF 默认主引擎为 Chandra。公共模板预选 DeepSeek-OCR 为次引擎，默认关闭。只用 DeepSeek 时
+设置 `ocr.backend: deepseek` 并保持 `secondary.enabled: false`。启用双 OCR 时主次引擎必须不同，
+两者逐页交叉复核，不在主引擎失败时自动切换。单书配置中的 `ocr` 整段替换公共设置。
+
+使用 [DeepSeek-OCR](docs/deepseek-ocr.md) 前检查服务地址、模型名和输出模式。默认 `grounded`
+要求服务返回版面标签，只有明确选用纯 Markdown 服务才设 `output_mode: markdown`，不得把无坐标
+文本当成有位置证据的版面块。鉴权使用 `api_key_env` 指定环境变量名。仅 `ocr-pages` 可发送页图，
+`doctor` 只做离线检查。变更服务、模型或输出模式后运行 `ocr-pages --resume` 刷新受影响的页面。
+项目不启动模型服务、独立版面检测或 GPU worker。
 
 配置至少应包含：
 
@@ -122,6 +129,7 @@ ocr:
   backend: chandra
   secondary:
     enabled: false
+    backend: deepseek
 footnotes:
   mode: auto
 ```

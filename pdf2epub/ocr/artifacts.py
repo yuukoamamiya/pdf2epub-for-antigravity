@@ -28,6 +28,8 @@ class OCRPageResult:
     model: Optional[str] = None
     model_revision: Optional[str] = None
     assets: List[Dict[str, Any]] = field(default_factory=list)
+    raw_text: Optional[str] = None
+    backend_config_sha256: Optional[str] = None
 
     @classmethod
     def from_tuple(

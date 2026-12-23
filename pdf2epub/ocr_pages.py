@@ -7,6 +7,7 @@ for each page. The pages can later be aggregated into chapters.
 Supports multiple backends:
 - vllm: VLLM-based OCR (legacy compatibility)
 - chandra: the default multimodal page OCR backend
+- deepseek: DeepSeek-OCR through a compatible multimodal service
 """
 
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from typing import Any, Dict, Optional, Tuple, List
 from loguru import logger
 from .ocr.artifacts import OCRPageResult
 from .ocr.backends import get_backend_spec
+from .ocr.backends.deepseek_options import DeepSeekOptions
 from .ocr_progress import (
     OCR_PROGRESS_SCHEMA_VERSION,
     load_progress,
@@ -32,7 +34,7 @@ from .ocr_consensus import (
     secondary_config_hash,
     write_page_consensus,
 )
-from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
+from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_file, sha256_text
 
 SECONDARY_PREFLIGHT_SCHEMA_VERSION = 1
 DEFAULT_SECONDARY_MAX_ESTIMATED_SECONDS = 60 * 60
@@ -164,7 +166,7 @@ def _load_page_sidecar(path: Path) -> Optional[Dict[str, Any]]:
     return value if isinstance(value, dict) else None
 
 
-def _page_artifacts_are_complete(pages_dir: Path, page_number: int) -> bool:
+def _page_artifacts_are_complete(pages_dir: Path, page_number: int, *, progress: dict | None = None) -> bool:
     """Return whether a visual-OCR page has its completion artifacts."""
     markdown_path = pages_dir / f"page_{page_number:03d}.md"
     sidecar_path = pages_dir / f"page_{page_number:03d}.ocr.json"
@@ -172,13 +174,29 @@ def _page_artifacts_are_complete(pages_dir: Path, page_number: int) -> bool:
         return False
     try:
         sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
-        markdown_path.read_text(encoding="utf-8")
+        markdown = markdown_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError, json.JSONDecodeError):
         return False
+    if not isinstance(sidecar, dict):
+        return False
+    if progress and progress.get("backend_config_sha256"):
+        if (sidecar.get("backend") != progress["backend"]
+                or sidecar.get("backend_config_sha256") != progress["backend_config_sha256"]
+                or sidecar.get("source_pdf_sha256") != progress["source_sha256"]
+                or sidecar.get("markdown_sha256") != sha256_text(markdown)
+                or not isinstance(sidecar.get("blocks"), list)):
+            return False
+        assets = sidecar.get("assets")
+        if not isinstance(assets, list):
+            return False
+        for index, asset in enumerate(assets, 1):
+            name = f"page_{page_number:03d}_img_{index:03d}.png"
+            if not isinstance(asset, dict) or asset.get("name") != name or not (pages_dir.parent / "images" / name).is_file():
+                return False
     return (
-        isinstance(sidecar, dict)
-        and sidecar.get("page_number") == page_number
-        and sidecar.get("formats", {}).get("markdown") == markdown_path.name
+        sidecar.get("page_number") == page_number
+        and isinstance(sidecar.get("formats"), dict)
+        and sidecar["formats"].get("markdown") == markdown_path.name
     )
 
 
@@ -194,7 +212,8 @@ def _is_empty_page_result(page_result: OCRPageResult) -> bool:
     )
 
 
-def save_page_artifacts(result: OCRPageResult, pages_dir: Path, page_number: int) -> Path:
+def save_page_artifacts(result: OCRPageResult, pages_dir: Path, page_number: int,
+                        *, source_pdf_sha256: str | None = None) -> Path:
     """Persist rich artifacts, writing Markdown last as the completion marker."""
     stem = f"page_{page_number:03d}"
     markdown_path = pages_dir / f"{stem}.md"
@@ -225,6 +244,12 @@ def save_page_artifacts(result: OCRPageResult, pages_dir: Path, page_number: int
         "blocks": result.blocks,
         "assets": result.assets,
     }
+    if result.raw_text is not None:
+        sidecar["raw_text"] = result.raw_text
+    if result.backend_config_sha256 is not None:
+        sidecar["backend_config_sha256"] = result.backend_config_sha256
+        sidecar["source_pdf_sha256"] = source_pdf_sha256
+        sidecar["markdown_sha256"] = sha256_text(result.markdown)
     atomic_write_json(sidecar_path, sidecar)
     atomic_write_text(markdown_path, result.markdown)
     return markdown_path
@@ -414,6 +439,7 @@ class _SecondaryConsensusState:
     secondary_max_retries: int
     secondary_initial_backoff: float
     resume: bool = False
+    backend_config_sha256: str | None = None
 
 
 def _load_secondary_consensus_state(
@@ -490,6 +516,7 @@ def _load_secondary_consensus_state(
         secondary_workers=secondary_workers,
         secondary_max_retries=secondary_max_retries,
         secondary_initial_backoff=secondary_initial_backoff,
+        backend_config_sha256=DeepSeekOptions.read(config).fingerprint() if secondary_backend == "deepseek" else None,
         resume=resume,
     )
 
@@ -517,6 +544,13 @@ def _reusable_secondary_page(
     try:
         secondary_text = secondary_md.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
+        return None
+    if state.backend_config_sha256 and (
+        secondary_layout.get("backend_config_sha256") != state.backend_config_sha256
+        or secondary_layout.get("source_pdf_sha256") != state.source_sha256
+        or secondary_layout.get("page_number") != page_number
+        or secondary_layout.get("markdown_sha256") != sha256_text(secondary_text)
+    ):
         return None
     if secondary_text.strip():
         return secondary_text, secondary_layout
@@ -568,7 +602,7 @@ def _process_secondary_page(
             # Keep a Chandra-shaped secondary sidecar.  The consensus record
             # still compares Markdown, but footnote review can now compare
             # page zones, labels, and numeric note keys as well.
-            save_page_artifacts(secondary_result, state.secondary_dir, page_number)
+            save_page_artifacts(secondary_result, state.secondary_dir, page_number, source_pdf_sha256=state.source_sha256)
             secondary_text = secondary_result.markdown
             secondary_layout = _load_page_sidecar(
                 state.secondary_dir / f"page_{page_number:03d}.ocr.json"
@@ -811,7 +845,7 @@ def _apply_page_result(inputs: _PageRunInputs, result: Dict[str, Any]) -> None:
 
     if result['success']:
         page_result = result['page_result']
-        save_page_artifacts(page_result, inputs.pages_dir, page_num)
+        save_page_artifacts(page_result, inputs.pages_dir, page_num, source_pdf_sha256=progress["source_sha256"])
 
         empty_result = _is_empty_page_result(page_result)
 
@@ -925,6 +959,7 @@ def _resume_page_progress(
     end_page: Optional[int],
     total_pages: int,
     retry_pages: Optional[list[int]],
+    backend_config_sha256: str | None = None,
 ) -> tuple[Dict[str, Any], Dict[str, Any], int]:
     """Load the page checkpoint, apply retry pages, and clamp the range."""
     source_sha256 = sha256_file(ocr_pdf)
@@ -949,6 +984,7 @@ def _resume_page_progress(
                 or progress.get("source_sha256") != source_sha256
                 or recorded_total_pages != total_pages
                 or str(progress.get("backend", "")).strip().lower() != backend
+                or (backend_config_sha256 and progress.get("backend_config_sha256") != backend_config_sha256)
             ):
                 logger.warning(
                     "OCR checkpoint provenance changed; existing page files will be reprocessed"
@@ -1023,6 +1059,8 @@ def _resume_page_progress(
     progress["source_sha256"] = source_sha256
     progress["total_pages"] = total_pages
     progress["backend"] = backend
+    if backend_config_sha256:
+        progress["backend_config_sha256"] = backend_config_sha256
     progress["schema_version"] = OCR_PROGRESS_SCHEMA_VERSION
     progress["retry_pages"] = sorted(forced_pages)
 
@@ -1047,7 +1085,7 @@ def _collect_pages_to_process(
 
         # Check if already processed
         if resume and page_num in progress['pages_processed']:
-            if _page_artifacts_are_complete(pages_dir, page_num):
+            if _page_artifacts_are_complete(pages_dir, page_num, progress=progress):
                 # Update stats if not already recorded
                 if str(page_num) not in page_stats:
                     with open(page_file, 'r', encoding='utf-8') as f:
@@ -1282,6 +1320,12 @@ def ocr_full_book_pagewise(
 
     # Optional: backend-specific override
     backend_config = ocr_config.get('backends', {}).get(backend, {})
+    deepseek_fingerprint = None
+    if "deepseek" in {backend, secondary_backend_name(config)}:
+        deepseek = DeepSeekOptions.read(config)
+        deepseek.request_key()
+        if backend == "deepseek":
+            deepseek_fingerprint = deepseek.fingerprint()
     if backend_config:
         max_retries = backend_config.get('max_retries', max_retries)
         initial_backoff = backend_config.get('initial_backoff', initial_backoff)
@@ -1321,6 +1365,7 @@ def ocr_full_book_pagewise(
         end_page=end_page,
         total_pages=total_pages,
         retry_pages=retry_pages,
+        backend_config_sha256=deepseek_fingerprint,
     )
     logger.info(f"Processing pages {start_page}-{end_page} (total: {end_page - start_page + 1} pages, {max_workers} workers)")
 

@@ -242,7 +242,9 @@ def create_structure_review_snapshot(output_dir: Path, pages_dir: Path, page_sou
     config_evidence = {
         "backend": ocr_config.get("backend") if isinstance(ocr_config, Mapping) else None,
         "secondary_enabled": secondary.get("enabled") if isinstance(secondary, Mapping) else None,
-        "secondary_backend": secondary.get("backend") if isinstance(secondary, Mapping) else None,
+        "secondary_backend": (
+            secondary.get("backend") if isinstance(secondary, Mapping) and secondary.get("enabled") else None
+        ),
     }
     fingerprint_payload = {"pages": pages, "outline_sha256": outline, "pdf_sha256": pdf_sha,
                            "page_source_kind": page_source_kind,

@@ -9,6 +9,19 @@ title: "Your Book Title"
 input_pdf: "input/your_book.pdf"
 author: "Author Name"
 
+# 主用本机 DeepSeek-OCR 时取消下方注释。ocr 整段覆盖公共默认。
+# 双 OCR 请从 config.base.yaml 复制整个 ocr 段，设置 secondary.enabled: true。
+# 详见 docs/deepseek-ocr.md。请勿把服务密钥填入 YAML。
+# ocr:
+#   backend: deepseek
+#   secondary: {enabled: false}
+#   backends:
+#     deepseek:
+#       base_url: http://127.0.0.1:8000/v1
+#       model: deepseek-ai/DeepSeek-OCR
+#       max_workers: 1
+#       # api_key_env: DEEPSEEK_OCR_API_KEY
+
 # Optional language-neutral PDF -> EPUB conversion. With this mode, entity
 # extraction, translated TOC, and translation-only readiness gates are skipped;
 # the validated original-language Markdown is packaged directly. The polish

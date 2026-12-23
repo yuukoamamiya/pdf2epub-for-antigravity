@@ -12,9 +12,11 @@ def test_registry_exposes_all_page_ocr_backends():
     assert set(supported_backends()) == {
         "vllm",
         "chandra",
+        "deepseek",
     }
     assert get_backend_spec("vllm").chunk_processor is not None
     assert get_backend_spec("chandra").native_page_processor is not None
+    assert get_backend_spec(" DeepSeek ").native_page_processor is not None
 
 
 def test_removed_image_backends_are_rejected():

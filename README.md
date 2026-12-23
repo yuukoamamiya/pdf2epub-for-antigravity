@@ -52,8 +52,11 @@ note pool，因此不需要为了注释作用域把目录拍平。
   ```
 
 - 把要处理的书放到 `input/`。不要把密钥写入配置文件。
-- PDF 默认使用 Chandra 进行视觉 OCR。项目包含客户端依赖，但你还需要配置可用的 OCR 服务地址和凭据；
-  按需选用其他已支持的 OCR 服务。EPUB 翻译不需要配置 OCR。
+- PDF 默认使用 Chandra。公共模板已将 DeepSeek-OCR 设为可选的第二引擎，默认关闭。
+  若只用 DeepSeek，取消 [PDF 模板](config.yaml.example) 中 `ocr` 示例的注释，填入自己的服务地址和模型名。
+  默认连接本机 `http://127.0.0.1:8000/v1`。项目只安装客户端，模型服务需另行准备。
+  [DeepSeek-OCR 配置指南](docs/deepseek-ocr.md) 提供单引擎、双 OCR 交叉复核和本机部署示例。
+  EPUB 翻译不需要 OCR。
 
 ### 选择配置
 
