@@ -29,7 +29,7 @@ from pdf2epub.workflow_stages import (
 )
 from pdf2epub.refine.pdf_evidence import is_native_text_source
 from pdf2epub.utils.paths import book_output_dir
-from pdf2epub.utils.input_paths import resolve_book_input_path
+from pdf2epub.utils.input_paths import ebook_sources, resolve_book_input_path, same_file_path
 
 
 STATUS_SCHEMA_VERSION = 4
@@ -594,11 +594,20 @@ def _package_stage(
         receipt = {}
     builds = receipt.get("builds") if isinstance(receipt, Mapping) else None
     builds = builds if isinstance(builds, Mapping) else {}
+    ebook = any(kind in {"html-translated", "novel-translated"} for kind in kinds)
+    if ebook:
+        sources = ebook_sources(output_dir, config or {}, config_path)
+        epub_files = [p for p in epub_files if not any(same_file_path(p, src) for src in sources)]
     target_states: list[dict[str, Any]] = []
     for kind in kinds:
         entry = builds.get(kind)
         relative = str(entry.get("epub") or "") if isinstance(entry, Mapping) else ""
         state, detail = receipt_status(output_dir, kind, config=config, config_path=config_path)
+        if ebook and state == "current":
+            external = entry.get("external_epub_path")
+            artifact = Path(external) if isinstance(external, str) and external.strip() else output_dir / relative
+            if any(same_file_path(artifact, src) for src in sources):
+                state, detail = "stale", "build receipt points to a source EPUB"
         if state == "missing":
             # A receiptless directory may contain old EPUBs, but their language
             # cannot be inferred from names. A receipt that omits this kind is
@@ -627,9 +636,9 @@ def _package_stage(
     elif "pending" in statuses:
         aggregate = "pending"
     elif "legacy" in statuses:
-        # Preserve the historic pass behavior for receiptless artifacts while
-        # making clear that no output language/target can be established.
-        aggregate = "passed"
+        # Preserve the existing PDF compatibility path. Imported books need
+        # a receipt to distinguish a translated artifact from a source copy.
+        aggregate = "stale" if ebook else "passed"
     else:
         aggregate = "passed"
     summary = "; ".join(
@@ -639,7 +648,7 @@ def _package_stage(
         for item in target_states
     ) or "no package target is required"
     if "legacy" in statuses:
-        summary = "legacy artifact accepted without a build receipt; target attribution unknown; " + summary
+        summary = "legacy artifact without a build receipt; target attribution unknown; " + summary
     record = _status_record("package", command, aggregate, summary)
     record["targets"] = target_states
     return record
@@ -670,14 +679,62 @@ def _apply_metadata_outcome_to_stage(output_dir: Path, kind: str, mode: str, sta
     return "skipped", "metadata was not applied for this package build; original package metadata was preserved"
 
 
+def _ebook_currency(root: Path, config, config_path, *, novel: bool) -> tuple[bool, bool, bool]:
+    """Read current source, target presence and validation separately, without writing checkpoints."""
+    task = "translate-novel" if novel else "translate-html"
+    manifest = _read_json(root / ("novel_subagent_manifest.json" if novel else "translate-html_subagent_manifest.json"))
+    report = _read_json(root / f"{task}_validation.json")
+    source = root / ("novel_units" if novel else "compressed_units")
+    target = root / ("translated_novel" if novel else "translated_compressed")
+    names = manifest.get("files")
+    suffix = ".txt" if novel else ".md"
+    if (not isinstance(names, list) or not names or manifest.get("task") != task
+            or not all(isinstance(n, str) and Path(n).name == n and n.endswith(suffix) for n in names)
+            or len(set(names)) != len(names)):
+        return False, False, False
+    try:
+        input_hash = sha256_file(root / "input.epub")
+        if config.get("input_epub"):
+            original = resolve_book_input_path(config_value=config["input_epub"], config_path=config_path)
+            if original.suffix.lower() == ".epub" and sha256_file(original) != input_hash:
+                return False, False, False
+        if manifest.get("input_epub_sha256") != input_hash:
+            return False, False, False
+        if novel:
+            from .novel import _novel_content_source_names
+            active = _novel_content_source_names(source)
+        else:
+            from pdf2epub.html_translation.unit_files import HTMLUnitStore, HTMLUnitWorkspace
+            store = HTMLUnitStore(HTMLUnitWorkspace(source, target, root / "final_xhtml"))
+            active = set(store.declared_translation_files(check_targets=True))
+        if active != set(names):
+            return False, False, False
+        sources = {name: sha256_file(source / name) for name in names}
+        if manifest.get("source_sha256") != sources:
+            return False, False, False
+    except (ValueError, OSError):
+        return False, False, False
+    if not all((target / name).is_file() for name in names):
+        return True, False, False
+    if novel and {p.name for p in _file_list(target, ".txt")} != set(names):
+        return True, False, False
+    targets = {name: _source_sha256(target / name) for name in names}
+    current = (
+        all(targets.values())
+        and report.get("task") == task and report.get("all_passed") is True
+        and (novel or report.get("scope") == "book")
+        and report.get("source_sha256") == sources
+        and report.get("target_sha256") == targets
+        and (root / "translated_metadata.json").is_file()
+    )
+    return True, True, current
+
+
 _HTML_STAGE_BY_KEY = {stage.key: stage for stage in HTML_WORKFLOW_STAGES}
 
 
 def _html_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path | None = None) -> list[dict[str, Any]]:
-    compressed = output_dir / "compressed_units"
-    prepared = compressed.is_dir() and bool(_file_list(compressed)) and (
-        output_dir / "translate-html_subagent_manifest.json"
-    ).is_file()
+    prepared, present, validated = _ebook_currency(output_dir, config, config_path, novel=False)
     stages = [
         _status_record(
             "html-prepare",
@@ -688,17 +745,14 @@ def _html_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path 
             else "run html-prepare",
         )
     ]
-    validation = _read_json(output_dir / "translate-html_validation.json")
-    validated = validation.get("all_passed") is True
     stages.extend(
         [
             _status_record(
                 "translate-html",
-                _HTML_STAGE_BY_KEY["translate-html"].command,
+                "html-validate" if present else _HTML_STAGE_BY_KEY["translate-html"].command,
                 "passed" if validated else "pending",
-                "translated HTML checkpoint is valid"
-                if validated
-                else "have the Subagent write translated_compressed units",
+                "validated HTML units are current" if validated else
+                "revalidate translated HTML units" if present else "complete missing translated_compressed units",
             ),
             _status_record(
                 "html-validate",
@@ -745,11 +799,12 @@ def _html_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path 
 
 
 def _novel_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path) -> list[dict[str, Any]]:
-    validation = _read_json(output_dir / "translate-novel_validation.json")
-    translated = validation.get("all_passed") is True
+    prepared, present, translated = _ebook_currency(output_dir, config, config_path, novel=True)
     stages = [
-        _status_record("translate-novel", "translate-novel", "passed" if translated else "pending",
-                       "validated novel units are current" if translated else "run translate-novel and translate-novel-validate"),
+        _status_record("translate-novel", "translate-novel-validate" if present else "translate-novel",
+                       "passed" if translated else "pending",
+                       "validated novel units are current" if translated else "revalidate novel translations" if present else
+                       "complete missing novel translations" if prepared else "run translate-novel"),
         _status_record("translate-novel-validate", "translate-novel-validate", "passed" if translated else "pending",
                        "novel translation validation passed" if translated else "run translate-novel-validate"),
     ]
@@ -1152,7 +1207,7 @@ def build_status(config_path: str | Path = "config.yaml") -> dict[str, Any]:
                 "no delivered EPUB artifact is tracked for this pipeline yet",
             ),
         ]
-    elif input_type == "epub":
+    elif policy.kind == "html" or input_type == "epub":
         stages = _html_stages(output_dir, config, path)
     else:
         stages = _pdf_stages(output_dir, path, config, input_path)

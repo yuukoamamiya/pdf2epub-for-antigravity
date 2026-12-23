@@ -785,3 +785,52 @@ def test_build_html_epub_command_forwards_resolved_config_path(tmp_path: Path, m
     )
     assert build_html_epub_command(args) == 0
     assert captured["config_path"] == cfg.resolve()
+
+
+@pytest.mark.parametrize("novel", [False, True])
+def test_ebook_status_requires_current_units_and_attributed_artifact(tmp_path, monkeypatch, novel):
+    from pdf2epub.build_receipt import write_build_receipt
+    from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "output/Book"
+    src = root / ("novel_units" if novel else "compressed_units")
+    tgt = root / ("translated_novel" if novel else "translated_compressed")
+    src.mkdir(parents=True)
+    tgt.mkdir()
+    pipeline = "novel" if novel else "html"
+    task = f"translate-{pipeline}"
+    kind = f"{pipeline}-translated"
+    name = "a.txt" if novel else "a.md"
+    cfg = tmp_path / "book.yaml"
+    original = root / "original.epub"
+    original.write_bytes(b"original")
+    (root / "input.epub").write_bytes(original.read_bytes())
+    atomic_write_json(cfg, {"title": "Book", "input_epub": str(original), "pipeline": pipeline,
+                            "metadata_enrichment": {"mode": "disabled"}})
+    (src / name).write_text("source", encoding="utf-8")
+    (tgt / name).write_text("target", encoding="utf-8")
+    if not novel:
+        atomic_write_json(src / "a.mapping.json", {"original_extension": ".xhtml"})
+    snapshot = {"task": task, "source_sha256": {name: sha256_file(src / name)},
+                "source_language": "English", "target_language": "Chinese",
+                "input_epub_sha256": sha256_file(original)}
+    atomic_write_json(root / ("novel_subagent_manifest.json" if novel else "translate-html_subagent_manifest.json"),
+                      {**snapshot, "files": [name]})
+    atomic_write_json(root / f"{task}_validation.json", {**snapshot, "scope": "book", "all_passed": True,
+                                                        "target_sha256": {name: sha256_file(tgt / name)}})
+    atomic_write_json(root / "translated_metadata.json", {})
+    assert build_status(cfg)["next_command"].endswith(f"build-{pipeline}-epub")
+    artifact = root / "old.epub"
+    artifact.write_bytes(b"translated")
+    assert not build_status(cfg)["stages"][-1]["current"]
+    write_build_receipt(root, original, kind=kind)
+    assert not build_status(cfg)["stages"][-1]["current"]
+    write_build_receipt(root, artifact, kind=kind)
+    assert build_status(cfg)["stages"][-1]["current"]
+    (tgt / name).write_text("changed", encoding="utf-8")
+    status = build_status(cfg)
+    assert not status["stages"][-1]["current"]
+    assert status["next_command"].endswith("translate-novel-validate" if novel else "html-validate")
+    (src / name).write_text("replaced", encoding="utf-8")
+    assert not build_status(cfg)["stages"][0]["current"]

@@ -528,6 +528,9 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
     review.execute("prepare")
     review.execute("run")
     assert review.execute("validate")["current"]
+    from pdf2epub.commands.diagnostics import build_status
+
+    assert build_status(config)["next_command"].endswith("build-html-epub")
     for protected in (source, root / "input.epub", root / "original.epub"):
         original = protected.read_bytes() if protected.exists() else None
         assert run("build-html-epub", "-o", str(protected.relative_to(tmp_path))) == 1
@@ -537,6 +540,7 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
     with zipfile.ZipFile(output) as archive:
         chapter = archive.read("OEBPS/A/chapter.xhtml").decode()
         assert chapter.index("甲") < chapter.index("乙")
+    assert build_status(config)["stages"][-1]["current"]
     prior = output.read_bytes()
     stem = unit_id_for_package_path("OEBPS/A/chapter.xhtml")
     assert (tgt / f"{stem}.part2.md").exists()
