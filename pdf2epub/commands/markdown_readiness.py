@@ -16,7 +16,7 @@ from pdf2epub.entity_context import entity_context_is_current
 from pdf2epub.entity_snapshot import entity_languages
 from pdf2epub.ocr_correction import ocr_correction_is_current, select_refinement_pages
 from pdf2epub.ocr_review_selection import manual_review_selection_state
-from pdf2epub.ocr_progress import assess_progress
+from .sources import assess_book_ocr
 from pdf2epub.pipeline_policy import PDF_PIPELINE_KINDS, PipelinePolicy
 from pdf2epub.workflow_stages import workflow_stages_for
 from pdf2epub.refine.pdf_evidence import is_native_text_source
@@ -53,25 +53,11 @@ def _record_ocr_readiness(
     output_dir: Path,
     config: Mapping[str, Any],
     policy: PipelinePolicy,
+    config_path: Path,
 ) -> dict:
     """Record the OCR, anomaly, correction and page-selection gates."""
     raw_pages_dir = output_dir / "pages"
-    probe_path = output_dir / "pdf_text_probe.json"
-    expected_total_pages = None
-    expected_source_sha256 = None
-    if probe_path.is_file():
-        try:
-            probe = json.loads(probe_path.read_text(encoding="utf-8"))
-            expected_total_pages = probe.get("page_count")
-            expected_source_sha256 = probe.get("source_sha256")
-        except (OSError, json.JSONDecodeError, AttributeError):
-            pass
-    ocr_report = assess_progress(
-        raw_pages_dir,
-        expected_total_pages=expected_total_pages,
-        expected_source_sha256=expected_source_sha256,
-        require_sidecars=True,
-    )
+    ocr_report = assess_book_ocr(output_dir, config, config_path)
     available = ocr_report["available_pages"]
     page_ready = ocr_report["ready"]
     record(
@@ -401,7 +387,7 @@ def run_readiness_check(
         return report
 
     ocr_state = _record_ocr_readiness(
-        record, output_dir=output_dir, config=config, policy=policy
+        record, output_dir=output_dir, config=config, policy=policy, config_path=Path(config_path)
     )
     available = ocr_state["available"]
     pages_dir = ocr_state["pages_dir"]

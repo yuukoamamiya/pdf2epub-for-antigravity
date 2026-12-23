@@ -11,6 +11,7 @@ from loguru import logger
 
 from pdf2epub.commands.runtime import load_book_context
 from pdf2epub.commands.sources import (
+    current_pdf_digest,
     _resolve_pdf_markdown_source,
     _resolve_pdf_polish_source,
 )
@@ -204,8 +205,9 @@ def build_epub_command(args):
 
     # V2 architecture stores Subagent results in validated/ subdirectories.
     try:
+        current_pdf_digest(output_dir, config, context.config_path)
         source_dir, source_stage = _resolve_pdf_markdown_source(output_dir, config)
-    except ValueError as exc:
+    except (OSError, ValueError) as exc:
         logger.error(str(exc))
         return 1
     polish_input_dir, _ = _resolve_pdf_polish_source(output_dir, config)

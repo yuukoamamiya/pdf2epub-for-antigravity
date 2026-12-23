@@ -1502,7 +1502,7 @@ def build_epub(config: BuildEpubConfig) -> Path:
         kind=PDF_TRANSLATED if config.translated else PDF_SOURCE,
         proofreading=config.translated and bool(((config.config or {}).get("proofreading") or {}).get("enabled")),
         metadata_plan=getattr(config, "enrichment_applied_plan", enrichment_plan),
-        metadata_outcome=getattr(config, "enrichment_outcome", {"status": "applied", "requested_fields": list(enrichment_plan.get("verified_fields", []))}),
+        metadata_outcome=config.enrichment_outcome,
     )
     return epub_path
 

@@ -564,6 +564,19 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
         assert output.read_bytes() == prior
         path.write_bytes(prior_bytes)
         assert run("html-validate") == 0
+    original_metadata = (root / "translated_metadata.json").read_bytes()
+    atomic_write_json(root / "translated_metadata.json", {**md, "translated_title": "变更"})
+    assert not build_status(config)["stages"][1]["current"]
+    (root / "translated_metadata.json").write_bytes(original_metadata)
+    assert build_status(config)["stages"][-1]["current"]
+    cfg["translation"]["target_language"] = "French"
+    atomic_write_json(config, cfg)
+    assert run("html-prepare", "--resume") == 0
+    assert load_json_object(manifest_path)["pending_files"]
+    assert not build_status(config)["stages"][1]["current"]
+    assert run("html-validate") == 1
+    assert run("html-prepare", "--resume", "--target-language", "Chinese") == 0
+    assert run("html-validate") == 0
     (tgt / f"{stem}.part0.md").write_text("旧", encoding="utf-8")
     assert run("build-html-epub", "-o", str(output)) == 1
     assert output.read_bytes() == prior

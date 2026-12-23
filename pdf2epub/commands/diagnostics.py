@@ -21,7 +21,7 @@ from pdf2epub.ocr_consensus import (
     secondary_ocr_enabled,
     secondary_backend_name,
 )
-from pdf2epub.ocr_progress import assess_progress
+from .sources import assess_book_ocr
 from pdf2epub.pipeline_policy import PipelinePolicy
 from pdf2epub.workflow_stages import (
     HTML_WORKFLOW_STAGES,
@@ -108,13 +108,7 @@ def _resolve_input(config: Mapping[str, Any], config_path: Path, output_dir: Pat
 def _pdf_ocr_status(output_dir: Path, input_path: Path, config: Mapping[str, Any]) -> tuple[str, str]:
     if not input_path.is_file():
         return "blocked", "input PDF is missing"
-    probe = _read_json(output_dir / "pdf_text_probe.json")
-    progress = assess_progress(
-        output_dir / "pages",
-        expected_total_pages=probe.get("page_count") or None,
-        expected_source_sha256=probe.get("source_sha256") or _source_sha256(input_path),
-        require_sidecars=False,
-    )
+    progress = assess_book_ocr(output_dir, config, input_path=input_path, require_sidecars=False)
     if progress["ready"]:
         from pdf2epub.ocr_consensus import primary_ocr_config_changed
 
@@ -706,10 +700,11 @@ def _ebook_currency(root: Path, config, config_path, *, novel: bool) -> tuple[bo
             active = _novel_content_source_names(source)
         else:
             from pdf2epub.html_translation.unit_files import (
-                HTMLUnitStore, HTMLUnitWorkspace, mapping_hashes, valid_html_manifest,
+                HTMLUnitStore, HTMLUnitWorkspace, html_receipt_matches, mapping_hashes, valid_html_manifest,
             )
             if not valid_html_manifest(manifest) or manifest["mapping_sha256"] != mapping_hashes(source):
                 return False, False, False
+            receipt_matches = html_receipt_matches(root, manifest, report)
             store = HTMLUnitStore(HTMLUnitWorkspace(source, target, root / "final_xhtml"))
             active = set(store.declared_translation_files(check_targets=True))
         if active != set(names):
@@ -729,7 +724,7 @@ def _ebook_currency(root: Path, config, config_path, *, novel: bool) -> tuple[bo
         and report.get("task") == task and report.get("all_passed") is True
         and (all(manifest.get(key) and report.get(key) == manifest[key]
                  for key in ("source_language", "target_language", "input_epub_sha256"))
-             if novel else report.get("scope") == "book" and report.get("mapping_sha256") == manifest["mapping_sha256"])
+             if novel else receipt_matches)
         and report.get("source_sha256") == sources
         and report.get("target_sha256") == targets
         and (root / "translated_metadata.json").is_file()

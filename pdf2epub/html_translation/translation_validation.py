@@ -17,7 +17,7 @@ from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
 from pdf2epub.workflow_contracts import LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
 from .validation import nonempty_lines, tag_mismatch_count
 from .metadata_validation import HTMLMetadataValidator, MetadataValidationWorkspace
-from .unit_files import HTMLUnitStore, HTMLUnitWorkspace, mapping_hashes, valid_html_manifest
+from .unit_files import HTMLUnitStore, HTMLUnitWorkspace, html_task_identity, mapping_hashes, valid_html_manifest
 
 
 HTML_FILE_VALIDATION_SCHEMA_VERSION = LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
@@ -393,6 +393,7 @@ class HTMLTranslationValidator:
                         valid_files.remove(name)
 
         if file_name is None:
+            identity = html_task_identity(self.output_dir, manifest)
             metadata_report = self.validate_translated_metadata()
             context_report = validate_translation_context(
                 self.output_dir,
@@ -468,6 +469,7 @@ class HTMLTranslationValidator:
         )
 
         return {
+            **(identity if file_name is None else {}),
             "schema_version": HTML_FILE_VALIDATION_SCHEMA_VERSION,
             "task": "translate-html",
             "scope": scope,

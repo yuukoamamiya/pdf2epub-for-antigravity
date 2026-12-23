@@ -1,6 +1,7 @@
 """Logical HTML translation unit inventory, split parts, and reconstructed records."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -36,6 +37,33 @@ def valid_html_manifest(manifest: dict) -> bool:
         and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
                 for v in manifest["source_sha256"].values())
         and isinstance(manifest.get("mapping_sha256"), dict) and bool(manifest["mapping_sha256"])
+    )
+
+
+def html_task_identity(root: Path, manifest: dict) -> dict:
+    """Snapshot only immutable validation inputs, excluding dispatch/progress fields."""
+    context = {key: manifest.get(key) for key in (
+        "context_files", "context_sha256", "unit_context_files", "unit_context_sha256",
+        "toc_heading_contexts", "file_roles", "file_role_sources", "skipped_context_files",
+    )}
+    digest = hashlib.sha256(json.dumps(context, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    return {
+        **{key: manifest.get(key) for key in ("source_language", "target_language", "input_epub_sha256")},
+        "translation_context_sha256": digest.hexdigest(),
+        "metadata_sha256": {
+            name: sha256_file(root / name) if (root / name).is_file() else None
+            for name in ("metadata_translation_source.json", "translated_metadata.json")
+        },
+    }
+
+
+def html_receipt_matches(root: Path, manifest: dict, report: dict) -> bool:
+    identity = html_task_identity(root, manifest)
+    return (
+        valid_html_manifest(manifest) and report.get("scope") == "book"
+        and report.get("mapping_sha256") == manifest["mapping_sha256"]
+        and all(identity["metadata_sha256"].values())
+        and all(report.get(k) == v for k, v in identity.items())
     )
 
 

@@ -10,29 +10,12 @@ from loguru import logger
 
 from pdf2epub.commands.runtime import load_book_context
 from pdf2epub.ocr_correction import select_refinement_pages
-from pdf2epub.ocr_progress import assess_progress
+from .sources import assess_book_ocr as _ocr_readiness
 
 
-def _ocr_readiness(output_dir):
-    """Read the current physical page status without creating a log."""
-    probe = {}
-    probe_path = output_dir / "pdf_text_probe.json"
-    if probe_path.is_file():
-        try:
-            probe = json.loads(probe_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            probe = {}
-    return assess_progress(
-        output_dir / "pages",
-        expected_total_pages=probe.get("page_count"),
-        expected_source_sha256=probe.get("source_sha256"),
-        require_sidecars=True,
-    )
-
-
-def _require_complete_ocr(output_dir) -> bool:
+def _require_complete_ocr(context) -> bool:
     """Stop structure work until the physical OCR page set is complete."""
-    report = _ocr_readiness(output_dir)
+    report = _ocr_readiness(context.output_dir, context.config, context.config_path)
     if report["ready"]:
         return True
     logger.error("OCR is incomplete; structure refinement is blocked")
@@ -68,7 +51,7 @@ def refine_prepare_command(args):
     config = context.config
     book_title = context.book_title
     output_dir = context.output_dir
-    if not _require_complete_ocr(output_dir):
+    if not _require_complete_ocr(context):
         return 1
     pages_dir, _page_source_kind = _select_refinement_pages(output_dir, config)
     if pages_dir is None:
@@ -119,7 +102,7 @@ def refine_validate_command(args):
         context = load_book_context(args, "refine-validate", init_logging=False)
         if context is None:
             raise ValueError("A valid PDF book configuration with a title is required")
-        readiness = _ocr_readiness(context.output_dir)
+        readiness = _ocr_readiness(context.output_dir, context.config, context.config_path)
         if not readiness["ready"]:
             result.record("inputs", readiness["errors"])
         else:
@@ -150,7 +133,7 @@ def refine_local_command(args):
     config = context.config
     book_title = context.book_title
     output_dir = context.output_dir
-    if not _require_complete_ocr(output_dir):
+    if not _require_complete_ocr(context):
         return 1
     pages_dir, _page_source_kind = _select_refinement_pages(output_dir, config)
     if pages_dir is None:
@@ -199,7 +182,7 @@ def illustration_prepare_command(args):
     context = load_book_context(args, "illustration-prepare")
     if context is None:
         return 1
-    if not _require_complete_ocr(context.output_dir):
+    if not _require_complete_ocr(context):
         return 1
     illustration_config = context.config.get("illustration", {})
     if not isinstance(illustration_config, dict):

@@ -121,8 +121,12 @@ def collect(root: Path, config: dict, config_path: Path | None, options: Options
     if html:
         from pdf2epub.html_translation.translation_validation import HTML_FILE_VALIDATION_SCHEMA_VERSION
 
+        from pdf2epub.html_translation.unit_files import html_receipt_matches, mapping_hashes
+
         if (
-            report.get("schema_version") != HTML_FILE_VALIDATION_SCHEMA_VERSION
+            not html_receipt_matches(root, manifest, report)
+            or manifest["mapping_sha256"] != mapping_hashes(inside(root, source))
+            or report.get("schema_version") != HTML_FILE_VALIDATION_SCHEMA_VERSION
             or sorted(report.get("declared_files", [])) != sorted(src)
             or manifest.get("input_epub_sha256") != sha256_file(inside(root, "input.epub"))
         ):

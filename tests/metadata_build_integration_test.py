@@ -44,7 +44,8 @@ def _source_epub(path: Path, version: str = "3.0") -> Path:
     return path
 
 
-def test_pdf_builder_consumes_verified_enrichment_without_changing_prose(tmp_path: Path):
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_pdf_builder_consumes_verified_enrichment_without_changing_prose(tmp_path: Path, monkeypatch, unavailable):
     output = tmp_path / "pdf-output"
     markdown = output / "polished_markdown"
     markdown.mkdir(parents=True)
@@ -56,12 +57,23 @@ def test_pdf_builder_consumes_verified_enrichment_without_changing_prose(tmp_pat
     (output / "toc_tree.json").write_text(json.dumps({"schema_version": TOC_TREE_SCHEMA_VERSION, "chapters": [{"node_id": "c1", "unit_id": "c1", "title": "Chapter", "level": 1, "binding_mode": "container_only", "file_path": "chapter_1.md", "part_files": ["chapter_1.md"], "children": []}]}), encoding="utf-8")
     config = {"pipeline": "pdf_conversion", "translation": {"target_language": "English"}, "footnotes": {"mode": "disabled"}, "metadata_enrichment": {"mode": "auto", "fields": ["description", "publishing", "authors"]}}
     _verified_metadata(output, config)
+    if unavailable:
+        def fail_resolution(*args, **kwargs):
+            raise ValueError("synthetic metadata failure")
+
+        monkeypatch.setattr("pdf2epub.metadata_enrichment.service.resolve_enrichment", fail_resolution)
     prose_hash = prose.read_bytes()
     epub = build_epub(BuildEpubConfig("Integration Book", output, markdown, output / "toc_tree.json", config=config))
     assert prose.read_bytes() == prose_hash
     with zipfile.ZipFile(epub) as archive:
         opf = archive.read("content.opf").decode("utf-8")
         body = archive.read("text/chapter_1.html").decode("utf-8")
+    if unavailable:
+        entry = json.loads((output / "epub_build_receipt.json").read_text(encoding="utf8"))["builds"][PDF_SOURCE]
+        assert entry["metadata_enrichment_outcome"]["status"] == "fallback"
+        assert "Reviewed description" not in opf and "A paragraph whose bytes must stay fixed" in body
+        assert receipt_status(output, PDF_SOURCE, config=config)[0] == "current"
+        return
     assert "Reviewed description" in opf and "Example Press" in opf and "2001" in opf
     assert "Ada Writer" in opf and "A paragraph whose bytes must stay fixed" in body
     assert receipt_status(output, PDF_SOURCE, config=config)[0] == "current"

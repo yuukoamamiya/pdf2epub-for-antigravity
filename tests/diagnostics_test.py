@@ -125,6 +125,23 @@ def test_status_reports_complete_ocr_but_missing_toc(tmp_path: Path, monkeypatch
     assert report["next_command"].endswith("refine-prepare")
 
 
+def test_replaced_pdf_invalidates_matching_old_probe_and_progress(tmp_path, monkeypatch):
+    from pdf2epub.commands.markdown_readiness import run_readiness_check
+    from pdf2epub.commands.refine import _ocr_readiness
+
+    test_status_reports_complete_ocr_but_missing_toc(tmp_path, monkeypatch)
+    cfg = tmp_path / "config.yaml"
+    root = tmp_path / "output/Diagnostics Book"
+    (root / "pages/page_001.ocr.json").write_text('{"page_number": 1}', encoding="utf8")
+    (tmp_path / "input/book.pdf").write_bytes(b"replacement")
+    status = build_status(cfg)
+    assert not status["stages"][0]["current"]
+    assert not status["stages"][1]["reachable"]
+    config, _ = _read_config(cfg)
+    assert not _ocr_readiness(root, config, cfg)["ready"]
+    assert not run_readiness_check(str(cfg), stage="structure")["checks"]["ocr_pages"]["ready"]
+
+
 def test_conversion_status_skips_translation_stages(tmp_path: Path, monkeypatch):
     config_path = _config(tmp_path, pipeline="epub_conversion")
     monkeypatch.chdir(tmp_path)
@@ -820,9 +837,13 @@ def test_ebook_status_requires_current_units_and_attributed_artifact(tmp_path, m
         snapshot.update(schema_version=1, mapping_sha256=mapping_hashes(src))
     atomic_write_json(root / ("novel_subagent_manifest.json" if novel else "translate-html_subagent_manifest.json"),
                       {**snapshot, "files": [name]})
+    atomic_write_json(root / "translated_metadata.json", {})
+    if not novel:
+        from pdf2epub.html_translation.unit_files import html_task_identity
+        atomic_write_json(root / "metadata_translation_source.json", {})
+        snapshot.update(html_task_identity(root, snapshot))
     atomic_write_json(root / f"{task}_validation.json", {**snapshot, "scope": "book", "all_passed": True,
                                                         "target_sha256": {name: sha256_file(tgt / name)}})
-    atomic_write_json(root / "translated_metadata.json", {})
     assert build_status(cfg)["next_command"].endswith(f"build-{pipeline}-epub")
     artifact = root / "old.epub"
     artifact.write_bytes(b"translated")

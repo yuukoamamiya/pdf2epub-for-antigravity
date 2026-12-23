@@ -71,6 +71,53 @@ def validate_pdf_source(
     return digest
 
 
+def current_pdf_digest(output_dir, config, config_path=None, *, input_path=None):
+    """Compare actual PDF bytes with every recorded identity before reuse."""
+    from pdf2epub.utils.input_paths import resolve_book_input_path
+
+    configured = config.get("input_pdf") or config.get("input")
+    if input_path is None and not configured:
+        # Reuse is scoped to this book. Never infer a replacement from unrelated
+        # PDFs that happen to be in the global input directory.
+        input_path = output_dir / "input_original.pdf"
+    if input_path is None:
+        input_path = resolve_book_input_path(
+            config_value=configured, config_path=config_path, output_dir=output_dir,
+            extensions=(".pdf",), output_names=("input_original.pdf", "input.pdf"),
+        )
+    if not input_path.is_file():
+        if configured:
+            raise ValueError(f"Input PDF is missing: {input_path}")
+        return None  # Historical workspaces may have only page evidence.
+    digest = sha256_file(input_path)
+    recorded = _recorded_source_digests(output_dir, input_path)
+    if any(previous != digest for previous in recorded.values()):
+        raise ValueError("Current PDF does not match recorded OCR source. Check the book input and workspace.")
+    return digest
+
+
+def assess_book_ocr(output_dir, config, config_path=None, *, input_path=None, require_sidecars=True):
+    """Use identical source evidence in status, readiness and refinement."""
+    from pdf2epub.ocr_progress import assess_progress
+
+    probe = _load_json_mapping(output_dir / "pdf_text_probe.json") or {}
+    error = None
+    try:
+        digest = current_pdf_digest(output_dir, config, config_path, input_path=input_path)
+    except (OSError, ValueError) as exc:
+        digest, error = None, str(exc)
+    report = assess_progress(
+        output_dir / "pages",
+        expected_total_pages=probe.get("page_count") or None,
+        expected_source_sha256=digest or probe.get("source_sha256"),
+        require_sidecars=require_sidecars,
+    )
+    if error:
+        report["ready"] = False
+        report["errors"].insert(0, error)
+    return report
+
+
 def _recorded_source_digests(output_dir: Path, candidate: Path) -> dict[str, str]:
     """Return the source hashes already attested inside ``output_dir``."""
     recorded: dict[str, str] = {}
