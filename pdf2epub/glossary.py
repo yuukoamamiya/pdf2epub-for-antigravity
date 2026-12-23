@@ -1304,6 +1304,16 @@ def validate_translation_context(
     if require_entities and entity_path is None and "translation_entities" not in skipped:
         errors.append("translation_entities context is required but was not attached")
     if entity_path is not None:
+        from .entity_snapshot import entity_languages
+        from .workflow_contracts import load_json_object
+
+        entity_manifest = load_json_object(root / "entity_subagent_manifest.json")
+        if entity_manifest.get("schema_version") == 2:
+            try:
+                if entity_languages(entity_manifest, config) != (source_language, target_language):
+                    errors.append("Entity and translation language pairs differ. Prepare translation again")
+            except ValueError as exc:
+                errors.append(str(exc))
         try:
             from pdf2epub.entity_extractor import validate_entities
 

@@ -13,6 +13,7 @@ from pdf2epub.commands.sources import (
     _resolve_pdf_markdown_source,
 )
 from pdf2epub.entity_context import entity_context_is_current
+from pdf2epub.entity_snapshot import entity_languages
 from pdf2epub.ocr_correction import ocr_correction_is_current, select_refinement_pages
 from pdf2epub.ocr_review_selection import manual_review_selection_state
 from pdf2epub.ocr_progress import assess_progress
@@ -23,7 +24,7 @@ from pdf2epub.utils.paths import book_output_dir
 from pdf2epub.utils.configuration import load_config
 from pdf2epub.utils.fingerprints import pages_fingerprint
 from pdf2epub.validation_receipts import validation_receipt_is_current
-from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+from pdf2epub.workflow_contracts import atomic_write_json, load_json_object, sha256_file
 from pdf2epub.refine.subagent_workflow import validate_toc_tree_data
 from pdf2epub.refine.footnote_options import footnote_mode_warnings
 
@@ -449,6 +450,7 @@ def run_readiness_check(
         record("dynamic_terminology", memory_ready, memory_detail)
 
     translation = config.get("translation", {}) or {}
+    languages = (policy.source_language, policy.target_language)
     book_level_gate = stage in _BOOK_LEVEL_STAGES
     if not book_level_gate:
         stage_label = (
@@ -460,16 +462,14 @@ def run_readiness_check(
     elif not policy.requires_translation:
         record("translation_entities", True, "not applicable for pipeline: epub_conversion")
     elif policy.requires_entities and not skip_entities:
-        entity_ready = (
-            False
-            if not footnote_status.get("current")
-            else entity_context_is_current(
-                output_dir,
-                source_dir,
-                policy.source_language,
-                policy.target_language,
-                policy.argument_map,
-            )
+        language_error = None
+        try:
+            languages = entity_languages(load_json_object(output_dir / "entity_subagent_manifest.json"), config)
+        except ValueError as exc:
+            language_error = str(exc)
+        entity_ready = bool(
+            not language_error and footnote_status.get("current")
+            and entity_context_is_current(output_dir, source_dir, *languages, policy.argument_map)
         )
         entity_validation_path = output_dir / "translation_entities_validation.json"
         if entity_validation_path.is_file():
@@ -489,7 +489,7 @@ def run_readiness_check(
                 else (
                     "not evaluated because footnote normalization is stale"
                     if not footnote_status.get("current")
-                    else "entity glossary is missing, unvalidated, or stale"
+                    else language_error or "entity glossary is missing, unvalidated, or stale"
                 )
             ),
             blocked_by=(
@@ -516,8 +516,8 @@ def run_readiness_check(
             bundle = load_selected_glossaries(
                 config,
                 output_dir,
-                policy.source_language or "English",
-                policy.target_language or "Chinese",
+                languages[0] or "English",
+                languages[1] or "Chinese",
                 Path(config_path),
             )
             glossary_ready = all(path.is_file() for path in bundle.context_files.values())

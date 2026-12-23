@@ -334,3 +334,48 @@ def test_novel_resume_requires_validated_bytes_and_language_pair(tmp_path, monke
         atomic_write_json(receipt, {k: v for k, v in report.items() if k != key})
         assert prepare()["pending_files"] == [name]
     assert target.read_text(encoding="utf-8") == "示例"
+
+
+def test_html_auto_detected_language_survives_entity_gate(tmp_path, monkeypatch):
+    from argparse import ArgumentParser
+    from pdf2epub.commands.registry import register_command_parsers
+    from pdf2epub.workflow_contracts import atomic_write_json, load_json_object
+    from pdf2epub.glossary import validate_translation_context
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("pdf2epub.commands.html.configure_logging", lambda *_: None)
+    monkeypatch.setattr("pdf2epub.commands.runtime.configure_logging", lambda *_: None)
+    original = tmp_path / "original.epub"
+    _write_epub(original, href="a.xhtml", members={"OEBPS/a.xhtml": b"<html><body><p>Test</p></body></html>"})
+    epub = tmp_path / "ja.epub"
+    with zipfile.ZipFile(original) as src, zipfile.ZipFile(epub, "w") as dst:
+        for name in src.namelist():
+            dst.writestr(name, src.read(name).replace(b">en<", b">ja<"))
+    config = tmp_path / "book.yaml"
+    cfg = {"title": "Trial", "pipeline": "html", "input_epub": str(epub),
+           "translation": {"argument_map": True}}
+    atomic_write_json(config, cfg)
+    root = tmp_path / "output/Trial"
+    parser = ArgumentParser()
+    register_command_parsers(parser.add_subparsers(dest="command"))
+
+    def run(*cmd):
+        args = parser.parse_args(cmd)
+        args.config = str(config)
+        return args.func(args)
+
+    assert run("html-prepare") == 0
+    data = load_json_object(root / "translation_entities.template.json")
+    assert data["metadata"]["source_language"] == "Japanese"
+    data["metadata"]["extraction_complete"] = True
+    data["argument_map"]["overview"] = "Sample"
+    for note in data["argument_map"]["units"].values():
+        note["thesis"] = "Sample"
+    atomic_write_json(root / "translation_entities.json", data)
+    assert run("extract-entities-validate") == 0
+    assert run("html-prepare", "--resume") == 0
+    manifest = "translate-html_subagent_manifest.json"
+    assert load_json_object(root / manifest)["source_language"] == "Japanese"
+    assert validate_translation_context(root, manifest, cfg)["valid"]
+    cfg["translation"]["source_language"] = "English"
+    assert not validate_translation_context(root, manifest, cfg)["valid"]

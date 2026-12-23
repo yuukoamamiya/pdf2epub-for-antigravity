@@ -32,6 +32,7 @@ from pdf2epub.pipeline_policy import PipelinePolicy
 from pdf2epub.utils.configuration import load_config
 from pdf2epub.workflow_contracts import (
     markdown_validation_schema_version,
+    load_json_object,
     atomic_write_json,
     sha256_file,
 )
@@ -455,10 +456,19 @@ def _prepare_pdf_markdown_task(args, task: str):
         return 1
     book_title = context.book_title
     output_dir = context.output_dir
-    source_language = getattr(args, "source_language", None) or policy.source_language or (
+    defaults = (policy.source_language, policy.target_language)
+    if task == "translate" and policy.requires_entities and not getattr(args, "skip_entities", False):
+        from pdf2epub.entity_snapshot import entity_languages
+
+        try:
+            defaults = entity_languages(load_json_object(output_dir / "entity_subagent_manifest.json"), config)
+        except ValueError as exc:
+            logger.error(str(exc))
+            return 1
+    source_language = getattr(args, "source_language", None) or defaults[0] or (
         "Original" if conversion_pipeline else "English"
     )
-    target_language = getattr(args, "target_language", None) or policy.target_language or (
+    target_language = getattr(args, "target_language", None) or defaults[1] or (
         "Original" if conversion_pipeline else "Chinese"
     )
     dynamic_snapshot_sha256 = None
@@ -724,19 +734,14 @@ def _validate_translation_entities(output_dir: Path, config: dict) -> dict:
     errors = []
     if expected_hash and expected_hash != actual_hash:
         errors.append("translation_entities.json changed after the translation task was prepared")
+    translation = config.get("translation", {}) or {}
+    source_language = manifest.get("source_language") or translation.get("source_language")
+    target_language = manifest.get("target_language") or translation.get("target_language")
     try:
         from pdf2epub.entity_extractor import validate_entities
 
         entity_data = json.loads(entity_path.read_text(encoding="utf-8"))
-        translation = config.get("translation", {}) or {}
-        errors.extend(
-            validate_entities(
-                entity_data,
-                config.get("title"),
-                translation.get("source_language"),
-                translation.get("target_language"),
-            )
-        )
+        errors.extend(validate_entities(entity_data, config.get("title"), source_language, target_language))
     except (OSError, json.JSONDecodeError) as exc:
         errors.append(f"invalid translation_entities.json: {exc}")
     try:
@@ -744,8 +749,8 @@ def _validate_translation_entities(output_dir: Path, config: dict) -> dict:
         current, detail = entity_context_status(
             output_dir,
             source_dir,
-            (config.get("translation", {}) or {}).get("source_language"),
-            (config.get("translation", {}) or {}).get("target_language"),
+            source_language,
+            target_language,
             translation.get("argument_map", False),
         )
         if not current:
@@ -797,8 +802,10 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
     config = context.config
     output_dir = context.output_dir
     policy = PipelinePolicy.from_config(config)
+    prepared = load_json_object(output_dir / "translate_subagent_manifest.json") if task == "translate" else {}
     target_language = (
         getattr(args, "target_language", None)
+        or prepared.get("target_language")
         or policy.target_language
         or "Chinese"
     )

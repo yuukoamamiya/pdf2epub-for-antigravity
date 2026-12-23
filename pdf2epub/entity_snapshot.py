@@ -33,6 +33,32 @@ def _load_accepted_entities(output_dir: Path, baseline: Mapping[str, Any]) -> di
     return _read_json(path)
 
 
+def configured_languages(config: Mapping[str, Any]) -> dict[str, str | None]:
+    """An omitted source language allows EPUB detection even when the policy defaults to English."""
+    translation = config.get("translation") or {}
+    return {key: translation.get(key) for key in ("source_language", "target_language")}
+
+
+def entity_languages(manifest: Mapping[str, Any], config: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """Keep the prepared CLI/detected pair unless the book language settings changed."""
+    if manifest.get("schema_version") != 2:
+        from .pipeline_policy import PipelinePolicy
+
+        policy = PipelinePolicy.from_config(config)
+        return policy.source_language, policy.target_language
+    configured = configured_languages(config)
+    previous = manifest.get("configured_languages", configured)
+    if not isinstance(previous, dict):
+        raise ValueError("Invalid language settings. Prepare entities again")
+    for key, setting in configured.items():
+        language = manifest.get(key)
+        if not isinstance(language, str) or not language.strip():
+            raise ValueError("Invalid prepared entity languages. Prepare entities again")
+        if setting != previous.get(key) and setting != language:
+            raise ValueError("Book language settings changed. Prepare entities again")
+    return manifest["source_language"], manifest["target_language"]
+
+
 def entity_context_status(
     output_dir: Path,
     source_dir: Path,

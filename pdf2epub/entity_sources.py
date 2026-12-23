@@ -188,6 +188,12 @@ def validate_entity_source_manifest(manifest: Mapping[str, Any], output_dir: Pat
         errors.append("entity source snapshot changed after extraction")
     if manifest.get("semantic_source_sha256") != semantic:
         errors.append("entity semantic source snapshot changed after extraction")
+    if manifest.get("schema_version", 1) == 2:
+        pair = (manifest.get("source_language"), manifest.get("target_language"))
+        if not all(isinstance(value, str) and value.strip() for value in pair) or manifest.get("snapshot_id") != _snapshot_id(
+            expected_dir, manifest.get("source_stage"), *pair, semantic
+        ):
+            errors.append("entity language or source snapshot changed after preparation")
     pending = manifest.get("pending_files", [])
     if not isinstance(pending, list) or manifest.get("assigned_files") != pending or not set(pending).issubset(names):
         errors.append("entity review assignment is invalid")

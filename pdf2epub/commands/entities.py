@@ -16,7 +16,7 @@ from pdf2epub.commands.sources import (
     _resolve_pdf_polish_source,
 )
 from pdf2epub.pipeline_policy import PipelinePolicy
-from pdf2epub.entity_snapshot import _load_accepted_entities
+from pdf2epub.entity_snapshot import _load_accepted_entities, entity_languages
 from pdf2epub.entity_context import (
     prepare_entity_subagent_task,
     record_completed_entity_snapshot,
@@ -124,11 +124,14 @@ def extract_entities_validate_command(args):
     merge_audit = {"restored": [], "reviewed_removals": [], "updated": []}
     manifest_path = entity_path.parent / "entity_subagent_manifest.json"
     manifest = None
+    languages = (policy.source_language, policy.target_language)
     if manifest_path.is_file():
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             source_dir = entity_path.parent / manifest.get("source_dir", "")
             errors.extend(validate_entity_source_manifest(manifest, entity_path.parent, source_dir))
+            if not errors:
+                languages = entity_languages(manifest, config)
             if manifest.get("schema_version", 1) >= 2:
                 if manifest.get("mode") == "legacy_reuse":
                     baseline_path = entity_path.parent / "entity_completed_snapshot.json"
@@ -174,7 +177,7 @@ def extract_entities_validate_command(args):
             errors.append("invalid entity_subagent_manifest.json")
     else:
         errors.append("entity_subagent_manifest.json is missing")
-    errors.extend(validate_entities(data, book_title, policy.source_language, policy.target_language))
+    errors.extend(validate_entities(data, book_title, *languages))
     if not errors and data != original_data:
         try:
             atomic_write_json(entity_path, data)

@@ -262,7 +262,7 @@ class HTMLTranslationValidator:
             for name in declared_names
         }
         special_role_groups: Dict[str, Dict[str, Any]] = {}
-        target_language = (
+        target_language = manifest.get("target_language") or (
             (getattr(self, "config", {}) or {}).get("translation", {}) or {}
         ).get("target_language", "Chinese")
 

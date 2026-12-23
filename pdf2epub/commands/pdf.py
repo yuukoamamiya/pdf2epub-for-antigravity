@@ -311,6 +311,12 @@ def build_epub_command(args):
     )
 
     source_language = policy.source_language or "English"
+    if build_translated:
+        from pdf2epub.workflow_contracts import load_json_object
+
+        prepared = load_json_object(output_dir / "translate_subagent_manifest.json")
+        source_language = prepared.get("source_language") or source_language
+        target_language = prepared.get("target_language") or target_language
     stages = []
     if build_english:
         safe_title = sanitize_filename(book_title)

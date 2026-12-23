@@ -221,16 +221,17 @@ def _entity_stage_status(output_dir: Path, config: Mapping[str, Any]) -> tuple[b
 
         source_dir, _ = _resolve_pdf_markdown_source(output_dir, dict(config))
         report = _read_json(output_dir / "translation_entities_validation.json")
-        current, reason = entity_context_status(
-            output_dir,
-            source_dir,
-            (config.get("translation") or {}).get("source_language", "English"),
-            (config.get("translation") or {}).get("target_language", "Chinese"),
-            (config.get("translation") or {}).get("argument_map", False),
-        )
+        from pdf2epub.entity_snapshot import entity_languages
+
+        manifest = _read_json(output_dir / "entity_subagent_manifest.json")
+        policy = PipelinePolicy.from_config(config)
+        try:
+            languages = entity_languages(manifest, config)
+        except ValueError as exc:
+            return False, str(exc)
+        current, reason = entity_context_status(output_dir, source_dir, *languages, policy.argument_map)
         if report.get("valid") is True and current:
             return True, "validated book terminology is current"
-        manifest = _read_json(output_dir / "entity_subagent_manifest.json")
         if manifest:
             if validate_entity_source_manifest(manifest, output_dir, source_dir):
                 return False, "entity source changed after preparation; rerun extract-entities to refresh the scoped change inventory"

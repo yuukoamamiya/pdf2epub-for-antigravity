@@ -18,7 +18,8 @@ from .entity_sources import (
 from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
 
 from .entity_snapshot import (
-    ENTITY_BASELINE_FILE, _load_accepted_entities, _read_json, entity_context_is_current, entity_context_status,
+    ENTITY_BASELINE_FILE, _load_accepted_entities, _read_json, configured_languages,
+    entity_context_is_current, entity_context_status,
 )
 
 
@@ -552,6 +553,7 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
     manifest = {
         "schema_version": 2, "workflow": "antigravity-subagent", "task": "extract-entities",
         "source_language": source_language, "target_language": target_language,
+        "configured_languages": configured_languages(config),
         "model": resolve_subagent_model(config, "extract-entities"), "source_dir": relative_source_dir,
         "source_stage": source_stage, "files": names, "excluded_files": excluded_names,
         "source_filter_version": ENTITY_SOURCE_FILTER_VERSION,

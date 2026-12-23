@@ -159,3 +159,57 @@ def test_enable_after_existing_entity_review(tmp_path, monkeypatch):
     assert not entity_context_is_current(tmp_path, source, "English", "Chinese", True)
     assert entities.extract_entities_validate_command(None) == 1
     assert prepare()["pending_files"] == ["a.md"]
+
+
+@pytest.mark.parametrize("stage", ["polished", "epub-compressed"])
+def test_entity_validation_honors_prepared_languages_and_detects_drift(tmp_path, monkeypatch, stage):
+    from pdf2epub.commands import diagnostics, markdown, sources
+
+    source = tmp_path / ("compressed_units" if stage == "epub-compressed" else "polished_markdown/validated")
+    source.mkdir(parents=True)
+    (source / "a.md").write_text("Sample", encoding="utf-8")
+    config = {"title": "Trial", "pipeline": "html" if stage == "epub-compressed" else "translation",
+              "translation": {"argument_map": True}}
+    context = SimpleNamespace(output_dir=tmp_path, config=config, book_title="Trial")
+    monkeypatch.setattr(entities, "load_book_context", lambda *_: context)
+    if stage == "polished":
+        cfg = tmp_path / "book.yaml"
+        atomic_write_json(cfg, config)
+        monkeypatch.setattr(entities, "book_output_dir", lambda _: tmp_path)
+        monkeypatch.setattr(entities, "_resolve_pdf_markdown_source", lambda *_: (source, stage))
+        monkeypatch.setattr(entities, "_resolve_pdf_polish_source", lambda *_: (source, stage))
+        monkeypatch.setattr(entities, "_polished_stage_is_current", lambda *a, **kw: True)
+        args = SimpleNamespace(config=str(cfg), input=None, source_lang="Japanese", target_lang="French")
+        assert entities.extract_entities_command(args) == 0
+    else:
+        prepare_entity_subagent_task(tmp_path, "Trial", source, stage, "Japanese", "French", config)
+    path = tmp_path / "entity_subagent_manifest.json"
+    manifest = read(path)
+    data = read(tmp_path / manifest["template_file"])
+    data["metadata"]["extraction_complete"] = True
+    data["argument_map"]["overview"] = "Sample"
+    data["argument_map"]["units"]["a.md"]["thesis"] = "Sample"
+    output = tmp_path / "translation_entities.json"
+    atomic_write_json(output, data)
+    assert entities.extract_entities_validate_command(None) == 0
+    assert entity_context_is_current(tmp_path, source, "Japanese", "French", True)
+    if stage == "polished":
+        for module in (markdown, sources):
+            monkeypatch.setattr(module, "_resolve_pdf_markdown_source", lambda *_: (source, stage))
+        assert diagnostics._entity_stage_status(tmp_path, config)[0]
+        atomic_write_json(tmp_path / "translate_subagent_manifest.json",
+                          {"source_language": "Japanese", "target_language": "French",
+                           "context_files": {"translation_entities": output.name},
+                           "context_sha256": {"translation_entities": sha256_file(output)}})
+        assert markdown._validate_translation_entities(tmp_path, config)["valid"]
+    baseline = (tmp_path / "entity_completed_snapshot.json").read_bytes()
+    for changed in ("German", "English"):
+        config["translation"]["source_language"] = changed
+        assert entities.extract_entities_validate_command(None) == 1
+        assert "language settings changed" in str(read(tmp_path / "translation_entities_validation.json")["errors"])
+    del config["translation"]["source_language"]
+    atomic_write_json(path, {**manifest, "source_language": "German"})
+    data["metadata"]["source_language"] = "German"
+    atomic_write_json(output, data)
+    assert entities.extract_entities_validate_command(None) == 1
+    assert (tmp_path / "entity_completed_snapshot.json").read_bytes() == baseline
