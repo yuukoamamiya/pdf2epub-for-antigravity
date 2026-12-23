@@ -121,7 +121,7 @@ def collect(root: Path, config: dict, config_path: Path | None, options: Options
     if html:
         from pdf2epub.html_translation.translation_validation import HTML_FILE_VALIDATION_SCHEMA_VERSION
 
-        from pdf2epub.html_translation.unit_files import html_receipt_matches, mapping_hashes
+        from pdf2epub.html_translation.validation_identity import html_receipt_matches, mapping_hashes
 
         if (
             not html_receipt_matches(root, manifest, report)

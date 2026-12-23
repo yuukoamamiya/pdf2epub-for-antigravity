@@ -251,7 +251,7 @@ def test_controlled_worker_carries_role_tag_and_dedicated_prompt(tmp_path):
 ])
 def test_controlled_units_reach_translate_cli(tmp_path, monkeypatch, kind, body):
     from argparse import ArgumentParser
-    from pdf2epub.commands import markdown
+    from pdf2epub.commands import markdown, markdown_source
     from pdf2epub.commands.registry import register_command_parsers
     from pdf2epub.commands.runtime import load_book_context
     from pdf2epub import toc_translation_workflow as toc
@@ -268,7 +268,7 @@ def test_controlled_units_reach_translate_cli(tmp_path, monkeypatch, kind, body)
     (src / name).write_text(body, encoding="utf-8")
     monkeypatch.setattr("pdf2epub.commands.runtime.configure_logging", lambda *_: None)
     monkeypatch.setattr(markdown, "run_readiness_check", lambda *a, **kw: {"ready": True})
-    monkeypatch.setattr(markdown, "_resolve_pdf_markdown_source", lambda *_: (src, "polished"))
+    monkeypatch.setattr(markdown_source, "_resolve_pdf_markdown_source", lambda *_: (src, "polished"))
     monkeypatch.setattr(markdown, "load_pdf_file_roles", lambda *_: {name: kind})
     monkeypatch.setattr(toc, "validate_toc_translation_subagent", lambda *_: {"valid": True})
     monkeypatch.setattr(toc, "build_toc_heading_contexts", lambda *a, **kw: {})

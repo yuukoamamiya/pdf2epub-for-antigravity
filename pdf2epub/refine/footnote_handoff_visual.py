@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from ..workflow_contracts import sha256_file
-from .footnote_handoff_recovery import _chapter_page_range
+from .footnote_recovery_evidence import _chapter_page_range
 from .footnote_matching import block_text_variants
 from .footnote_signals import _FURNITURE_LABEL_RE
 from .footnote_visual import ensure_visual_review_images

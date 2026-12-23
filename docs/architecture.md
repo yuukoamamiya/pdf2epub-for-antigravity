@@ -27,8 +27,13 @@
 
 `workflow_contract.py` 保存公开 CLI 清单，`workflow_contracts.py` 提供通用文件合同，
 包括原子写入、哈希、相对路径和 schema 判断。二者用途不同。
-`state_lock.py` 提供跨平台状态锁。文件列表和指纹复用 `utils/inventory.py`、
+`state_lock.py` 提供跨平台状态锁。HTML 单元校验和各类 EPUB 构建收据通过
+`locked_json_update` 在锁内读取、合并并原子写回，避免并发完成的任务互相覆盖。
+文件列表和指纹复用 `utils/inventory.py`、
 `utils/fingerprints.py` 等工具，命名与展示分开。
+
+只读诊断由 `commands/diagnostics.py` 组织。`diagnostic_stages.py` 计算阶段依赖和打包状态，
+`ebook_diagnostics.py` 检查 HTML 与轻小说的当前证据，`review_diagnostics.py` 汇总复核待办。
 
 ### 配置与能力
 
@@ -93,7 +98,10 @@ PDF 阶段排序以 `PDF_WORKFLOW_STAGES` 为准，条件阶段还取决于当�
 
 ### 页面身份、版面与纠错
 
-`commands/ocr.py` 和 `ocr_pages.py` 管理输入与执行。`ocr_backends.py` 及
+`commands/ocr.py` 和 `ocr_pages.py` 管理输入与执行。`commands/sources.py` 统一核对
+当前 PDF 字节和工作区记录。`ocr_resume.py` 检查逐页产物并恢复队列，
+`ocr_preflight.py` 预估次 OCR 耗时并检查预算。
+`ocr_backends.py` 及
 `ocr/backends/` 隔离后端，`ocr_options.py` 校验配置，密钥由 `local_credentials.py` 读取。
 新增后端检查注册、诊断、依赖、身份、侧车和恢复。部署细节见 [DeepSeek](deepseek-ocr.md)。
 
@@ -140,6 +148,8 @@ PDF 阶段排序以 `PDF_WORKFLOW_STAGES` 为准，条件阶段还取决于当�
 | 边界 | 关键模块 | 约束 |
 |---|---|---|
 | 候选与证据 | `footnote_page_scan.py`、`footnote_regions.py`、`footnote_continuation.py` | 页面扫描可提前，单元归属依赖实际 mapping |
+| 脚注恢复 | `footnote_handoff_recovery.py`、`footnote_recovery_evidence.py` | 依据原块证据重定位上次成功决定 |
+| 脚注候选补充 | `footnote_admission.py`、`footnote_supplemental.py` | 区分截断续块准入与补充任务绑定 |
 | 分片与复核 | `footnote_review_packet.py`、`footnote_shards.py`、`footnote_unit_contexts.py` | 只投影授权范围，邻页证据保留 |
 | 决定 | `footnote_effective_decisions.py`、`footnote_validation.py` | 绑定候选身份、来源、角色和覆盖决定 |
 | 应用 | `footnote_apply.py`、`footnote_edit_plan.py`、`footnote_versions.py` | 重算有效决定，按块定位，失败不认证 |
@@ -156,6 +166,8 @@ PDF 阶段排序以 `PDF_WORKFLOW_STAGES` 为准，条件阶段还取决于当�
 相邻上下文只影响实际投影覆盖的片，完整来源和清单仍须匹配。
 脚注只读提示变化不应自动推翻源与边界上下文都未变的已验润色稿。
 
+`endnote_normalization.py` 组织尾注规范化。`endnote_decisions.py` 解析复核决定，
+`endnote_references.py` 按作用域匹配和改写引用，`endnote_validation.py` 验证结果。
 `endnote_patterns.py` 共享上标、引用和围栏掩码。校验只需识别定义前缀，
 应用还要求行尾有内容，不能把两种正则强行合并。
 
@@ -167,7 +179,12 @@ PDF 阶段排序以 `PDF_WORKFLOW_STAGES` 为准，条件阶段还取决于当�
 索引歧义给源、目标行号和邻项，不自动改写。`special_unit_translation.py`
 仅为显式开启且可严格解析的受控单元提供局部映射。
 
-`build_epub.py` 选择原稿或译稿及其验证证据。`markdown_to_html.py` 与 `epub/`
+`commands/markdown.py` 编排润色和翻译。`markdown_source.py` 选择源和上下文，
+`markdown_checkpoints.py` 保存校验结果并同步清单进度。
+
+`build_epub.py` 选择原稿或译稿及其验证证据。`epub_structure.py` 组织章节和分片，
+`epub_rendering.py` 渲染正文、目录与脚注链接。
+`markdown_to_html.py` 与 `epub/`
 负责 XHTML、脚注和资源。公式优先 Unicode，复杂表达式经 `latex2mathml` 生成 MathML。
 `epub/endnote_build_validation.py` 等按来源与 occurrence 核验实际链接去向。
 仅验证 ZIP 能打开无法证明引用完整或导航正确。
@@ -202,15 +219,19 @@ PDF 阶段排序以 `PDF_WORKFLOW_STAGES` 为准，条件阶段还取决于当�
   单元身份来自完整成员路径。TOC 分支按解析后的目标匹配，一个文件归入第一次命中的分支，
   未覆盖文件有独立回退组。密集单元按完整行拆分，构建按原映射还原。
 - `translation_validation.py`、`metadata_validation.py` 和 `skeleton.py` 保护正文骨架、
-  元数据字段和复杂单元的受保护重试。验收同时锁定输入快照、完整源清单和源哈希。
+  元数据字段和复杂单元的受保护重试。单文件校验只读取对应映射与单元。
+- `validation_identity.py` 统一核对全书清单、重建映射、准备时的实际语言对、上下文与元数据。
+  状态和校对检查当前文件，构建在原子替换成品前再次核对源、译文和这些证据。
 - `reconstruction.py`、`package_navigation.py` 和 `builder.py` 恢复 XHTML、更新导航并重建包。
   清理旧派生 XHTML，防止残留章节混入。导航异常、EPUBCheck 和视觉回归分别报告。
 
 ### 轻小说和 TeX
 
 [小说](workflows/novel.md)使用 `commands/novel.py` 和 `html_translation/novel_extractor.py`，
-保护行文、图片标记与元数据。[TeX](workflows/tex.md)使用 `commands/tex.py` 和
+保护行文、图片标记与元数据。按完整 ZIP 成员路径替换章节，核对实际替换数。
+[TeX](workflows/tex.md)使用 `commands/tex.py` 和
 `tex_translation/`，将源快照身份、布局、编译结果与每个已验译文哈希分别绑定。
+编译失败保留 `last_success` 供恢复，只有相同上下文和匹配的目标字节可复用，失败稿不获认证。
 
 ## 测试映射
 

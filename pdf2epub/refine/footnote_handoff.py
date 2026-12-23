@@ -22,18 +22,22 @@ from .endnote_review import (
 )
 from .footnote_contracts import FOOTNOTE_PREPARE_SCHEMA_VERSION
 from .footnote_handoff_prompt import render_review_prompt as _render_review_prompt
+from .footnote_admission import (
+    _resolve_truncated_definitions,
+    admit_truncated_continuation_blocks as _admit_truncated_continuation_blocks_impl,
+)
 from .footnote_handoff_recovery import (
+    _load_explicit_part_page_ranges,  # noqa: F401
+    _restore_admitted_candidates,
+    _restore_successful_decision_addresses,
+)
+from .footnote_supplemental import (
     _add_supplemental_note_tasks,
     _admit_leading_superscripts,
     _annotate_review_attempts,
     _bind_heading_tasks,
     _bind_supplemental_candidates,
     _link_marker_candidates,
-    _load_explicit_part_page_ranges,  # noqa: F401
-    _resolve_truncated_definitions,
-    _restore_admitted_candidates,
-    _restore_successful_decision_addresses,
-    admit_truncated_continuation_blocks as _admit_truncated_continuation_blocks_impl,
 )
 from .footnote_handoff_visual import populate_visual_context as _populate_visual_context_impl
 from .footnote_matching import block_text_variants

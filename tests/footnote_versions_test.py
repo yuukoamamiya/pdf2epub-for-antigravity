@@ -74,7 +74,7 @@ def test_recovery_does_not_revert_manual_normalized_edit_without_running_marker(
 
 def test_polish_resume_command_recovery_runs_before_source_selection_and_dry_run_is_read_only(tmp_path: Path, monkeypatch):
     from types import SimpleNamespace
-    import pdf2epub.commands.markdown as markdown_command
+    from pdf2epub.commands import markdown_source
     from pdf2epub.pipeline_policy import PipelinePolicy
 
     normalized = tmp_path / "footnote_normalized"
@@ -94,10 +94,10 @@ def test_polish_resume_command_recovery_runs_before_source_selection_and_dry_run
         assert (output_dir / "footnote_normalized" / "chapter.md").read_text(encoding="utf-8") == "baseline\n"
         return output_dir / "footnote_normalized", "footnote_normalized"
 
-    monkeypatch.setattr(markdown_command, "_resolve_pdf_polish_source", select_after_recovery)
+    monkeypatch.setattr(markdown_source, "_resolve_pdf_polish_source", select_after_recovery)
     config = {"translation": {"source_language": "English", "target_language": "Chinese"}, "footnotes": {"mode": "disabled"}}
     args = SimpleNamespace(resume=True, dry_run=False, content_type="auto")
-    prepared = markdown_command._prepare_task_source(
+    prepared = markdown_source._prepare_task_source(
         args, "polish", config=config, policy=PipelinePolicy.from_config(config),
         output_dir=tmp_path, book_title="Synthetic", source_language="English",
         target_language="Chinese", footnote_mode="disabled", glossary_bundle=None,
@@ -108,8 +108,8 @@ def test_polish_resume_command_recovery_runs_before_source_selection_and_dry_run
     mark_apply_running(tmp_path, {"chapter.md": "partial again\n"}, version)
     atomic_write_text(target, "partial again\n")
     args.dry_run = True
-    monkeypatch.setattr(markdown_command, "_resolve_pdf_polish_source", lambda out, _cfg: (out / "footnote_normalized", "footnote_normalized"))
-    markdown_command._prepare_task_source(
+    monkeypatch.setattr(markdown_source, "_resolve_pdf_polish_source", lambda out, _cfg: (out / "footnote_normalized", "footnote_normalized"))
+    markdown_source._prepare_task_source(
         args, "polish", config=config, policy=PipelinePolicy.from_config(config),
         output_dir=tmp_path, book_title="Synthetic", source_language="English",
         target_language="Chinese", footnote_mode="disabled", glossary_bundle=None,
@@ -121,6 +121,7 @@ def test_polish_resume_command_recovery_runs_before_source_selection_and_dry_run
 def test_polish_cli_dry_run_is_read_only_and_resume_recovers_before_handoff(tmp_path: Path, monkeypatch):
     from types import SimpleNamespace
     import pdf2epub.commands.markdown as markdown_command
+    from pdf2epub.commands import markdown_source
 
     output = tmp_path / "book"
     normalized = output / "footnote_normalized"
@@ -144,7 +145,7 @@ def test_polish_cli_dry_run_is_read_only_and_resume_recovers_before_handoff(tmp_
     monkeypatch.setattr(markdown_command, "load_book_context", lambda *_args, **_kwargs: context)
     monkeypatch.setattr("pdf2epub.refine.footnote_unit_contexts.load_footnote_unit_contexts", lambda *_: {})
     monkeypatch.setattr("pdf2epub.refine.boundary_preview.load_boundary_preview", lambda *_: {})
-    monkeypatch.setattr(markdown_command, "_resolve_pdf_polish_source", lambda out, _cfg: (out / "footnote_normalized", "footnote_normalized"))
+    monkeypatch.setattr(markdown_source, "_resolve_pdf_polish_source", lambda out, _cfg: (out / "footnote_normalized", "footnote_normalized"))
     args = SimpleNamespace(config="unused.yaml", resume=True, dry_run=True, content_type="auto")
 
     assert markdown_command.polish_command(args) == 0
@@ -155,7 +156,7 @@ def test_polish_cli_dry_run_is_read_only_and_resume_recovers_before_handoff(tmp_
     def select_after_cli_recovery(out, _cfg):
         assert (out / "footnote_normalized" / "chapter.md").read_text(encoding="utf-8") == "baseline\n"
         return out / "footnote_normalized", "footnote_normalized"
-    monkeypatch.setattr(markdown_command, "_resolve_pdf_polish_source", select_after_cli_recovery)
+    monkeypatch.setattr(markdown_source, "_resolve_pdf_polish_source", select_after_cli_recovery)
     assert markdown_command.polish_command(args) == 0
     assert (output / "polish_subagent_manifest.json").is_file()
     assert target.read_text(encoding="utf-8") == "baseline\n"

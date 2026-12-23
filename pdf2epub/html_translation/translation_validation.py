@@ -19,9 +19,8 @@ from pdf2epub.workflow_contracts import sha256_file
 from pdf2epub.workflow_contracts import LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
 from .validation import nonempty_lines, tag_mismatch_count
 from .metadata_validation import HTMLMetadataValidator, MetadataValidationWorkspace
-from .unit_files import (
-    HTMLUnitStore, HTMLUnitWorkspace, html_task_identity, mapping_hashes, selected_mapping, valid_html_manifest,
-)
+from .unit_files import HTMLUnitStore, HTMLUnitWorkspace, selected_mapping
+from .validation_identity import html_task_identity, mapping_hashes, valid_context_inventory, valid_html_manifest
 
 
 HTML_FILE_VALIDATION_SCHEMA_VERSION = LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
@@ -418,11 +417,14 @@ class HTMLTranslationValidator:
         if file_name is None:
             identity = html_task_identity(self.output_dir, manifest)
             metadata_report = self.validate_translated_metadata()
-            context_report = validate_translation_context(
-                self.output_dir,
-                "translate-html_subagent_manifest.json",
-                getattr(self, "config", {}),
-            )
+            if valid_context_inventory(manifest):
+                context_report = validate_translation_context(
+                    self.output_dir,
+                    "translate-html_subagent_manifest.json",
+                    getattr(self, "config", {}),
+                )
+            else:
+                context_report = {"valid": False, "errors": ["Invalid HTML context file or hash inventory"]}
         else:
             metadata_report = {
                 "valid": True,

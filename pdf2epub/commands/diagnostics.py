@@ -15,33 +15,38 @@ from typing import Any, Mapping
 import yaml
 
 from pdf2epub.ocr.backends import supported_backends
-from pdf2epub.workflow_contracts import sha256_file
 from pdf2epub.ocr_consensus import (
     ocr_evidence_mode,
-    secondary_ocr_enabled,
     secondary_backend_name,
+    secondary_ocr_enabled,
 )
-from .sources import assess_book_ocr
 from pdf2epub.pipeline_policy import PipelinePolicy
-from pdf2epub.workflow_stages import (
-    HTML_WORKFLOW_STAGES,
-    workflow_stages_for,
-)
 from pdf2epub.refine.pdf_evidence import is_native_text_source
+from pdf2epub.utils.input_paths import resolve_book_input_path
 from pdf2epub.utils.paths import book_output_dir
-from pdf2epub.utils.input_paths import ebook_sources, resolve_book_input_path, same_file_path
+from pdf2epub.workflow_contracts import sha256_file
+from pdf2epub.workflow_stages import workflow_stages_for
 
+from .diagnostic_stages import (
+    _append_proofreading,
+    _apply_metadata_outcome_to_stage,
+    _apply_stage_blockers,
+    _file_list,
+    _metadata_enrichment_status,
+    _package_stage,
+    _read_json,
+    _source_sha256,
+    _status_record,
+)
+from .ebook_diagnostics import (
+    _html_stages,
+    _novel_stages,
+)
+from .review_diagnostics import _review_gates
+from .sources import assess_book_ocr
 
 STATUS_SCHEMA_VERSION = 4
 DOCTOR_SCHEMA_VERSION = 1
-
-
-def _read_json(path: Path) -> dict[str, Any]:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return {}
-    return value if isinstance(value, dict) else {}
 
 
 def _read_config(path: Path) -> tuple[dict[str, Any], list[str]]:
@@ -52,39 +57,6 @@ def _read_config(path: Path) -> tuple[dict[str, Any], list[str]]:
         return {}, [f"configuration file does not exist: {path}"]
     except (OSError, UnicodeError, yaml.YAMLError, ValueError) as exc:
         return {}, [f"configuration could not be read: {exc}"]
-
-
-def _status_record(
-    name: str,
-    command: str,
-    status: str,
-    detail: str,
-    *,
-    pending_files: list[str] | None = None,
-    blocked_by: list[str] | None = None,
-) -> dict[str, Any]:
-    record: dict[str, Any] = {
-        "name": name,
-        "command": command,
-        "status": status,
-        "detail": detail,
-    }
-    if pending_files:
-        record["pending_files"] = sorted(set(pending_files))
-    if blocked_by:
-        record["blocked_by"] = blocked_by
-    return record
-
-
-def _file_list(directory: Path, suffix: str = ".md") -> list[Path]:
-    return sorted(path for path in directory.glob(f"*{suffix}") if path.is_file())
-
-
-def _source_sha256(path: Path) -> str | None:
-    try:
-        return sha256_file(path)
-    except OSError:
-        return None
 
 
 def _resolve_input(config: Mapping[str, Any], config_path: Path, output_dir: Path) -> tuple[str, Path]:
@@ -210,8 +182,8 @@ def _current_polish(output_dir: Path, config: Mapping[str, Any]) -> bool:
 
 def _entity_stage_status(output_dir: Path, config: Mapping[str, Any]) -> tuple[bool, str]:
     try:
-        from pdf2epub.entity_context import entity_context_status, validate_entity_source_manifest
         from pdf2epub.commands.sources import _resolve_pdf_markdown_source
+        from pdf2epub.entity_context import entity_context_status, validate_entity_source_manifest
 
         source_dir, _ = _resolve_pdf_markdown_source(output_dir, dict(config))
         report = _read_json(output_dir / "translation_entities_validation.json")
@@ -263,33 +235,6 @@ def _current_translation(output_dir: Path, config_path: Path, config: Mapping[st
         )
     except (OSError, TypeError, ValueError):
         return False
-
-
-def _append_proofreading(stages, output_dir, config, config_path):
-    from pdf2epub.proofreading import Options
-    from pdf2epub.proofreading.service import Review
-
-    if not Options.read(config).enabled:
-        return
-    try:
-        summary = Review(output_dir, config, config_path).status()
-    except ValueError as exc:
-        summary = {"status": "blocked", "error": str(exc)}
-    state = summary["status"]
-    command = {
-        "pending": "proofread-run --resume",
-        "not_prepared": "proofread-prepare --resume",
-        "validation_required": "proofread-validate",
-    }.get(state, "proofread-status --json")
-    status = "passed" if state == "passed" else "blocked" if state in {
-        "blocked", "human_review_required", "revision_required"
-    } else "pending"
-    detail = summary.get("error", state)
-    if state in {"human_review_required", "revision_required"}:
-        detail += " - run proofread-validate --json and review the reported files"
-    record = _status_record("proofreading", command, status, detail, pending_files=summary.get("pending_files"))
-    record["review"] = summary
-    stages.append(record)
 
 
 def _pdf_stages(
@@ -568,535 +513,6 @@ def _boundary_preview_summary(output_dir: Path) -> dict[str, Any] | None:
             if isinstance(item, Mapping) and item.get("unit")
         }),
     }
-
-
-def _package_stage(
-    output_dir: Path,
-    epub_files: list[Path],
-    *,
-    command: str,
-    kinds: tuple[str, ...],
-    config: Mapping[str, Any] | None = None,
-    config_path: Path | None = None,
-) -> dict[str, Any]:
-    """Report every pipeline-required EPUB target against its own receipt."""
-    from pdf2epub.build_receipt import receipt_path, receipt_status
-
-    receipt_file = receipt_path(output_dir)
-    try:
-        receipt = json.loads(receipt_file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        receipt = {}
-    builds = receipt.get("builds") if isinstance(receipt, Mapping) else None
-    builds = builds if isinstance(builds, Mapping) else {}
-    ebook = any(kind in {"html-translated", "novel-translated"} for kind in kinds)
-    if ebook:
-        sources = ebook_sources(output_dir, config or {}, config_path)
-        epub_files = [p for p in epub_files if not any(same_file_path(p, src) for src in sources)]
-    target_states: list[dict[str, Any]] = []
-    for kind in kinds:
-        entry = builds.get(kind)
-        relative = str(entry.get("epub") or "") if isinstance(entry, Mapping) else ""
-        state, detail = receipt_status(output_dir, kind, config=config, config_path=config_path)
-        if ebook and state == "current":
-            external = entry.get("external_epub_path")
-            artifact = Path(external) if isinstance(external, str) and external.strip() else output_dir / relative
-            if any(same_file_path(artifact, src) for src in sources):
-                state, detail = "stale", "build receipt points to a source EPUB"
-        if state == "missing":
-            # A receiptless directory may contain old EPUBs, but their language
-            # cannot be inferred from names. A receipt that omits this kind is
-            # an explicitly missing target, not a legacy artifact.
-            if not receipt_file.exists() and epub_files:
-                state = "legacy"
-                detail = "legacy EPUB artifact(s) present; target attribution unknown"
-            else:
-                state = "pending"
-                detail = f"{kind} EPUB has no build receipt"
-        target_states.append({
-            "kind": kind,
-            "status": state,
-            "artifact": relative if relative else None,
-            "detail": detail,
-        })
-        outcome = entry.get("metadata_enrichment_outcome") if isinstance(entry, Mapping) else None
-        if isinstance(outcome, Mapping) and outcome.get("status") == "fallback":
-            target_states[-1]["detail"] += "; metadata enrichment failed safely and original package metadata was preserved"
-            if config and str((config.get("metadata_enrichment") or {}).get("mode", "auto")) == "required":
-                target_states[-1]["status"] = "stale"
-
-    statuses = [item["status"] for item in target_states]
-    if "stale" in statuses:
-        aggregate = "stale"
-    elif "pending" in statuses:
-        aggregate = "pending"
-    elif "legacy" in statuses:
-        # Preserve the existing PDF compatibility path. Imported books need
-        # a receipt to distinguish a translated artifact from a source copy.
-        aggregate = "stale" if ebook else "passed"
-    else:
-        aggregate = "passed"
-    summary = "; ".join(
-        f"{item['kind']}: {item['status']}"
-        + (f" ({item['artifact']})" if item["artifact"] else "")
-        + f"; {item['detail']}"
-        for item in target_states
-    ) or "no package target is required"
-    if "legacy" in statuses:
-        summary = "legacy artifact without a build receipt; target attribution unknown; " + summary
-    record = _status_record("package", command, aggregate, summary)
-    record["targets"] = target_states
-    return record
-
-
-def _metadata_enrichment_status(output_dir: Path, config: Mapping[str, Any], *, config_path: Path | None = None) -> dict[str, Any]:
-    try:
-        from pdf2epub.metadata_enrichment.service import enrichment_status
-        return enrichment_status(output_dir, config, config_path=config_path)
-    except (ImportError, OSError, TypeError, ValueError):
-        return {}
-
-
-def _metadata_build_outcome(output_dir: Path, kind: str) -> dict[str, Any]:
-    receipt = _read_json(output_dir / "epub_build_receipt.json")
-    builds = receipt.get("builds") if isinstance(receipt.get("builds"), Mapping) else {}
-    entry = builds.get(kind) if isinstance(builds, Mapping) else None
-    outcome = entry.get("metadata_enrichment_outcome") if isinstance(entry, Mapping) else None
-    return dict(outcome) if isinstance(outcome, Mapping) else {}
-
-
-def _apply_metadata_outcome_to_stage(output_dir: Path, kind: str, mode: str, state: str, detail: str) -> tuple[str, str]:
-    outcome = _metadata_build_outcome(output_dir, kind)
-    if outcome.get("status") != "fallback":
-        return state, detail
-    if mode == "required":
-        return "pending", "required metadata was not applied; rebuild after correcting metadata"
-    return "skipped", "metadata was not applied for this package build; original package metadata was preserved"
-
-
-def _ebook_currency(root: Path, config, config_path, *, novel: bool) -> tuple[bool, bool, bool]:
-    """Read current source, target presence and validation separately, without writing checkpoints."""
-    task = "translate-novel" if novel else "translate-html"
-    manifest = _read_json(root / ("novel_subagent_manifest.json" if novel else "translate-html_subagent_manifest.json"))
-    report = _read_json(root / f"{task}_validation.json")
-    source = root / ("novel_units" if novel else "compressed_units")
-    target = root / ("translated_novel" if novel else "translated_compressed")
-    names = manifest.get("files")
-    suffix = ".txt" if novel else ".md"
-    if (not isinstance(names, list) or not names or manifest.get("task") != task
-            or not all(isinstance(n, str) and Path(n).name == n and n.endswith(suffix) for n in names)
-            or len(set(names)) != len(names)):
-        return False, False, False
-    try:
-        input_hash = sha256_file(root / "input.epub")
-        if config.get("input_epub"):
-            original = resolve_book_input_path(config_value=config["input_epub"], config_path=config_path)
-            if original.suffix.lower() == ".epub" and sha256_file(original) != input_hash:
-                return False, False, False
-        if manifest.get("input_epub_sha256") != input_hash:
-            return False, False, False
-        if novel:
-            from .novel import _novel_content_source_names
-            active = _novel_content_source_names(source)
-        else:
-            from pdf2epub.html_translation.unit_files import (
-                HTMLUnitStore, HTMLUnitWorkspace, html_receipt_matches, mapping_hashes, valid_html_manifest,
-            )
-            if not valid_html_manifest(manifest) or manifest["mapping_sha256"] != mapping_hashes(source):
-                return False, False, False
-            receipt_matches = html_receipt_matches(root, manifest, report)
-            store = HTMLUnitStore(HTMLUnitWorkspace(source, target, root / "final_xhtml"))
-            active = set(store.declared_translation_files(check_targets=True))
-        if active != set(names):
-            return False, False, False
-        sources = {name: sha256_file(source / name) for name in names}
-        if manifest.get("source_sha256") != sources:
-            return False, False, False
-    except (ValueError, OSError):
-        return False, False, False
-    if not all((target / name).is_file() for name in names):
-        return True, False, False
-    if novel and {p.name for p in _file_list(target, ".txt")} != set(names):
-        return True, False, False
-    targets = {name: _source_sha256(target / name) for name in names}
-    current = (
-        all(targets.values())
-        and report.get("task") == task and report.get("all_passed") is True
-        and (all(manifest.get(key) and report.get(key) == manifest[key]
-                 for key in ("source_language", "target_language", "input_epub_sha256"))
-             if novel else receipt_matches)
-        and report.get("source_sha256") == sources
-        and report.get("target_sha256") == targets
-        and (root / "translated_metadata.json").is_file()
-    )
-    return True, True, current
-
-
-_HTML_STAGE_BY_KEY = {stage.key: stage for stage in HTML_WORKFLOW_STAGES}
-
-
-def _html_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path | None = None) -> list[dict[str, Any]]:
-    prepared, present, validated = _ebook_currency(output_dir, config, config_path, novel=False)
-    stages = [
-        _status_record(
-            "html-prepare",
-            _HTML_STAGE_BY_KEY["html-prepare"].command,
-            "passed" if prepared else "pending",
-            "compressed HTML units and hand-off are present"
-            if prepared
-            else "run html-prepare",
-        )
-    ]
-    stages.extend(
-        [
-            _status_record(
-                "translate-html",
-                "html-validate" if present else _HTML_STAGE_BY_KEY["translate-html"].command,
-                "passed" if validated else "pending",
-                "validated HTML units are current" if validated else
-                "revalidate translated HTML units" if present else "complete missing translated_compressed units",
-            ),
-            _status_record(
-                "html-validate",
-                _HTML_STAGE_BY_KEY["html-validate"].command,
-                "passed" if validated else "pending",
-                "all HTML units pass validation" if validated else "run html-validate",
-            ),
-        ]
-    )
-    _append_proofreading(stages, output_dir, config, config_path)
-    enrichment_status = _metadata_enrichment_status(output_dir, config, config_path=config_path)
-    if enrichment_status:
-        required = enrichment_status.get("mode") == "required"
-        ready = enrichment_status.get("required_complete") is True if required else (
-            enrichment_status.get("current") is True and not enrichment_status.get("errors")
-            and enrichment_status.get("state") in {"valid", "not_applicable"})
-        partial = enrichment_status.get("current") is True and enrichment_status.get("eligible") is True and any(
-            item.get("verified") for item in enrichment_status.get("fields", {}).values() if isinstance(item, Mapping)
-        )
-        meta_state = "passed" if ready or (not required and partial) else ("pending" if required else "skipped")
-        meta_detail = ("metadata decision is valid and current" if ready else
-                       "partial verified metadata will be applied; unresolved fields keep original values" if partial else
-                       "required metadata enrichment is not ready" if required else
-                       "optional metadata enrichment has no current verified fields; package keeps its values")
-        meta_state, meta_detail = _apply_metadata_outcome_to_stage(
-            output_dir, "html-translated", enrichment_status.get("mode", "auto"), meta_state, meta_detail
-        )
-        stages.extend([
-            _status_record("metadata-prepare", "metadata-prepare", meta_state, meta_detail),
-            _status_record("metadata-validate", "metadata-validate", meta_state, meta_detail),
-        ])
-    epub_files = [path for path in output_dir.glob("*.epub") if path.is_file()]
-    stages.append(
-        _package_stage(
-            output_dir,
-            epub_files,
-            command=_HTML_STAGE_BY_KEY["package"].command,
-            kinds=("html-translated",),
-            config=config,
-            config_path=config_path,
-        )
-    )
-    return _apply_stage_blockers(stages)
-
-
-def _novel_stages(output_dir: Path, config: Mapping[str, Any], config_path: Path) -> list[dict[str, Any]]:
-    prepared, present, translated = _ebook_currency(output_dir, config, config_path, novel=True)
-    stages = [
-        _status_record("translate-novel", "translate-novel-validate" if present else "translate-novel",
-                       "passed" if translated else "pending",
-                       "validated novel units are current" if translated else "revalidate novel translations" if present else
-                       "complete missing novel translations" if prepared else "run translate-novel"),
-        _status_record("translate-novel-validate", "translate-novel-validate", "passed" if translated else "pending",
-                       "novel translation validation passed" if translated else "run translate-novel-validate"),
-    ]
-    meta = _metadata_enrichment_status(output_dir, config, config_path=config_path)
-    if meta:
-        required = meta.get("mode") == "required"
-        ready = meta.get("required_complete") is True if required else (
-            meta.get("current") is True and not meta.get("errors")
-            and meta.get("state") in {"valid", "not_applicable"})
-        partial = meta.get("current") is True and meta.get("eligible") is True and any(
-            item.get("verified") for item in meta.get("fields", {}).values() if isinstance(item, Mapping)
-        )
-        state = "passed" if ready or (not required and partial) else ("pending" if required else "skipped")
-        detail = "metadata decision is valid and current" if ready else (
-            "partial verified metadata will be applied; unresolved fields keep original values" if partial else
-            "required metadata enrichment is not ready" if required else
-            "optional metadata enrichment has no current verified fields; package keeps its values")
-        meta_state, detail = _apply_metadata_outcome_to_stage(
-            output_dir, "novel-translated", meta.get("mode", "auto"), state, detail
-        )
-        stages.extend([
-            _status_record("metadata-prepare", "metadata-prepare", meta_state, detail),
-            _status_record("metadata-validate", "metadata-validate", meta_state, detail),
-        ])
-    epub_files = [p for p in output_dir.glob("*.epub") if p.is_file()]
-    stages.append(_package_stage(output_dir, epub_files, command="build-novel-epub",
-                                 kinds=("novel-translated",), config=config, config_path=config_path))
-    return _apply_stage_blockers(stages)
-
-
-_REVIEW_MANIFESTS: tuple[tuple[str, str], ...] = (
-    ("refine", "refine_subagent_manifest.json"),
-    ("ocr-correct", "ocr-correct_subagent_manifest.json"),
-    ("illustration", "illustration_subagent_manifest.json"),
-    ("footnote", "footnote_subagent_manifest.json"),
-    ("polish", "polish_subagent_manifest.json"),
-    ("entities", "entity_subagent_manifest.json"),
-    ("translate", "translate_subagent_manifest.json"),
-    ("translate-html", "translate-html_subagent_manifest.json"),
-)
-
-_REVIEW_VALIDATIONS: dict[str, str] = {
-    "ocr-correct": "ocr-correct_validation.json",
-    "illustration": "illustration_validation.json",
-    "footnote": "footnote_decision_validation.json",
-    "polish": "polish_validation.json",
-    "entities": "translation_entities_validation.json",
-    "translate": "translate_validation.json",
-    "translate-html": "translate-html_validation.json",
-}
-
-_PREPARE_COMMANDS: dict[str, str] = {
-    "refine": "refine-prepare",
-    "ocr-correct": "ocr-correct",
-    "illustration": "illustration-prepare",
-    "footnote": "footnote-prepare",
-    "polish": "polish",
-    "entities": "extract-entities",
-    "translate": "translate",
-    "translate-html": "html-prepare",
-}
-
-
-def _review_validation_summary(
-    output_dir: Path,
-    name: str,
-    manifest_pending: list[str],
-) -> dict[str, Any]:
-    """Reference an existing validation receipt; never recompute its result."""
-    filename = _REVIEW_VALIDATIONS.get(name)
-    if not filename:
-        return {}
-    path = output_dir / filename
-    report = _read_json(path)
-    valid_values = report.get("valid_files")
-    completed = sorted(
-        {str(item) for item in valid_values if item is not None and str(item).strip()}
-    ) if isinstance(valid_values, list) else []
-    pending = sorted(set(manifest_pending) - set(completed))
-    source_sha256 = report.get("source_sha256")
-    return {
-        "file": filename,
-        "present": path.is_file(),
-        "completed": completed,
-        "pending": pending,
-        "source_sha256": dict(source_sha256) if isinstance(source_sha256, Mapping) else {},
-    }
-
-
-def _review_manifest_source_mismatch(
-    manifest: Mapping[str, Any],
-    validation: Mapping[str, Any],
-) -> list[str]:
-    """Return units whose recorded source hashes disagree with the receipt."""
-    manifest_hashes = manifest.get("source_sha256")
-    validation_hashes = validation.get("source_sha256")
-    if not isinstance(manifest_hashes, Mapping) or not isinstance(validation_hashes, Mapping):
-        return []
-    mismatched = []
-    for name in set(manifest_hashes) & set(validation_hashes):
-        if manifest_hashes.get(name) != validation_hashes.get(name):
-            mismatched.append(str(name))
-    return sorted(mismatched)
-
-
-def _review_gates(output_dir: Path) -> list[dict[str, Any]]:
-    """Summarize which Subagent hand-offs still need an operator decision.
-
-    The manifest is written by ``decide_resume`` and already carries the
-    pending taxonomy, while the validation receipt carries the authoritative
-    completed set.  ``status`` therefore references those artifacts instead of
-    recomputing pending batches or waves.
-    """
-    from pdf2epub.markdown_handoff_resume import pending_reason_counts
-
-    gates: list[dict[str, Any]] = []
-    for name, filename in _REVIEW_MANIFESTS:
-        path = output_dir / filename
-        if not path.is_file():
-            continue
-        manifest = _read_json(path)
-        if not manifest:
-            gates.append(
-                {
-                    "name": name,
-                    "manifest": filename,
-                    "source_manifest_sha": sha256_file(path),
-                    "status": "unreadable",
-                    "needs_subagent": True,
-                    "detail": "manifest exists but could not be parsed; rerun the prepare step",
-                }
-            )
-            continue
-        pending_files = manifest.get("pending_files")
-        pending = sorted(pending_files) if isinstance(pending_files, list) else []
-        pending_reasons = manifest.get("pending_reasons")
-        pending_reasons = (
-            {str(key): str(value) for key, value in pending_reasons.items()}
-            if isinstance(pending_reasons, Mapping)
-            else {}
-        )
-        reason_counts = manifest.get("pending_reason_counts")
-        if not isinstance(reason_counts, Mapping) or not reason_counts:
-            reason_counts = pending_reason_counts(pending_reasons)
-        handoffs = manifest.get("worker_handoffs")
-        workers = [item for item in handoffs if isinstance(item, dict)] if isinstance(handoffs, list) else []
-        worker_status: dict[str, int] = {}
-        for worker in workers:
-            key = str(worker.get("dispatch_status") or worker.get("status") or "unknown")
-            worker_status[key] = worker_status.get(key, 0) + 1
-        waves = manifest.get("dispatch_plan")
-        wave_count = len(waves) if isinstance(waves, list) else 0
-        validation = _review_validation_summary(output_dir, name, pending)
-        mismatched = _review_manifest_source_mismatch(manifest, validation)
-        declared_status = str(manifest.get("status") or "").strip()
-        if (name == "footnote" and declared_status == "pending_review" and workers
-                and not pending and not wave_count and not manifest.get("endnote_ambiguity_count")
-                and worker_status == {"completed": len(workers)}):
-            declared_status = "reviews_collected"
-        if name == "entities" and workers and worker_status == {"completed": len(workers)}:
-            # All proposals can be present while reconciliation is still pending.
-            baseline = _read_json(output_dir / "entity_completed_snapshot.json")
-            receipt = _read_json(output_dir / "translation_entities_validation.json")
-            target = output_dir / "translation_entities.json"
-            if (receipt.get("valid") is True and target.is_file()
-                    and baseline.get("entity_snapshot_id") == manifest.get("snapshot_id")
-                    and baseline.get("entity_sha256") == receipt.get("entity_sha256") == sha256_file(target)):
-                declared_status = "clear"
-                validation.update(completed=pending, pending=[])
-                pending = []
-        if mismatched:
-            status = "stale_manifest"
-        elif declared_status:
-            status = declared_status
-        elif pending_reasons or pending:
-            status = "pending_review"
-        elif any(
-            str(worker.get("dispatch_status") or worker.get("status") or "").strip().lower()
-            not in {"completed", "superseded"}
-            for worker in workers
-        ):
-            status = "assigned"
-        else:
-            status = "clear"
-        needs_subagent = (
-            status in {"pending_review", "unreadable", "stale_manifest"}
-            or status.startswith("human_review")
-        )
-        detail_parts: list[str] = []
-        if pending:
-            detail_parts.append(f"{len(pending)} pending file(s)")
-        for label, key in (
-            ("review candidate(s)", "review_candidate_count"),
-            ("visual audit task(s)", "visual_audit_task_count"),
-        ):
-            value = manifest.get(key)
-            if isinstance(value, int) and value > 0:
-                detail_parts.append(f"{value} {label}")
-        if reason_counts:
-            detail_parts.append(
-                "pending reasons: "
-                + ", ".join(f"{key}={value}" for key, value in sorted(reason_counts.items()))
-            )
-        if workers:
-            detail_parts.append(f"{len(workers)} worker hand-off(s)")
-        if wave_count:
-            detail_parts.append(f"{wave_count} dispatch wave(s)")
-        if worker_status:
-            detail_parts.append(
-                ", ".join(f"{key}={value}" for key, value in sorted(worker_status.items()))
-            )
-        if mismatched:
-            prepare = _PREPARE_COMMANDS.get(name, "the prepare step")
-            detail_parts.append(
-                "manifest source hashes differ from the validation receipt for "
-                + ", ".join(mismatched[:5])
-                + f"; rerun {prepare}"
-            )
-        gates.append(
-            {
-                "name": name,
-                "manifest": filename,
-                "source_manifest_sha": sha256_file(path),
-                "status": status,
-                "needs_subagent": needs_subagent,
-                "pending_files": len(pending),
-                "pending_file_names": pending[:10],
-                "pending_reasons": pending_reasons,
-                "pending_reason_counts": dict(reason_counts),
-                "validation": validation,
-                "workers": len(workers),
-                "worker_status": worker_status,
-                "waves": wave_count,
-                "detail": "; ".join(detail_parts) or "nothing outstanding",
-            }
-        )
-    return gates
-
-
-def _apply_stage_blockers(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Propagate currency and reachability through the stage ladder.
-
-    ``status`` answers two different questions per stage: whether the stage's
-    own artifact is *current* (its checkpoint still matches its inputs) and
-    whether the stage is *reachable* (every dependency is current, so the
-    command can actually do something).  A ``passed`` stage downstream of a
-    stale or blocked stage is reported as ``stale`` instead of leaking an
-    "everything is fine" signal, and downstream pending stages are no longer
-    offered as the next command when an earlier stage cannot run.
-    """
-    # Metadata has its own source/evidence checks. Only package joins it to
-    # the body chain. A pending translation cannot invalidate reviewed fields.
-    body_blockers: list[str] = []
-    metadata_blockers: list[str] = []
-    for stage in stages:
-        name = stage["name"]
-        if name in {"metadata-prepare", "metadata-validate"}:
-            blocking_stages = metadata_blockers
-        elif name == "package":
-            blocking_stages = body_blockers + metadata_blockers
-        else:
-            blocking_stages = body_blockers
-        upstream_current = not blocking_stages
-        if stage["status"] == "skipped":
-            stage["current"] = True
-            stage["reachable"] = upstream_current
-            continue
-        stage["current"] = upstream_current and stage["status"] == "passed"
-        stage["reachable"] = upstream_current and stage["status"] != "blocked"
-        if stage["status"] == "passed" and not stage["current"]:
-            stage["status"] = "stale"
-            if any(
-                isinstance(target, Mapping) and target.get("status") == "legacy"
-                for target in stage.get("targets", [])
-            ):
-                stage["detail"] += (
-                    "; legacy artifact is not verified against current upstream stages"
-                )
-            else:
-                stage["detail"] = (
-                    "artifact exists but is stale because an earlier stage is not "
-                    "current; rebuild it after resolving that stage"
-                )
-        if stage["status"] == "stale" and blocking_stages:
-            stage["blocked_by"] = list(blocking_stages)
-        if stage["status"] == "blocked" and blocking_stages:
-            stage["blocked_by"] = list(blocking_stages)
-        if not stage["current"]:
-            blocking_stages.append(stage["name"])
-    return stages
 
 
 def _ocr_evidence(

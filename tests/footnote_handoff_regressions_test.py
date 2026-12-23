@@ -823,7 +823,7 @@ def test_populate_visual_context_locates_endnote_audit_pages_without_sidecar_can
 
 def test_multipart_truncated_note_resolves_earlier_part_and_recalls_bottom_text(tmp_path, monkeypatch):
     import pdf2epub.refine.footnote_handoff as handoff
-    from pdf2epub.refine.footnote_handoff_recovery import _resolve_truncated_definitions
+    from pdf2epub.refine.footnote_admission import _resolve_truncated_definitions
 
     pages_dir = tmp_path / "pages"
     pages_dir.mkdir()

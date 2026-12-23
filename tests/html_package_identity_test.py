@@ -185,7 +185,7 @@ def test_full_package_identity_survives_extraction_grouping_reconstruction_and_r
             )
 
         from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
-        from pdf2epub.html_translation.unit_files import mapping_hashes, html_task_identity
+        from pdf2epub.html_translation.validation_identity import mapping_hashes, html_task_identity
         manifest = {
             "schema_version": 1, "task": "translate-html", "files": declared,
             "source_language": "English", "target_language": "Chinese",

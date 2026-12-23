@@ -320,7 +320,7 @@ def test_concurrent_file_validation_merges_checkpoints(tmp_path, monkeypatch):
 
 def test_prepared_file_validation_only_reads_own_mapping(tmp_path, monkeypatch):
     from pdf2epub.html_translation import translation_validation as validation
-    from pdf2epub.html_translation.unit_files import mapping_hashes
+    from pdf2epub.html_translation.validation_identity import mapping_hashes
     from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
 
     src = tmp_path / "compressed_units"
@@ -352,3 +352,56 @@ def test_prepared_file_validation_only_reads_own_mapping(tmp_path, monkeypatch):
     assert not validator.validate()["source_snapshot"]["valid"]
     atomic_write_json(src / "a.mapping.json", {"translation_parts": names[:2][::-1]})
     assert not validator.validate(names[0])["all_passed"]
+
+
+def test_receipt_and_publication_recheck_actual_html_context_files(tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from pdf2epub.html_translation.reconstruction import verify_build_inputs
+    from pdf2epub.html_translation.validation_identity import (
+        html_receipt_matches,
+        html_task_identity,
+        mapping_hashes,
+    )
+    from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+
+    src, tgt = tmp_path / "compressed_units", tmp_path / "translated_compressed"
+    src.mkdir()
+    tgt.mkdir()
+    epub = tmp_path / "input.epub"
+    epub.write_bytes(b"epub")
+    name = "a.md"
+    (src / name).write_bytes(b"source")
+    (tgt / name).write_bytes(b"target")
+    atomic_write_json(src / "a.mapping.json", {"translation_parts": [name]})
+    for path in ("metadata_translation_source.json", "translated_metadata.json"):
+        atomic_write_json(tmp_path / path, {})
+    manifest = {
+        "schema_version": 1, "task": "translate-html", "files": [name],
+        "source_language": "English", "target_language": "Chinese",
+        "input_epub_sha256": sha256_file(epub),
+        "source_sha256": {name: sha256_file(src / name)},
+        "mapping_sha256": mapping_hashes(src),
+    }
+    for prefix, key in (("context", "terms"), ("unit_context", name)):
+        path = tmp_path / f"{prefix}.json"
+        atomic_write_json(path, {})
+        manifest[f"{prefix}_files"] = {key: path.name}
+        manifest[f"{prefix}_sha256"] = {key: sha256_file(path)}
+    atomic_write_json(tmp_path / "translate-html_subagent_manifest.json", manifest)
+    validation = {
+        **html_task_identity(tmp_path, manifest), "scope": "book", "declared_files": [name],
+        "prepared_source_sha256": manifest["source_sha256"], "mapping_sha256": manifest["mapping_sha256"],
+        "target_sha256": {name: sha256_file(tgt / name)},
+    }
+    context = SimpleNamespace(output_dir=tmp_path, source_epub=epub, compressed_units_dir=src, translated_dir=tgt)
+    for path in (tmp_path / "context.json", tmp_path / "unit_context.json"):
+        assert html_receipt_matches(tmp_path, manifest, validation)
+        verify_build_inputs(context, validation)
+        atomic_write_json(path, {"edited": True})
+        assert not html_receipt_matches(tmp_path, manifest, validation)
+        with pytest.raises(ValueError, match="context"):
+            verify_build_inputs(context, validation)
+        atomic_write_json(path, {})

@@ -39,7 +39,7 @@ def default_output_epub(output_dir: Path, source_epub: Path, metadata) -> Path:
 
 def verify_build_inputs(context: HTMLReconstructionContext, validation: dict) -> None:
     """Check the actual inputs once more immediately before publishing the staged ZIP."""
-    from .unit_files import html_task_identity, mapping_hashes, valid_html_manifest
+    from .validation_identity import html_context_is_current, html_task_identity, mapping_hashes, valid_html_manifest
 
     root = context.output_dir
     manifest = load_json_object(root / "translate-html_subagent_manifest.json")
@@ -48,13 +48,14 @@ def verify_build_inputs(context: HTMLReconstructionContext, validation: dict) ->
     identity = html_task_identity(root, manifest)
     if (
         any(validation.get(key) != value for key, value in identity.items())
+        or not html_context_is_current(root, manifest)
         or sha256_file(context.source_epub) != manifest["input_epub_sha256"]
         or manifest["source_sha256"] != validation["prepared_source_sha256"]
         or manifest["mapping_sha256"] != validation["mapping_sha256"]
         or mapping_hashes(context.compressed_units_dir) != validation["mapping_sha256"]
         or set(manifest["files"]) != set(validation["declared_files"])
     ):
-        raise ValueError("HTML task, metadata or mapping changed during build")
+        raise ValueError("HTML task, context, metadata or mapping changed during build")
     for name in manifest["files"]:
         source = context.compressed_units_dir / name
         target = context.translated_dir / name

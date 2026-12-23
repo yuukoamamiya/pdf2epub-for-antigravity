@@ -96,10 +96,10 @@ def test_build_blocks_missing_footnote_even_in_mixed_footnotes_mode(tmp_path: Pa
 def test_build_blocks_when_renderer_drops_all_confirmed_footnote_links(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import pdf2epub.build_epub as build_module
+    import pdf2epub.epub_rendering as rendering
 
     output, toc = _build(tmp_path)
-    original = build_module.markdown_to_html
+    original = rendering.markdown_to_html
 
     def drop_footnote_links(*args, **kwargs):
         rendered = original(*args, **kwargs)
@@ -110,7 +110,7 @@ def test_build_blocks_when_renderer_drops_all_confirmed_footnote_links(
             flags=re.IGNORECASE | re.DOTALL,
         )
 
-    monkeypatch.setattr(build_module, "markdown_to_html", drop_footnote_links)
+    monkeypatch.setattr(rendering, "markdown_to_html", drop_footnote_links)
     with pytest.raises(ValueError, match="Invalid generated footnote graph.*expected reference"):
         build_epub(BuildEpubConfig(
             book_title="Scope Test", output_dir=output,
