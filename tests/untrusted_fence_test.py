@@ -133,3 +133,18 @@ def test_scope_worker_prompt_fences_chapter_heading_contexts():
     assert "<untrusted>" in scoped
     assert "Kapitel Eins" in scoped
     assert untrusted_fence_warnings(scoped, ["Kapitel Eins"]) == []
+
+
+def test_bibliography_title_does_not_collide_with_continuation_rule():
+    contexts = {"chapter_1.md": {"toc_title": "参考文献", "children": []}}
+    prompt = render_markdown_prompt(PromptRenderData(
+        identity=_identity(), batching=_batching(), context=ContextProjection(heading_contexts=contexts),
+        operational_paths=PromptOperationalPaths(),
+    ))
+    scoped = _scope_worker_prompt(prompt, {}, contexts)
+    assert "参考文献" in scoped
+    assert not untrusted_fence_warnings(scoped, ["参考文献"])
+    assert untrusted_fence_warnings(scoped + "\n参考文献", ["参考文献"])
+    assert "'(continued)'" in scoped
+    assert not untrusted_fence_warnings(scoped, ["(continued)"])
+    assert untrusted_fence_warnings(scoped + "\n(continued)", ["(continued)"])

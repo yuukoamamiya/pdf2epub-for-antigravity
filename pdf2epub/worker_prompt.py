@@ -436,8 +436,9 @@ def render_worker_prompt(
             "The following assigned files are continuation parts: "
             f"{json.dumps(sorted(scoped_continuations), ensure_ascii=False)}. "
             "For each of them, do not add any Markdown heading at the file start "
-            "and do not invent a '(continued)' or equivalent heading. Preserve "
-            "the first source block at the same structural level."
+            "and do not invent a continuation heading. Preserve "
+            "the first source block at the same structural level. Example of a label to avoid:\n"
+            + fence_untrusted("'(continued)'", label="fixed example")
         )
     preceding_notice = ""
     scoped_preceding = scoped.get("preceding_context", {})
@@ -454,7 +455,7 @@ def render_worker_prompt(
             sections.append(
                 f"### `{filename}` (from `{source_file}`)"
                 f"{' — clipped context-only fragment' if clipped else ''}\n\n"
-                f"--- BEGIN PRECEDING CONTEXT ---\n{text}\n--- END PRECEDING CONTEXT ---"
+                f"--- BEGIN PRECEDING CONTEXT ---\n{fence_untrusted(text)}\n--- END PRECEDING CONTEXT ---"
             )
         if sections:
             preceding_notice = (
@@ -481,7 +482,7 @@ def render_worker_prompt(
             sections.append(
                 f"### `{filename}` (from `{source_file}`)"
                 f"{' — clipped context-only fragment' if clipped else ''}\n\n"
-                f"--- BEGIN SUCCEEDING CONTEXT ---\n{text}\n--- END SUCCEEDING CONTEXT ---"
+                f"--- BEGIN SUCCEEDING CONTEXT ---\n{fence_untrusted(text)}\n--- END SUCCEEDING CONTEXT ---"
             )
         if sections:
             succeeding_notice = (
@@ -550,7 +551,7 @@ def render_worker_prompt(
             "(`status: review_required` or a `reason`). Review only the listed "
             "assigned files and preserve unrelated polish. Never replace a whole "
             "file from source or infer a match from partial text.\n\n"
-            + json.dumps(change_hints, ensure_ascii=False, indent=2)
+            + fence_untrusted(json.dumps(change_hints, ensure_ascii=False, indent=2))
         )
     translation_change_notice = ""
     translation_hints = scoped.get("footnote_translation_change_hints", {})
@@ -562,7 +563,7 @@ def render_worker_prompt(
             "only the listed footnote move/block changes; do not retransmit or "
             "retranslate unrelated content. No source-to-target text replacement "
             "has been performed automatically.\n\n"
-            + json.dumps(translation_hints, ensure_ascii=False, indent=2)
+            + fence_untrusted(json.dumps(translation_hints, ensure_ascii=False, indent=2))
         )
     scoped_prompt = _scope_worker_prompt(
         prompt,

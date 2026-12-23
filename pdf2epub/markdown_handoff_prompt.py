@@ -156,7 +156,8 @@ def render_markdown_prompt(data: PromptRenderData) -> str:
         "If the model refuses a unit or inserts a safety disclaimer, do not write that refusal as the translation; leave the target absent and report the blocked unit.",
         "A parent heading may be structural-only: when it is immediately followed by a child heading with no intervening prose, keep the parent heading once and do not copy any descendant paragraph under the empty parent. Every source prose block must appear exactly once in the output, under its original nearest heading.",
         "For Markdown footnotes, keep the definition's first line as `[^n]: ...`; indent every continuation line, continuation paragraph, table, formula, or quotation block by one additional level (four spaces or one tab). Preserve blank lines between note paragraphs and any deeper nested indentation. In translation, keep each continuation attached to the same source footnote definition; do not move content between notes or into body text.",
-        "When the scoped manifest marks a file as a continuation unit, preserve the source opening exactly and never add a Markdown heading at the beginning of that file. Do not invent labels such as '(continued)' or '参考文献（续）'.",
+        "When the scoped manifest marks a file as a continuation unit, preserve the source opening exactly and never add a Markdown heading at the beginning of that file. Do not invent continuation labels in any language. Example of a label to avoid:\n"
+        + fence_untrusted("'(continued)'", label="fixed example"),
         *translation_language_rules,
         *polish_boundary_rules,
         *(
