@@ -5,6 +5,7 @@ Main FootnoteManager class that coordinates all footnote processing.
 import html
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 from loguru import logger
@@ -142,7 +143,9 @@ class FootnoteManager:
         # Primary definition chapters (for force_global)
         self.primary_definition_chapters: Set[str] = set()
         self.no_colon_definition_chapters: Set[str] = set()
-        self.boundary_bindings = self._load_boundary_bindings()
+
+        self._boundary_targets: dict[tuple[str, str, int], tuple[str, str]] = {}
+        self._boundary_backrefs: dict[tuple[str, str], str] = {}
 
         # Analyze the footnote structure
         self._analyze_footnote_structure()
@@ -280,6 +283,7 @@ class FootnoteManager:
                 self.auto_global
             )
 
+        self._index_boundary_bindings()
 
     def _load_boundary_bindings(self) -> List[dict]:
         """Load safe bindings emitted by the deterministic refine stage."""
@@ -301,99 +305,71 @@ class FootnoteManager:
 
     @staticmethod
     def _binding_file_stem(value: str) -> str:
-        return Path(str(value)).stem
+        name = Path(str(value)).name
+        for suffix in (".md", ".html", ".xhtml"):
+            if name.lower().endswith(suffix):
+                return name[:-len(suffix)]
+        return name
 
-    def _boundary_binding_for_reference(
-        self,
-        key: str,
-        source_chapter: str,
-        line_num: Optional[int],
-        occurrence_in_file: Optional[int],
-    ) -> Optional[dict]:
-        page_note = re.match(r"^\d+n(\d+)$", key)
-        keys = {key, page_note.group(1)} if page_note else {key}
-        source_stem = self._binding_file_stem(source_chapter)
-        for binding in self.boundary_bindings:
-            if binding.get("key") not in keys:
-                continue
-            if self._binding_file_stem(binding.get("reference_file", "")) != source_stem:
-                continue
-            if occurrence_in_file is not None and binding.get("reference_occurrence_in_file") == occurrence_in_file:
-                return binding
-            if occurrence_in_file is None and line_num is not None and binding.get("reference_line") == line_num:
-                return binding
-        return None
+    def _index_boundary_bindings(self) -> None:
+        """Reconcile refine's adjacent-file hints with the current Markdown scan.
 
-    def _boundary_binding_for_definition(
-        self,
-        key: str,
-        source_chapter: str,
-        line_num: Optional[int],
-        occurrence_in_file: Optional[int],
-    ) -> Optional[dict]:
-        source_stem = self._binding_file_stem(source_chapter)
-        for binding in self.boundary_bindings:
-            if binding.get("key") != key:
-                continue
-            if self._binding_file_stem(binding.get("definition_file", "")) != source_stem:
-                continue
-            if occurrence_in_file is not None and binding.get("definition_occurrence_in_file") == occurrence_in_file:
-                return binding
-            if occurrence_in_file is None and line_num is not None and binding.get("definition_line") == line_num:
-                return binding
-        return None
+        Line numbers can move during polish or translation. Only a surviving
+        reference occurrence and a unique definition can authorize a link.
+        """
+        self._boundary_targets.clear()
+        self._boundary_backrefs.clear()
+        bindings = self._load_boundary_bindings()
+        if not bindings:
+            return
 
-    def _boundary_definition_anchor_id(self, binding: dict) -> str:
-        key = str(binding.get("key", ""))
-        definition_stem = self._binding_file_stem(binding.get("definition_file", ""))
-        definition_line = binding.get("definition_line")
-        occurrence = binding.get("definition_occurrence_in_file") or 1
-
-        if self.style == FootnoteStyle.LOCAL:
-            base_chapter = self.get_local_group_id(definition_stem, key)
-            local_mapping = self.mapper.local_occurrence_mapping.get((key, base_chapter))
-            if local_mapping:
-                mapped = local_mapping.get("definition_positions", {}).get(
-                    (key, definition_stem, definition_line)
-                )
-                if mapped is not None:
-                    occurrence = mapped
-        else:
-            for (mapped_key, mapped_occurrence), definition in self.mapper.definition_by_occurrence.items():
-                if (
-                    mapped_key == key
-                    and definition.chapter == definition_stem
-                    and definition.line_num == definition_line
-                ):
-                    occurrence = mapped_occurrence
-                    break
-        occurrence = int(occurrence)
-        return self._footnote_definition_id(
-            key, None if occurrence == 1 else occurrence
+        # Scanner and renderer both count page-note references by note number.
+        ref_counts = Counter(
+            (key, ref.chapter) for key, refs in self.references.items() for ref in refs
         )
-
-    def _boundary_reference_html(self, binding: dict, original_key: str, source_chapter: str) -> str:
-        target_chapter = self._binding_file_stem(binding.get("definition_file", ""))
-        fn_id = self._boundary_definition_anchor_id(binding)
-        occurrence = binding.get("reference_occurrence_in_file") or 1
-        page_note = re.match(r"^\d+n(\d+)$", original_key)
-        identity_key = page_note.group(1) if page_note else original_key
-        fnref_id = self._fnref_id(source_chapter, identity_key, occurrence)
-        html_target = self.get_html_filename(target_chapter)
-        return (
-            f'<sup id="{fnref_id}"><a class="footnote-ref" '
-            f'href="{html_target}#{fn_id}">[{display_footnote_key_html(original_key)}]</a></sup>'
+        def_counts = Counter(
+            (key, note.chapter) for key, notes in self.definitions.items() for note in notes
         )
+        for binding in bindings:
+            key = binding.get("key")
+            if not isinstance(key, str) or not key:
+                continue
+            ref_stem = self._binding_file_stem(binding.get("reference_file", ""))
+            def_stem = self._binding_file_stem(binding.get("definition_file", ""))
+            occurrence = binding.get("reference_occurrence_in_file")
+            definition_occurrence = binding.get("definition_occurrence_in_file")
+            if (
+                type(occurrence) is not int
+                or not 1 <= occurrence <= ref_counts[key, ref_stem]
+                or def_counts[key, ref_stem]
+                or def_counts[key, def_stem] != 1
+                or type(definition_occurrence) is not int
+                or definition_occurrence != 1
+            ):
+                continue
 
-    def _boundary_backref_html(self, binding: dict) -> str:
-        source_chapter = self._binding_file_stem(binding.get("reference_file", ""))
-        key = str(binding.get("key", ""))
-        occurrence = binding.get("reference_occurrence_in_file") or 1
-        page_note = re.match(r"^\d+n(\d+)$", key)
-        identity_key = page_note.group(1) if page_note else key
-        fnref_id = self._fnref_id(source_chapter, identity_key, occurrence)
-        backref_link = f"{self.get_html_filename(source_chapter)}#{fnref_id}"
-        return self._backref_html(backref_link, key)
+            ref_id = (key, ref_stem, occurrence)
+            def_id = (key, def_stem, 1)
+            if self.style == FootnoteStyle.GLOBAL:
+                # The ordinary renderer uses numbered global anchors and
+                # derives every backlink from this same occurrence mapping.
+                target = self.mapper.definition_occurrence_in_file[def_id]
+                self.mapper.reference_occurrence_in_file[ref_id] = target
+                if ref_counts[key, ref_stem] == 1:
+                    self.mapper.reference_occurrence_count[key, ref_stem] = target
+                continue
+
+            group = self.get_local_group_id(def_stem, key)
+            mapping = self.mapper.local_occurrence_mapping.get((key, group))
+            if mapping:
+                target = mapping["definition_occurrence_in_file"][def_id]
+                mapping["reference_occurrence_in_file"][ref_id] = target
+                anchor = self._footnote_definition_id(key, target)
+            else:
+                anchor = self._footnote_definition_id(key)
+                href = f"{self.get_html_filename(ref_stem)}#{self._fnref_id(ref_stem, key, occurrence)}"
+                self._boundary_backrefs[key, def_stem] = self._backref_html(href, key)
+            self._boundary_targets[ref_id] = (def_stem, anchor)
 
     def _log_analysis_results(self) -> None:
         """Log the results of the footnote analysis."""
@@ -457,7 +433,6 @@ class FootnoteManager:
             epub_structure: The hierarchical structure from build_epub_structure()
         """
         self.epub_structure = epub_structure
-        self.boundary_bindings = self._load_boundary_bindings()
         self.content_index = ContentAddressIndex.from_structure(epub_structure)
         self.mapper = FootnoteMapper(self.content_index)
         self._chapter_files = self._discover_chapter_files()
@@ -577,17 +552,6 @@ class FootnoteManager:
         line_num: Optional[int] = None,
         occurrence_in_file: Optional[int] = None,
     ) -> str:
-        boundary_binding = self._boundary_binding_for_definition(
-            key, source_chapter, line_num, occurrence_in_file
-        )
-        if boundary_binding:
-            return self._definition_html(
-                self._boundary_definition_anchor_id(boundary_binding),
-                key,
-                content,
-                self._boundary_backref_html(boundary_binding),
-            )
-
         base_chapter = self.get_local_group_id(source_chapter, key)
         local_mapping = self.mapper.local_occurrence_mapping.get((key, base_chapter))
         is_multi_part = bool(
@@ -638,6 +602,8 @@ class FootnoteManager:
                     fnref_id = self._fnref_id(source_chapter, key, ref_occurrence)
                     backref_link = f"{self.get_html_filename(source_chapter)}#{fnref_id}"
                     backref_html = self._backref_html(backref_link, key)
+
+            backref_html = self._boundary_backrefs.get((key, source_chapter), "") + backref_html
 
         return self._definition_html(fn_id, key, content, backref_html)
 
@@ -696,17 +662,6 @@ class FootnoteManager:
         line_num: Optional[int] = None,
         occurrence_in_file: Optional[int] = None,
     ) -> str:
-        boundary_binding = self._boundary_binding_for_definition(
-            key, source_chapter, line_num, occurrence_in_file
-        )
-        if boundary_binding:
-            return self._definition_html(
-                self._boundary_definition_anchor_id(boundary_binding),
-                key,
-                content,
-                self._boundary_backref_html(boundary_binding),
-            )
-
         occurrence_num = None
         if occurrence_in_file is not None:
             occurrence_num = self.mapper.definition_occurrence_in_file.get(
@@ -819,12 +774,14 @@ class FootnoteManager:
         if page_note_match:
             key = page_note_match.group(2)
 
-        boundary_binding = self._boundary_binding_for_reference(
-            key, source_chapter, line_num, occurrence_in_file
-        )
-        if boundary_binding:
-            return self._boundary_reference_html(
-                boundary_binding, original_key, source_chapter
+        boundary_target = self._boundary_targets.get((key, source_chapter, occurrence_in_file))
+        if boundary_target:
+            target_chapter, fn_id = boundary_target
+            fnref_id = self._fnref_id(source_chapter, key, occurrence_in_file)
+            html_target = self.get_html_filename(target_chapter)
+            return (
+                f'<sup id="{fnref_id}"><a class="footnote-ref" '
+                f'href="{html_target}#{fn_id}">[{display_footnote_key_html(original_key)}]</a></sup>'
             )
 
         def unlinked_reference() -> str:

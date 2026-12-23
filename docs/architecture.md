@@ -332,6 +332,10 @@ EPUB 构建的链接作用域独立于页面脚注候选模式：存在 Notes �
 结构局部 scope 内的定义；单一局部定义可由该 scope 多次引用共享。只有没有局部目标时才尝试
 真正集中的定义，不能把另一局部 scope 的同号注释当作目标。任何 Markdown 脚注引用未链接时构建失败；
 图检查 API 仍保留未链接引用报告供审计。
+`FootnoteManager` 在每次扫描当前 Markdown 后核对 `footnote_boundary_bindings.json` 中的相邻文件绑定。
+文件名只去掉已知扩展名，保留 `chapter_1.1` 等小节标识。引用按文件、脚注键和文件内出现次序定位，
+不依赖可能随润色变动的原行号。仅当引用仍存在、引用文件内没有同键定义且目标文件内有唯一匹配定义时，
+才采用该绑定。失效的绑定交回常规映射处理。有效的跨文件回链与定义所在文件的本地回链均保留。
 链接图在构建前由 FootnoteManager 的源引用扫描生成预期 occurrence 投影，记录 `source_file`、
 `reference_id`、key、重复 occurrence 及目标 `target_file`/`target_id`。验证器逐项检查最终 XHTML
 引用和实际定义目标，因此空图、源引用消失和跨到错误脚注定义均不能假通过。另有保守的 legacy 复核：
