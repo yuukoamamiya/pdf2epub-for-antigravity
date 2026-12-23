@@ -287,3 +287,50 @@ def test_empty_spine_raises_html_parse_error_with_collected_context(tmp_path: Pa
             parser.spine
     finally:
         parser._zf.close()
+
+
+def test_novel_resume_requires_validated_bytes_and_language_pair(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from pdf2epub.commands.novel import translate_novel_command, translate_novel_validate_command
+    from pdf2epub.workflow_contracts import atomic_write_json, load_json_object
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("pdf2epub.commands.runtime.configure_logging", lambda *_: None)
+    epub = tmp_path / "source.epub"
+    _write_epub(epub, href="a.xhtml", members={"OEBPS/a.xhtml": b"<html><body><p>Text</p></body></html>"})
+    config = tmp_path / "book.yaml"
+    atomic_write_json(config, {"pipeline": "novel", "title": "Trial", "input_epub": str(epub)})
+    root = tmp_path / "output/Trial"
+    args = SimpleNamespace(config=str(config), input=None, source_language="English", target_language="Chinese",
+                           resume=True)
+
+    def prepare():
+        assert translate_novel_command(args) == 0
+        return load_json_object(root / "novel_subagent_manifest.json")
+
+    name, = prepare()["pending_files"]
+    target = root / "translated_novel" / name
+    target.parent.mkdir()
+    target.write_text("示例", encoding="utf-8")
+    metadata = load_json_object(root / "metadata_translation_source.json")
+    metadata.update(translated_title="示例", translated_description="", translated_rights="")
+    for row in metadata["toc"]:
+        row["translated"] = "例"
+    atomic_write_json(root / "translated_metadata.json", metadata)
+    assert translate_novel_validate_command(args) == 0
+    assert prepare()["completed_files"] == [name]
+    target.write_text("改", encoding="utf-8")
+    assert prepare()["pending_files"] == [name]
+    target.write_text("示例", encoding="utf-8")
+    args.target_language = "French"
+    assert prepare()["pending_files"] == [name]
+    args.target_language = "Chinese"
+    args.source_language = "Japanese"
+    assert prepare()["pending_files"] == [name]
+    args.source_language = "English"
+    receipt = root / "translate-novel_validation.json"
+    report = load_json_object(receipt)
+    for key in ("source_language", "target_language", "target_sha256", "input_epub_sha256"):
+        atomic_write_json(receipt, {k: v for k, v in report.items() if k != key})
+        assert prepare()["pending_files"] == [name]
+    assert target.read_text(encoding="utf-8") == "示例"

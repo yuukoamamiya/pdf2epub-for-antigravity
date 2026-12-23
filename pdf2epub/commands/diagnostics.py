@@ -722,7 +722,9 @@ def _ebook_currency(root: Path, config, config_path, *, novel: bool) -> tuple[bo
     current = (
         all(targets.values())
         and report.get("task") == task and report.get("all_passed") is True
-        and (novel or report.get("scope") == "book")
+        and (all(manifest.get(key) and report.get(key) == manifest[key]
+                 for key in ("source_language", "target_language", "input_epub_sha256"))
+             if novel else report.get("scope") == "book")
         and report.get("source_sha256") == sources
         and report.get("target_sha256") == targets
         and (root / "translated_metadata.json").is_file()

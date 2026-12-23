@@ -137,8 +137,14 @@ def translate_novel_command(args):
             if validation_path.is_file():
                 validation = load_json_object(validation_path)
             validated_files, validation_hashes = validated_checkpoint_data(validation)
-            completed_files = []
+            target_hashes = validation.get("target_sha256")
+            if (not isinstance(target_hashes, dict)
+                    or any(not manifest.get(key) or validation.get(key) != manifest[key]
+                           for key in ("task", "source_language", "target_language", "input_epub_sha256"))):
+                target_hashes = {}
             for name in manifest["files"]:
+                if not target_hashes.get(name):
+                    continue
                 source_path = output_dir / "novel_units" / name
                 if is_reusable_checkpoint(
                     translated_dir / name,
@@ -146,6 +152,7 @@ def translate_novel_command(args):
                     sha256_file(source_path),
                     validated_files,
                     validation_hashes,
+                    recorded_target_hashes=target_hashes,
                 ):
                     completed_files.append(name)
         manifest["completed_files"] = completed_files
@@ -344,6 +351,9 @@ def translate_novel_validate_command(args):
         )
         validation_report = {
             "task": "translate-novel",
+            "source_language": manifest.get("source_language"),
+            "target_language": manifest.get("target_language"),
+            "input_epub_sha256": current_input_hash,
             "valid_files": valid_files,
             "source_sha256": source_sha256,
             "target_sha256": {
