@@ -1,7 +1,9 @@
 # 用 Codex CLI 校对 Antigravity 译稿
 
 适用于 PDF 翻译和高保真 HTML 流程的正文单元，包含拆分的 `.partN.md`。独立的元数据与目录翻译、
-轻小说、TeX 和仅转换流程不在本阶段处理。默认关闭，无需安装 Codex。
+轻小说、TeX 和仅转换流程不在本阶段处理。PDF 翻译及 HTML/EPUB 新书模板默认开启论证简报和
+外部校对。校对会向 Codex 服务发送书稿并消耗额度。若不希望发送，在单书配置顶层设置
+`proofreading: {enabled: false}`，此时无需安装 Codex CLI。
 
 ## 交给 agy 的操作指令
 
@@ -16,8 +18,8 @@ agy 调用仓库命令，命令通过 [Codex CLI 非交互模式](https://develo
 
 ## 在实体提取时梳理论证脉络
 
-翻译学术专著时，可在单书 YAML 已有的 `translation` 下加一行 `argument_map: true`。
-该选项默认关闭，与 Codex 校对独立。适用于 PDF 翻译和高保真 HTML/EPUB，需保留实体提取，
+单书 YAML 的 `translation.argument_map` 与 Codex 校对独立。新模板继承公共基配置的
+`true`，可改为 `false` 关闭。适用于 PDF 翻译和高保真 HTML/EPUB，启用时需保留实体提取，
 不能同时用 `--skip-entities` 或 `require_entities: false`。
 
 按原流程运行 PDF 的 `extract-entities` 或 EPUB 的 `html-prepare`。工作区 Subagent 在读原文时
@@ -39,7 +41,8 @@ agy 调用仓库命令，命令通过 [Codex CLI 非交互模式](https://develo
 
 1. 在 agy 使用的终端中检查 `codex --version` 和 `codex login status`。需要时运行 `codex login`。
    Windows 版本需在 PATH 上提供 `codex.exe`。客户端须支持下文的非交互参数。
-2. 在书籍 YAML 中加入以下配置。只写 `proofreading: {enabled: true}` 也会采用以下默认值。
+2. 使用新模板时无须添加校对配置。需要自定义模型或轮次时，可在单书 YAML 中覆盖以下设置。
+   不继承公共基配置时，写 `proofreading: {enabled: true}` 也会采用以下默认值。
 3. 运行 `uv run pdf2epub -c config.yaml doctor`。它仅离线检查配置和可执行文件位置，
    不测试登录、模型可用性或额度。已有 PDF 工程若更改配置文件，按原有流程刷新受影响的校验收据。
 

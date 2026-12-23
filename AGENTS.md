@@ -213,10 +213,13 @@ Subagent 必须读取本地命令生成的 `*_subagent_prompt.md` 和 manifest�
 
 打包只消费当前已验证的元数据，并将实际采用值和证据绑定到构建收据；这不会放宽 OCR、结构、正文校验或 package readiness 门禁，也不会触发正文重译。详见 [`docs/metadata-enrichment.md`](docs/metadata-enrichment.md)。
 
-## 0.4 可选的外部译后校对
+## 0.4 外部译后校对
 
-仅 PDF 翻译与高保真 HTML/EPUB 支持 `proofreading.enabled: true`。默认关闭。只有用户明确选择
-外部校对时才启用。启用后由 agy 主代理在全量 `translate-validate` 或 `html-validate` 通过后依次执行
+新建 PDF 翻译与高保真 HTML/EPUB 配置时，使用仓库模板，默认开启 `proofreading.enabled` 和
+`translation.argument_map`。独立创建不继承公共基配置的新书配置时也应显式写入这两个开关。
+尊重单书显式覆盖，续译时读取当前配置，不为已完成书籍追补新阶段。纯转换、轻小说和 TeX 不启用这两项。
+启用校对时告知用户原文、译文与相关上下文将发送到 Codex 服务。
+由 agy 主代理在全量 `translate-validate` 或 `html-validate` 通过后依次执行
 `proofread-prepare --resume`、`proofread-run --resume`、`proofread-validate --json`。检查
 `proofread-status --json` 的 `current`，通过后方可打包译文。完整操作见[译后校对](docs/proofreading.md)。
 
@@ -233,9 +236,10 @@ Codex CLI 只返回校对报告，不代替翻译 worker，不写译文或决定
 才可使用 `--human-decision-id` 和 `--report-sha256`。部分接受必须逐项指定 `--issue-id`。
 不得关闭配置绕过未完成的校对。
 
-## 0.5 可选的学术论证简报
+## 0.5 学术论证简报
 
-PDF 翻译和 HTML/EPUB 可单独开启 `translation.argument_map: true`，须保留实体提取。
+PDF 翻译和 HTML/EPUB 新书模板默认开启 `translation.argument_map: true`，须保留实体提取。
+单书可用 `argument_map: false` 关闭简报，不影响外部校对。
 实体 worker 按模板记录各自单元的命题、发言者、概念和论证衔接。分片时由独立汇总 Reviewer
 结合各提案填写全书概述及待处理单元，单批时由该批 Subagent 完成。无论哪种模式均须运行
 `extract-entities-validate`。主 Agent 不代写简报。翻译和校对只用本文件对应的简报，

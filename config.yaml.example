@@ -2,12 +2,12 @@
 # PDF 转 EPUB / 精修 / 翻译配置模版 (Subagent 协同流水线)
 # ==============================================================================
 # 公共默认（pipeline / OCR / 脚注 / Subagent 批处理 / refine）来自 config.base.yaml。
-# 顶层键浅合并：本文件声明了哪个顶层键，就整体替换基文件里的同名键。
+# 顶层键浅合并，论证简报与校对开关单独继承。详见 config.base.yaml。
 base: config.base.yaml
 
-# 启用 Codex 只读校对时取消下面两行注释。涉及向外部服务发送原文与译文，详见 docs/proofreading.md。
-# proofreading:
-#   enabled: true
+# 新书默认用 Codex CLI 只读校对。proofread-run 会向外部服务发送原文与译文。
+# 不需要校对时取消下一行注释。详见 docs/proofreading.md。
+# proofreading: {enabled: false}
 
 title: "Your Book Title"
 input_pdf: "input/your_book.pdf"
@@ -42,7 +42,8 @@ author: "Author Name"
 translation:
   source_language: English # 或 Japanese / German / French 等
   target_language: Chinese
-  # PDF 翻译前要求先生成并校验统一术语表；确实不需要时可在 translate 中使用 --skip-entities。
+  # 默认随术语提取梳理论证脉络。使用 --skip-entities 前取消下一行注释。
+  # argument_map: false
   require_entities: true
   # 外部领域术语表是按书选择的，可不填；可同时选择多个 YAML/JSON 术语表。
   # glossaries:

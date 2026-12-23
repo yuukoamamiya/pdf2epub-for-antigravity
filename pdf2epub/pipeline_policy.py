@@ -20,6 +20,7 @@ NOVEL_PIPELINE = "novel"
 TEX_PIPELINE = "tex"
 
 PDF_PIPELINE_KINDS = frozenset({PDF_TRANSLATION_PIPELINE, PDF_CONVERSION_PIPELINE})
+BOOK_REVIEW_PIPELINES = frozenset({PDF_TRANSLATION_PIPELINE, HTML_PIPELINE})
 TRANSLATION_PIPELINE_KINDS = frozenset(
     {PDF_TRANSLATION_PIPELINE, HTML_PIPELINE, NOVEL_PIPELINE, TEX_PIPELINE}
 )
@@ -38,6 +39,18 @@ CONVERSION_PIPELINE_NAMES = frozenset(
 SUPPORTED_PIPELINE_NAMES = frozenset(
     {PDF_TRANSLATION_PIPELINE, PDF_CONVERSION_PIPELINE, HTML_PIPELINE, NOVEL_PIPELINE, TEX_PIPELINE}
 )
+
+
+def pipeline_kind(config: Mapping[str, Any], default_kind: Optional[str] = None) -> str:
+    name = str(config.get("pipeline") or config.get("mode") or default_kind or PDF_TRANSLATION_PIPELINE).strip().lower()
+    kind = PIPELINE_KIND_ALIASES.get(name, name)
+    if kind not in SUPPORTED_PIPELINE_NAMES:
+        raise ValueError(
+            f"unsupported pipeline: {name}; expected one of "
+            f"{sorted(SUPPORTED_PIPELINE_NAMES)} "
+            f"(aliases: {sorted(PIPELINE_KIND_ALIASES)})"
+        )
+    return kind
 
 
 @dataclass(frozen=True)
@@ -111,23 +124,10 @@ class PipelinePolicy:
         canonical ``pdf_translation``/``pdf_conversion`` kinds in reports.
         """
         config = config if isinstance(config, Mapping) else {}
-        configured_kind = str(
-            config.get("pipeline")
-            or config.get("mode")
-            or default_kind
-            or PDF_TRANSLATION_PIPELINE
-        ).strip().lower()
-        raw_kind = PIPELINE_KIND_ALIASES.get(configured_kind, configured_kind)
-        if raw_kind not in SUPPORTED_PIPELINE_NAMES:
-            raise ValueError(
-                f"unsupported pipeline: {configured_kind}; expected one of "
-                f"{sorted(SUPPORTED_PIPELINE_NAMES)} "
-                f"(aliases: {sorted(PIPELINE_KIND_ALIASES)})"
-            )
-        kind = raw_kind
+        kind = pipeline_kind(config, default_kind)
         from pdf2epub.proofreading import Options as ProofreadingOptions
 
-        if ProofreadingOptions.read(config).enabled and kind not in {PDF_TRANSLATION_PIPELINE, HTML_PIPELINE}:
+        if ProofreadingOptions.read(config).enabled and kind not in BOOK_REVIEW_PIPELINES:
             raise ValueError("proofreading is available for PDF translation and HTML/EPUB only")
 
         translation = config.get("translation")
@@ -173,7 +173,7 @@ class PipelinePolicy:
         argument_map = translation.get("argument_map", False)
         if type(argument_map) is not bool:
             raise ValueError("translation.argument_map must be a boolean")
-        if argument_map and (not requires_entities or kind not in {PDF_TRANSLATION_PIPELINE, HTML_PIPELINE}):
+        if argument_map and (not requires_entities or kind not in BOOK_REVIEW_PIPELINES):
             raise ValueError("translation.argument_map requires entity extraction for PDF translation or HTML/EPUB")
         source_language = (
             translation.get("source_language", "English")

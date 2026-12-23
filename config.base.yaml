@@ -9,22 +9,29 @@
 #   translation:
 #     source_language: German
 #     target_language: Chinese
+#     argument_map: true
 #
 # 合并规则（pdf2epub/utils/configuration.py）：
 # - `base` 路径相对声明它的配置文件解析；基文件本身也可以声明 `base`。
-# - 顶层键浅合并：书目配置声明了某个键，就用书目配置里的整个值替换基文件里的同名值，
+# - 除下述两个开关外，顶层键浅合并：书目配置声明了某个键，就用书目配置里的整个值替换基文件里的同名值，
 #   不会逐层递归合并。要只改 subagent.batching 的一个子键，需要把整个 subagent 段
 #   重新写出。
+# - PDF 翻译和 HTML 另行继承 translation.argument_map 和 proofreading.enabled，
+#   只改单书语言或校对模型不会关闭它们。禁用实体提取时不继承 argument_map。
 # - 解析后 `base` 键不会出现在最终配置里；循环继承会显式报错。
 # - 想从模板复制出一份能独立分发的配置时，把需要的段落从本文件复制进自己的配置即可。
 # ==============================================================================
 
 pipeline: translation
 
-# 可选的外部译后校对，仅 PDF 翻译和 HTML/EPUB。详见 docs/proofreading.md。
-# 只有显式启用并执行 proofread-run 才会将逐单元原文、译文和术语发送给 Codex。
+# PDF 翻译和 HTML/EPUB 新书默认提取论证简报、使用 Codex CLI 校对。
+# 只转换、轻小说和 TeX 不继承这两个开关。详见 docs/proofreading.md。
+translation:
+  argument_map: true
+
+# 只有执行 proofread-run 才会向外部 Codex 服务发送原文、译文和相关上下文。
 proofreading:
-  enabled: false
+  enabled: true
   backend: codex_cli
   model: auto
   reasoning_effort: high

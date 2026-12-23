@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Any, Dict, Mapping, Set
 import yaml
-from pdf2epub.pipeline_policy import PipelinePolicy
+from pdf2epub.pipeline_policy import BOOK_REVIEW_PIPELINES, PipelinePolicy, pipeline_kind
 
 BASE_KEY = "base"
 
@@ -42,11 +42,24 @@ def _load_with_base(config_path: Path, seen: Set[Path]) -> Dict[str, Any]:
 
     base_path = _resolve_base_path(resolved, base_value)
     base_data = _load_with_base(base_path, seen | {resolved})
-    # Shallow merge: a section declared by the book config replaces the same
-    # section from the base instead of merging key by key. This keeps override
-    # semantics predictable; restate a whole section to change one nested key.
+    # Merge whole sections. Only the two book review switches are defaults
+    # independent of language/model overrides. Never inherit them for other pipelines.
     merged = dict(base_data)
     merged.update(data)
+    if data.get("mode") and "pipeline" not in data:
+        merged.pop("pipeline", None)
+    supports_review = pipeline_kind(merged) in BOOK_REVIEW_PIPELINES
+    for section, key in (("translation", "argument_map"), ("proofreading", "enabled")):
+        parent = base_data.get(section)
+        local = data.get(section, {})
+        if not isinstance(parent, Mapping) or key not in parent or not isinstance(local, Mapping) or key in local:
+            continue
+        values = dict(merged[section])
+        if supports_review and (section != "translation" or values.get("require_entities", True)):
+            values[key] = parent[key]
+        else:
+            values.pop(key, None)
+        merged[section] = values
     return merged
 
 
@@ -55,7 +68,8 @@ def load_config(config_path: str = "config.yaml") -> Dict:
 
     A config may declare ``base: <path>``. The path is resolved relative to the
     declaring file, and the base document is shallow-merged underneath the
-    current document. Bases may themselves declare a base; cycles fail loudly.
+    current document except for pipeline-specific review switches. Bases may
+    themselves declare a base; cycles fail loudly.
     """
     config = _load_with_base(Path(config_path), set())
     from pdf2epub.ocr_consensus import validate_ocr_config

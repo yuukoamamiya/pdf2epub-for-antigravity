@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from pdf2epub.pipeline_policy import PipelinePolicy
+from pdf2epub.proofreading import Options
 from pdf2epub.utils.configuration import load_config
 
 BASE_TEXT = """
@@ -143,9 +144,40 @@ def test_shipped_config_templates_load_through_base():
 
     for config in (pdf_config, epub_config):
         assert "base" not in config
-        assert config["pipeline"] == "translation"
+        assert PipelinePolicy.from_config(config).argument_map
+        assert Options.read(config).enabled
         assert config["ocr"]["backend"] == "chandra"
         assert config["footnotes"]["mode"] == "auto"
         assert config["subagent"]["batching"]["max_files"] == 5
     assert pdf_config["input_pdf"].endswith(".pdf")
     assert epub_config["input_epub"].endswith(".epub")
+    assert pdf_config["pipeline"] == "translation"
+    assert epub_config["pipeline"] == "html"
+
+
+def _book(tmp_path, settings):
+    base = Path(__file__).resolve().parents[1] / "config.base.yaml"
+    path = _write(tmp_path / "book.yaml", f"base: {base.as_posix()}\n{settings}")
+    return load_config(str(path))
+
+
+@pytest.mark.parametrize("kind", ["translation", "html"])
+def test_new_book_review_defaults_survive_language_and_model_overrides(tmp_path, kind):
+    cfg = _book(tmp_path, f"pipeline: {kind}\ntranslation: {{source_language: German}}\nproofreading: {{model: other}}\n")
+    assert PipelinePolicy.from_config(cfg).argument_map
+    assert Options.read(cfg).enabled and Options.read(cfg).model == "other"
+    assert set(cfg["proofreading"]) == {"model", "enabled"}
+    cfg = _book(tmp_path, "translation: {argument_map: false}\nproofreading: {enabled: true}\n")
+    assert not PipelinePolicy.from_config(cfg).argument_map and Options.read(cfg).enabled
+    cfg = _book(tmp_path, "translation: {require_entities: false}\nproofreading: {enabled: false}\n")
+    assert not PipelinePolicy.from_config(cfg).argument_map and not Options.read(cfg).enabled
+
+
+@pytest.mark.parametrize("setting", ["pipeline: epub_conversion", "mode: ocr_to_epub", "pipeline: novel", "pipeline: tex"])
+def test_non_book_pipelines_ignore_only_inherited_review_switches(tmp_path, setting):
+    cfg = _book(tmp_path, setting)
+    assert not PipelinePolicy.from_config(cfg).argument_map and not Options.read(cfg).enabled
+    with pytest.raises(ValueError, match="proofreading"):
+        _book(tmp_path, setting + "\nproofreading: {enabled: true}")
+    with pytest.raises(ValueError, match="argument_map"):
+        _book(tmp_path, setting + "\ntranslation: {argument_map: true}")

@@ -94,10 +94,15 @@ Subagent 合同层
 
 `utils/configuration.py` 支持在配置顶层写 `base: <相对路径>`。路径相对**声明它的配置文件**解析，
 基文件可以继续声明自己的 `base`，循环继承会以 `ValueError` 明确报错。合并规则是**顶层浅合并**：
-书目配置声明了哪个顶层键，就整体替换基文件里的同名键，不做逐层递归合并；要只覆盖
+除下述两个开关外，书目配置声明了哪个顶层键，就整体替换基文件里的同名键；要只覆盖
 `subagent.batching.max_concurrency`，必须把整个 `subagent` 段重新写出。解析完成后 `base`
 键不会保留在最终配置中，`validate_ocr_config` 和 `PipelinePolicy.from_config` 仍对合并结果
 做原有校验。
+
+公共基配置为 PDF 翻译和 HTML/EPUB 默认开启 `translation.argument_map` 与
+`proofreading.enabled`。这两个开关单独继承，只改语言或模型不会关闭它们，单书显式设置优先。
+禁用实体提取时不继承论证简报。纯转换、轻小说和 TeX 不继承这两个开关，显式设为 true 仍会报错。
+单书声明的 `mode` 可覆盖继承的 `pipeline`。不使用基配置的旧文件不会被自动补写开关。
 
 仓库根目录的 `config.base.yaml` 提取了公共默认值（`pipeline`、`ocr`、`footnotes`、
 `subagent.models`/`batching`/`task_models`、`illustration`、`refine`）。两个模板

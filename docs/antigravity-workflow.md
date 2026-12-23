@@ -2,9 +2,10 @@
 
 本项目的推荐翻译路径不从 Python 调用 Google 或 Antigravity API。需要判断和翻译的工作交给 Antigravity IDE 中的 Subagent，Python 做本地文件处理和确定性校验。显式启用外部译后校对时，主代理另行通过 `proofread-run` 调度只读 Codex CLI。
 
-## 译后校对（可选）
+## 译后校对与论证简报
 
-PDF 或 HTML 正文翻译全量校验通过后，启用 `proofreading.enabled` 的书籍进入
+PDF 翻译和 HTML/EPUB 新书模板默认启用论证简报与校对，可分别关闭。校对会将原译文及上下文
+发送给 Codex 服务。正文翻译全量校验通过后，启用 `proofreading.enabled` 的书籍进入
 `proofread-prepare → proofread-run → proofread-validate`。主代理用 `proofread-status --json`
 查看当前进度。只将 `revision_required` 中的当前任务交给工作区 Subagent，修订后重跑单文件、
 全量翻译校验和校对。命令分别执行盲审和旧问题复核，分歧或缺证据时暂停并交人类。
