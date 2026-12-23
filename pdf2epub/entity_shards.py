@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .batching_service import estimate_tokens, positive_int
-from .entity_context import _safe_output_path, _snapshot_id, validate_entity_source_manifest
+from .entity_sources import _safe_output_path, _snapshot_id, validate_entity_source_manifest
 from .entity_extractor import create_entity_template, validate_entities
 from .worker_grouping import plan_waves
 from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_bytes, sha256_file
