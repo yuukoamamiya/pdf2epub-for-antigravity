@@ -12,7 +12,7 @@ from pathlib import Path
 from loguru import logger
 
 from pdf2epub.commands.runtime import load_book_context
-from pdf2epub.utils.input_paths import resolve_book_input_path
+from pdf2epub.utils.input_paths import ebook_sources, resolve_book_input_path
 
 
 _NOVEL_IMAGE_MARKER_RE = re.compile(r"\[Image:\s*([^\]]+)\]")
@@ -446,6 +446,7 @@ def build_novel_epub_command(args):
             original_epub=epub_path,
             translated_dir=xhtml_dir,
             output_path=output_epub,
+            protected_sources=tuple(ebook_sources(output_dir, config, context.config_path)),
             book_title=book_title,
             translated_metadata=translated_metadata,
             # Metadata enrichment runs only after the novel-specific translation

@@ -791,3 +791,15 @@ def test_html_replace_failure_preserves_existing_output_and_cleans_staging(
         package_resources.EPUBFilePackager(output, tmp_path).package_epub(content)
     assert output.read_bytes() == b"previous artifact"
     assert not list(tmp_path.glob(".book.epub.*.tmp"))
+
+
+def test_builder_rejects_source_and_hardlink_before_extraction(tmp_path):
+    builder = _builder(tmp_path)
+    builder.original_epub.write_bytes(b"original")
+    alias = tmp_path / "alias.epub"
+    alias.hardlink_to(builder.original_epub)
+    for destination in (builder.original_epub, alias):
+        builder.output_path = destination
+        with pytest.raises(ValueError, match="overwrite a source"):
+            builder.build()
+        assert destination.read_bytes() == b"original"

@@ -31,6 +31,12 @@ class HTMLReconstructionContext:
     config_path: Optional[Path] = None
 
 
+def default_output_epub(output_dir: Path, source_epub: Path, metadata) -> Path:
+    if metadata and metadata.get("translated_title"):
+        return output_dir / (sanitize_filename(metadata["translated_title"]) + ".epub")
+    return output_dir / f"translated_{source_epub.name}"
+
+
 class HTMLReconstructor:
     """Build from current validated translations without rerunning extraction."""
     def __init__(self, context: HTMLReconstructionContext):
@@ -103,11 +109,7 @@ class HTMLReconstructor:
             with metadata_path.open("r", encoding="utf-8") as file:
                 translated_metadata = json.load(file)
         if output_epub is None:
-            if translated_metadata and translated_metadata.get("translated_title"):
-                safe_title = sanitize_filename(translated_metadata["translated_title"])
-                output_epub = context.output_dir / f"{safe_title}.epub"
-            else:
-                output_epub = context.output_dir / f"translated_{context.source_epub.name}"
+            output_epub = default_output_epub(context.output_dir, context.source_epub, translated_metadata)
 
         translation_config = context.config.get("html_translation", {})
         try:

@@ -24,3 +24,4 @@ class BuildConfig:
     enrichment_mode: str = "auto"
     config_path: Optional[Path] = None
     enrichment_outcome: Optional[Dict[str, Any]] = None
+    protected_sources: tuple[Path, ...] = ()

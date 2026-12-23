@@ -19,6 +19,7 @@ from .unit_files import PART_FILE_RE  # noqa: F401
 from pdf2epub.document_roles import infer_translation_file_role, infer_translation_file_role_with_reason
 from pdf2epub.subagent_runtime import DEFAULT_TRANSLATION_MODEL
 from pdf2epub.workflow_contracts import atomic_publish_file
+from pdf2epub.utils.input_paths import ebook_sources, protect_ebook_sources
 
 
 from .build_contracts import (
@@ -117,6 +118,7 @@ class HTMLEpubBuilder:
         Returns:
             Path to the output EPUB file
         """
+        protect_ebook_sources(self.output_path, self.original_epub, *self.config.protected_sources)
         logger.info(f"Building translated EPUB from {self.original_epub}")
         self._reset_navigation_report()
 
@@ -364,6 +366,7 @@ def build_html_epub(
         cover_policy=(book_config.get("metadata_enrichment", {}) or {}).get("cover_policy", "preserve"),
         config_path=config_path,
         enrichment_mode=policy.metadata_enrichment_mode,
+        protected_sources=tuple(ebook_sources(Path(output_dir or Path(translated_dir).parent), book_config, config_path)),
     )
 
     builder = HTMLEpubBuilder(config)

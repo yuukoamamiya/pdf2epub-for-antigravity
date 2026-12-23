@@ -22,7 +22,7 @@ from pdf2epub.entity_context import (
 )
 from pdf2epub.utils.paths import book_output_dir
 from pdf2epub.utils.configuration import load_config
-from pdf2epub.utils.input_paths import resolve_book_input_path
+from pdf2epub.utils.input_paths import ebook_sources, protect_ebook_sources, resolve_book_input_path
 from pdf2epub.utils.logging_config import configure_logging
 
 
@@ -755,6 +755,20 @@ def build_html_epub_command(args):
         return 1
     config, book_title, output_dir, epub_path = context
 
+    from pdf2epub.html_translation.reconstruction import default_output_epub
+    from pdf2epub.workflow_contracts import load_json_object
+
+    # Protect the actual CLI input even when the translated title determines the destination.
+    output_epub = Path(args.output) if args.output else None
+    try:
+        if output_epub is None:
+            metadata = load_json_object(output_dir / "translated_metadata.json")
+            output_epub = default_output_epub(output_dir, output_dir / "input.epub", metadata)
+        protect_ebook_sources(output_epub, epub_path, *ebook_sources(output_dir, config, args.config))
+    except (OSError, ValueError) as exc:
+        logger.error(str(exc))
+        return 1
+
     # 格式转换或复制到 output 目录
     from pdf2epub.utils.ebook_converter import needs_conversion, convert_to_epub
     import shutil
@@ -791,9 +805,6 @@ def build_html_epub_command(args):
             config=config,
             config_path=resolved_config_path,
         )
-
-        # Determine output path (None = let postprocess_and_build use translated title)
-        output_epub = Path(args.output) if args.output else None
 
         # Build EPUB (restore attrs + repackage)
         validation = pipeline.validate_translated_units()

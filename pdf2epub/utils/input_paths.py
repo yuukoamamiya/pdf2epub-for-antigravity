@@ -114,3 +114,26 @@ def resolve_book_input_path(
         if output_names:
             return output_root / output_names[0]
     return Path(output_names[0]) if output_names else Path()
+
+
+def same_file_path(first: Path, second: Path) -> bool:
+    """Compare normalized paths and existing aliases, including hard links."""
+    first, second = Path(first), Path(second)
+    if first.resolve() == second.resolve():
+        return True
+    try:
+        return first.samefile(second)
+    except FileNotFoundError:
+        return False
+
+
+def ebook_sources(output_dir: Path, config, config_path=None) -> list[Path]:
+    sources = [output_dir / "input.epub", output_dir / "original.epub"]
+    if config.get("input_epub"):
+        sources.append(resolve_book_input_path(config_value=config["input_epub"], config_path=config_path))
+    return sources
+
+
+def protect_ebook_sources(destination: Path, *sources: Path) -> None:
+    if any(same_file_path(destination, source) for source in sources):
+        raise ValueError(f"EPUB output would overwrite a source file: {destination}")

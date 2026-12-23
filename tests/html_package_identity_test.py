@@ -528,6 +528,10 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
     review.execute("prepare")
     review.execute("run")
     assert review.execute("validate")["current"]
+    for protected in (source, root / "input.epub", root / "original.epub"):
+        original = protected.read_bytes() if protected.exists() else None
+        assert run("build-html-epub", "-o", str(protected.relative_to(tmp_path))) == 1
+        assert (protected.read_bytes() if protected.exists() else None) == original
     output = tmp_path / "result.epub"
     assert run("build-html-epub", "-o", str(output)) == 0
     with zipfile.ZipFile(output) as archive:
