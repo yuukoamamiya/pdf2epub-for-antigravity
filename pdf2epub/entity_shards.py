@@ -190,6 +190,7 @@ def _aggregate(root: Path, manifest: dict) -> dict:
         path = f"entity_worker_handoffs/{scope['assignment_sha256']}/manifest.json"
         if (
             not isinstance(worker, dict)
+            or worker.get("worker_id") != f"entity_{scope['assignment_sha256'][:16]}"
             or worker.get("manifest") != path
             or worker.get("assigned_files") != scope["assigned_files"]
             or worker.get("output_file") != scope["output_file"]
@@ -233,6 +234,12 @@ def prepare_aggregate(root: Path) -> dict:
             "to true, copy aggregate_sha256 into metadata.aggregate_sha256. Write only translation_entities.json.\n"
         ),
     )
+    # The input inventory stays intact for validation. Only the dispatch
+    # queue is drained; the independent reviewer still has to reconcile it.
+    for worker in manifest["worker_handoffs"]:
+        worker["status"] = "completed"
+    manifest["dispatch_plan"] = []
+    atomic_write_json(_path(root, "entity_subagent_manifest.json"), manifest)
     return aggregate
 
 

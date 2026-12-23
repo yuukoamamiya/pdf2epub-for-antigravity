@@ -12,6 +12,12 @@ from pdf2epub.special_role_audit import reviewed_index_source, validate_special_
 from pdf2epub.validation_receipts import validation_receipt_is_current
 
 
+def test_standalone_wrapped_bibliography_range():
+    assert not validate_special_role_markers("100–\n113.", "100–113.", "bibliography")
+    assert validate_special_role_markers("100–\n113.", "100–112.", "bibliography")
+    assert validate_special_role_markers("100–\n113. Other work", "100–113. Other work", "bibliography")
+
+
 @pytest.mark.parametrize("source", [
     "Smith, pp. 123–\n145.",
     "Smith, pp. 123\n  –145.",

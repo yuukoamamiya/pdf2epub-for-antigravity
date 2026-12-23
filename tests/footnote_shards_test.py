@@ -90,6 +90,11 @@ def test_shards_scope_resume_idempotent_merge_and_apply(tmp_path):
         submit(tmp_path, worker)
     assert prepare(tmp_path)["dispatch_plan"] == []
     assert merge_footnote_decisions(tmp_path, config=CONFIG)["decision_count"] == 3
+    from pdf2epub.commands.diagnostics import _review_gates
+
+    gate = next(g for g in _review_gates(tmp_path) if g["name"] == "footnote")
+    assert not gate["needs_subagent"]
+    assert gate["worker_status"] == {"completed": 3}
     merged = (tmp_path / "footnote_decisions.json").read_bytes()
     assert validate_footnote_decisions(tmp_path, config=CONFIG)["valid"]
     assert apply_footnote_normalization(tmp_path, config=CONFIG)["valid"]

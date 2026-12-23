@@ -51,13 +51,14 @@ def test_dispatch_propose_aggregate_validate_resume(tmp_path, monkeypatch, capsy
     assert [len(w["workers"]) for w in waves] == [2, 2, 1]
     assert entities.extract_entities_aggregate_command(args) == 1
     complete(tmp_path, manifest)
-    assert prepare(tmp_path)["dispatch_plan"] == []
     target = tmp_path / "translation_entities.json"
     result = read(tmp_path / manifest["template_file"])
     result["metadata"]["extraction_complete"] = True
     atomic_write_json(target, result)
     assert entities.extract_entities_validate_command(args) == 1
     assert entities.extract_entities_aggregate_command(args) == 0
+    assert dispatch_recovery.dispatch_plan_command(args) == 0
+    assert json.loads(capsys.readouterr().out)["dispatch_plan"] == []
     aggregate = read(tmp_path / "entity_aggregate_manifest.json")
     assert len(aggregate["proposal_sha256"]) == 5
     assert entities.extract_entities_validate_command(args) == 1
@@ -71,6 +72,10 @@ def test_dispatch_propose_aggregate_validate_resume(tmp_path, monkeypatch, capsy
     assert not baseline.exists()
     proposal.write_bytes(prior)
     assert entities.extract_entities_validate_command(args) == 0
+    from pdf2epub.commands.diagnostics import _review_gates
+
+    gate = next(g for g in _review_gates(tmp_path) if g["name"] == "entities")
+    assert not gate["needs_subagent"] and gate["pending_files"] == 0
     accepted = baseline.read_bytes()
     assert prepare(tmp_path)["pending_files"] == []
     for i in (0, 4):
@@ -81,6 +86,7 @@ def test_dispatch_propose_aggregate_validate_resume(tmp_path, monkeypatch, capsy
 
 def test_only_changed_unit_and_its_contexts_need_new_proposals(tmp_path):
     complete(tmp_path, prepare(tmp_path))
+    assert prepare(tmp_path)["dispatch_plan"] == []
     (tmp_path / "polished_markdown/2.md").write_text("Revised text.", encoding="utf-8")
     workers = prepare(tmp_path)["worker_handoffs"]
     assert [w["assigned_files"] for w in workers if w["status"] == "pending"] == [["1.md"], ["2.md"], ["3.md"]]

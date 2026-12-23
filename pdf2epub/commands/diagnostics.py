@@ -864,13 +864,28 @@ def _review_gates(output_dir: Path) -> list[dict[str, Any]]:
         workers = [item for item in handoffs if isinstance(item, dict)] if isinstance(handoffs, list) else []
         worker_status: dict[str, int] = {}
         for worker in workers:
-            key = str(worker.get("dispatch_status") or "unknown")
+            key = str(worker.get("dispatch_status") or worker.get("status") or "unknown")
             worker_status[key] = worker_status.get(key, 0) + 1
         waves = manifest.get("dispatch_plan")
         wave_count = len(waves) if isinstance(waves, list) else 0
         validation = _review_validation_summary(output_dir, name, pending)
         mismatched = _review_manifest_source_mismatch(manifest, validation)
         declared_status = str(manifest.get("status") or "").strip()
+        if (name == "footnote" and declared_status == "pending_review" and workers
+                and not pending and not wave_count and not manifest.get("endnote_ambiguity_count")
+                and worker_status == {"completed": len(workers)}):
+            declared_status = "reviews_collected"
+        if name == "entities" and workers and worker_status == {"completed": len(workers)}:
+            # All proposals can be present while reconciliation is still pending.
+            baseline = _read_json(output_dir / "entity_completed_snapshot.json")
+            receipt = _read_json(output_dir / "translation_entities_validation.json")
+            target = output_dir / "translation_entities.json"
+            if (receipt.get("valid") is True and target.is_file()
+                    and baseline.get("entity_snapshot_id") == manifest.get("snapshot_id")
+                    and baseline.get("entity_sha256") == receipt.get("entity_sha256") == sha256_file(target)):
+                declared_status = "clear"
+                validation.update(completed=pending, pending=[])
+                pending = []
         if mismatched:
             status = "stale_manifest"
         elif declared_status:

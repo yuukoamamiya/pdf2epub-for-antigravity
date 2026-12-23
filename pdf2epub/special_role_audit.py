@@ -226,7 +226,7 @@ def _markers_match_with_optional_furniture(
 
 
 _PAGE_RANGE_HEAD = re.compile(
-    r"(?:\b(?:pp?|pages?|S|Seiten?)\.?[ \t]*|[:,，：][ \t]*|第[ \t]*)"
+    r"(?:^[ \t]*|\b(?:pp?|pages?|S|Seiten?)\.?[ \t]*|[:,，：][ \t]*|第[ \t]*)"
     r"(?P<start>\d{1,5})[ \t]*(?P<dash>[-‐‑‒–—])?[ \t]*$", re.IGNORECASE,
 )
 _PAGE_RANGE_TAIL = re.compile(

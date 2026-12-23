@@ -144,7 +144,10 @@ def prepare_enrichment(output_dir: str | Path, config: dict, *, source_path: str
         "",
         "Decision shape: {schema_version:1, evidence_sha256:<exact>, applicability:{status:publication|non_publication|uncertain, rationale, evidence_refs:[...]}, identity:{status:verified|uncertain, document_type, work_title, authors:[{name,role}], source_edition, artifact_relation, evidence_refs:[...]}, fields:{<field>:{status:verified|needs_review|not_found|not_applicable, value:<typed>, evidence_refs:[...], source_url?:...}}}.",
         "",
-        "Field-level evidence must cite exact locations and SHA-256 values from evidence.json; manual source_url/source_note may be cited as source records, but include the actual URLs/notes.",
+        "For identity and applicability, copy exact location and sha256 from evidence.json. "
+        "For a configured source_note use location config:metadata_enrichment.source_note, "
+        "and for source_url use the literal URL. Hash the exact UTF-8 value in each case. "
+        "Online references fetch.json#<candidate_sha256> are accepted only in fields.*.",
     ]
     atomic_write_text(root / "metadata_subagent_prompt.md", "\n".join(lines) + "\n")
     if not evidence.get("evidence") and not evidence.get("source_note") and not evidence.get("source_url"):
@@ -462,8 +465,9 @@ def _valid_decision(output_dir: str | Path, config: dict, config_path: str | Pat
     if identity.get("status") == "verified" and not refs_ok(identity.get("evidence_refs")):
         errors.append(
             "verified identity requires exact evidence references: identity.evidence_refs must "
-            "copy location and sha256 from evidence.json (including configured source_note "
-            "or source_url when present). Use fetch.json#<candidate_sha256> only for fields.*."
+            "copy location and sha256 from evidence.json. For configured evidence use location "
+            "config:metadata_enrichment.source_note or the literal source_url, with the SHA-256 "
+            "of the corresponding UTF-8 value. Use fetch.json#<candidate_sha256> only for fields.*."
         )
     if applicability.get("status") == "publication" and identity.get("status") == "verified":
         if not isinstance(identity.get("work_title"), str) or not identity["work_title"].strip() or not isinstance(identity.get("document_type"), str) or not identity["document_type"].strip():
