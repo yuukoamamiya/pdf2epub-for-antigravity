@@ -6,7 +6,7 @@ pdf2epub 配合 Antigravity 翻译电子书，也能把扫描版 PDF 整理成�
 
 - 将 **PDF** 转成原语言或译文 EPUB。通过 OCR 识别页面，整理目录、段落、脚注和插图。
 - 翻译 **EPUB、MOBI、AZW3** 的正文、目录和书目信息，尽量保留原书的排版、图片和链接。
-- 用术语表统一译名，中断后可接着翻译。还可选用 [Codex CLI 校对译稿](docs/proofreading.md)，默认关闭。
+- 用术语表统一译名，中断后可接着翻译。学术书可选用[全书论证简报和 Codex CLI 校对](docs/proofreading.md)，两项均默认关闭。
 - 另有轻小说 EPUB 和 arXiv / 本地 TeX 的翻译流程。
 
 ## 初始化配置

@@ -17,15 +17,9 @@ from .entity_sources import (
 )
 from .workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
 
-ENTITY_BASELINE_FILE = "entity_completed_snapshot.json"
-
-
-def _read_json(path: Path) -> dict[str, Any] | None:
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return value if isinstance(value, dict) else None
+from .entity_snapshot import (
+    ENTITY_BASELINE_FILE, _load_accepted_entities, _read_json, entity_context_is_current, entity_context_status,
+)
 
 
 def _load_entities(output_dir: Path) -> dict[str, Any] | None:
@@ -55,19 +49,6 @@ def _store_accepted_entities(output_dir: Path, entity_path: Path) -> dict[str, s
         if sha256_file(saved) != digest:
             return None
     return {"accepted_file": relative, "accepted_sha256": digest}
-
-
-def _load_accepted_entities(output_dir: Path, baseline: Mapping[str, Any]) -> dict[str, Any] | None:
-    relative = baseline.get("accepted_file")
-    digest = baseline.get("accepted_sha256")
-    if not isinstance(relative, str) or not isinstance(digest, str):
-        return None
-    if Path(relative).as_posix() != f"entity_completed/{digest}.json":
-        return None
-    path = _safe_output_path(output_dir, relative)
-    if path is None or not path.is_file() or sha256_file(path) != digest:
-        return None
-    return _read_json(path)
 
 
 def _write_bounded_contexts(output_dir: Path, source_dir: Path, names: list[str], pending: list[str],
@@ -458,8 +439,13 @@ def _migrate_legacy_baseline(output_dir: Path, source_dir: Path, source_stage: s
 def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: Path, source_stage: str,
                                  source_language: str, target_language: str, config: dict) -> Path:
     """Prepare an incremental hand-off without advancing the completed baseline."""
+    from . import argument_map
+    from .pipeline_policy import PipelinePolicy
     from .subagent_runtime import resolve_subagent_model
+
     from .entity_extractor import create_entity_extraction_prompt, create_entity_template
+
+    enabled = PipelinePolicy.from_config(config).argument_map
 
     output_dir, source_dir = Path(output_dir), Path(source_dir)
     source_files, excluded_files = entity_source_selection(source_dir, source_stage)
@@ -522,6 +508,13 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
     else:
         pending = list(names)
         removed = []
+    prior_map = (entities or {}).get("argument_map") if baseline_matches_context else None
+    if enabled:
+        try:
+            argument_map.validate_notes(prior_map, prior_hashes)
+        except ValueError:
+            prior_map = None
+            pending = list(names)
     legacy_exact = bool(old_baseline and old_baseline.get("origin") == "legacy_validated"
                         and baseline_matches_context and old_baseline.get("entity_sha256")
                         == (sha256_file(output_dir / "translation_entities.json")
@@ -540,7 +533,7 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
         == (footnote_receipt or {}).get("version_id")
     )
     mode = "bootstrap" if not old_baseline else ("incremental_review" if pending or removed else "refresh")
-    if legacy_exact or current_baseline:
+    if (legacy_exact or current_baseline) and not pending and not removed:
         mode = "legacy_reuse" if legacy_exact else "refresh"
     template = create_entity_template(book_title, source_language, target_language, names)
     if entities:
@@ -551,6 +544,8 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
                                   "review_source_files": pending,
                                   "removed_source_files": removed,
                                   "extraction_mode": mode})
+    if enabled:
+        template["argument_map"] = argument_map.template(names, prior_map)
     if not pending and not removed:
         template["metadata"]["extraction_complete"] = True
     atomic_write_json(output_dir / "translation_entities.template.json", template)
@@ -567,6 +562,8 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
         "baseline_origin": (old_baseline or {}).get("origin", "none"),
         "output_file": "translation_entities.json", "template_file": "translation_entities.template.json",
     }
+    if enabled:
+        manifest["argument_map"] = True
     context_files = _write_bounded_contexts(output_dir, source_dir, names, pending, removed)
     manifest["assigned_files"] = pending
     manifest["context_files"] = context_files
@@ -592,6 +589,8 @@ def prepare_entity_subagent_task(output_dir: Path, book_title: str, source_dir: 
                                               context_files=[path for paths in context_files.values() for path in paths],
                                               removed_files=removed,
                                               existing_entities=bool(entities), mode=mode)
+    if enabled:
+        prompt += argument_map.PROPOSAL + argument_map.SYNTHESIS
     atomic_write_text(output_dir / "entity_subagent_prompt.md", prompt +
                       f'\n\nPrepared entity snapshot: `{snapshot_id}`\n'
                       f'Recommended Antigravity model: `{manifest["model"]}`\n')
@@ -621,45 +620,6 @@ def record_completed_entity_snapshot(output_dir: Path, manifest: Mapping[str, An
             version_id = _version_id(footnote_receipt)
         completed["footnote_version_id"] = version_id
     atomic_write_json(Path(output_dir) / ENTITY_BASELINE_FILE, completed)
-
-
-def entity_context_status(output_dir: Path, source_dir: Path, source_language: str | None = None,
-                          target_language: str | None = None) -> tuple[bool, str]:
-    """Return currentness and an operator-facing refresh/review reason."""
-    output_dir, source_dir = Path(output_dir), Path(source_dir)
-    entity_path = output_dir / "translation_entities.json"
-    manifest = _read_json(output_dir / "entity_subagent_manifest.json")
-    baseline = _read_json(output_dir / ENTITY_BASELINE_FILE)
-    if not entity_path.is_file() or manifest is None or baseline is None:
-        return False, "entity baseline or validated output is missing; prepare incremental/bootstrap review"
-    try:
-        from .entity_extractor import validate_entities
-        data = _read_json(entity_path)
-        if data is None or validate_entities(data, source_language=source_language, target_language=target_language):
-            return False, "entity output is invalid"
-        if validate_entity_source_manifest(manifest, output_dir, source_dir):
-            return False, "entity source changed after preparation; rerun extract-entities"
-        digest = sha256_file(entity_path)
-        if baseline.get("entity_sha256") != digest:
-            return False, "entity output changed after its completed validation"
-        if _load_accepted_entities(output_dir, baseline) is None:
-            return False, "completed entity snapshot is missing or corrupt"
-        if baseline.get("origin") == "legacy_validated":
-            if manifest.get("mode") == "legacy_reuse" and baseline.get("source_sha256") == manifest.get("source_sha256"):
-                return True, "legacy validated entity baseline reused"
-            return False, "legacy entity baseline requires incremental review"
-        if data.get("metadata", {}).get("extraction_snapshot_id") != manifest.get("snapshot_id"):
-            return False, "entity output is not bound to the prepared source snapshot"
-        if baseline.get("entity_snapshot_id") != manifest.get("snapshot_id"):
-            return False, "entity output has not been validated for the prepared source snapshot"
-        return True, "entity glossary matches the completed source snapshot"
-    except (OSError, UnicodeError, TypeError, ValueError):
-        return False, "entity source or output snapshot is invalid"
-
-
-def entity_context_is_current(output_dir: Path, source_dir: Path, source_language: str | None = None,
-                              target_language: str | None = None) -> bool:
-    return entity_context_status(output_dir, source_dir, source_language, target_language)[0]
 
 
 __all__ = ["ENTITY_BASELINE_FILE", "ENTITY_SOURCE_FILTER_VERSION", "EPUB_ENTITY_EXCLUDED_ROLES",

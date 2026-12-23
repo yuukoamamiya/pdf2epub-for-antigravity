@@ -269,6 +269,9 @@ def _prepare_task_source(
         require_entities = PipelinePolicy.from_config(config).requires_entities
         entity_path = output_dir / "translation_entities.json"
         skip_entities = bool(getattr(args, "skip_entities", False))
+        if skip_entities and policy.argument_map:
+            logger.error("Cannot skip entities with translation.argument_map enabled")
+            return None
         if require_entities and not skip_entities:
             if not entity_path.is_file():
                 logger.error(
@@ -348,6 +351,7 @@ def _prepare_task_source(
             None if skip_entities else entity_path,
             source_language=source_language,
             target_language=target_language,
+            argument_map=policy.argument_map,
         )
         base_unit_context_files = dict(unit_context_files)
         if policy.dynamic_terminology_enabled:
@@ -742,6 +746,7 @@ def _validate_translation_entities(output_dir: Path, config: dict) -> dict:
             source_dir,
             (config.get("translation", {}) or {}).get("source_language"),
             (config.get("translation", {}) or {}).get("target_language"),
+            translation.get("argument_map", False),
         )
         if not current:
             errors.append(detail)

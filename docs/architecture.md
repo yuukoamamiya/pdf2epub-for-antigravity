@@ -24,8 +24,13 @@
 
 - Python 负责文件发现、拆分、压缩、合并、校验、哈希记录和 EPUB/TeX 打包。
 - 正文翻译、修订、结构判断和术语提取交给工作区 Subagent。可选的外部审校仅报告问题。
+- `argument_map.py` 定义可选论证简报。实体提取与提案汇总复用同一份源快照，
+  `translation_entities.json` 保存全书概述和按文件索引的简报。单元投影只加本文件的
+  `argument`，动态术语投影保留该字段。worker 上下文的 `arguments` 仅覆盖分配范围，
+  不把概述或同章其他分片的简报广播给 worker。全量校验比对已验收的实体快照与单元投影。
 - `proofreading/inputs.py` 从全量翻译收据和单元术语投影重建校对输入。`reviewer.py` 定义 JSON 输出、
-  引文验证和外部 CLI 接口。`service.py` 负责按书加锁、并发执行、逐文件恢复、修订轮数和全量收据。
+  引文验证和外部 CLI 接口。`revisions.py` 将独立盲审与旧问题核对合并，按严重度和分歧分派。
+  `service.py` 负责按书加锁、并发执行、历史报告哈希链、逐项人工决定、修订轮数和全量收据。
   只有 `proofread-run` 启动外部进程。启用时，译文构建还绑定校对收据，原语言 EPUB 不受影响。
   产物与恢复合同见[译后校对](proofreading.md)。
 - 源文件、原始输入和已通过校验的中间结果不可被普通流程覆盖或删除。
@@ -482,7 +487,8 @@ worker `dispatch_status` 计数与波次数，用于判断是否需要开 Subage
 - `document_roles.py`：集中维护特殊翻译角色、参考文献/前置内容/注释章节识别、目标语言密度豁免和
   文件名角色回退规则。编号书目标题按有限多语言完整标签（含 `Selected bibliography` 等）及纯净标题标签（兼容内联上标/脚注）识别，独立 `Notes`/`Endnotes` 等标签优先归入 `notes` 而非 `bibliography`；续页需要重复的书目条目结构，
   普通正文的年份、引用或 DOI/URL 本身不触发豁免。它只处理文本与文件名事实，不读取工作流状态，也不执行写入。
-- `entity_context.py`：集中维护 PDF/EPUB 共用的实体增量交接、已完成快照和当前性检查。
+- `entity_context.py` 维护 PDF/EPUB 共用的实体增量交接与已完成快照。
+  `entity_snapshot.py` 独立核对已验收快照与当前源文件，供翻译和校对复用。
   准备快照身份由有序 Markdown 结构与语言对确定，普通空白/换行刷新可复用；变更文件进入
   增量复核并附有限长邻片摘录。模板保留已有条目，输出 metadata 回写快照身份；准备不推进
   已完成基线，只有成功的 `extract-entities-validate` 才记录新基线。可证明的 polish 脚注移动

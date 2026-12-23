@@ -226,6 +226,7 @@ def _entity_stage_status(output_dir: Path, config: Mapping[str, Any]) -> tuple[b
             source_dir,
             (config.get("translation") or {}).get("source_language", "English"),
             (config.get("translation") or {}).get("target_language", "Chinese"),
+            (config.get("translation") or {}).get("argument_map", False),
         )
         if report.get("valid") is True and current:
             return True, "validated book terminology is current"

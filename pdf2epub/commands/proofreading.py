@@ -16,6 +16,7 @@ def proofread_command(args):
             action,
             file=getattr(args, "file", None),
             decision=getattr(args, "human_decision_id", None),
+            issue_ids=getattr(args, "issue_id", None),
             report_sha256=getattr(args, "report_sha256", None),
         )
         failed = (

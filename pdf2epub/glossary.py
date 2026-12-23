@@ -715,6 +715,7 @@ def build_unit_glossary_contexts(
     entity_path: Optional[Path] = None,
     source_language: Optional[str] = None,
     target_language: Optional[str] = "Chinese",
+    argument_map: bool = False,
 ) -> Dict[str, Path]:
     """Write compact, per-unit terminology contexts.
 
@@ -743,6 +744,18 @@ def build_unit_glossary_contexts(
             domain_entries.append({"kind": kind, **entry})
 
     entity_entries: List[Dict[str, Any]] = []
+    notes = {}
+    if argument_map:
+        from .argument_map import validate_notes
+        from .entity_sources import entity_source_selection
+
+        if not entity_path:
+            raise ValueError("Argument map requires a validated entity context")
+        reviewed = json.loads(Path(entity_path).read_text(encoding="utf-8")).get("argument_map")
+        stage = "epub-compressed" if source_dir.name == "compressed_units" else "polished"
+        eligible, _ = entity_source_selection(source_dir, stage)
+        validate_notes(reviewed, [p.name for p in eligible])
+        notes = reviewed["units"]
     entity_authority_present = bool(entity_path and Path(entity_path).is_file())
     if entity_path and Path(entity_path).is_file():
         try:
@@ -818,6 +831,8 @@ def build_unit_glossary_contexts(
             "entries": selected,
             "selection": "normalized_exact_source_form_match_with_reference_aliases",
         }
+        if source.name in notes:
+            context["argument"] = notes[source.name]
         context_path = context_dir / f"{source.stem}.json"
         atomic_write_text(
             context_path,
@@ -1248,6 +1263,7 @@ def validate_translation_context(
             except GlossaryError as exc:
                 errors.append(str(exc))
 
+    projected_notes = {}
     for unit_name, relative in unit_context_files.items():
         path = (root / str(relative)).resolve()
         try:
@@ -1266,6 +1282,24 @@ def validate_translation_context(
                 f"unit translation context changed after task preparation: {relative}"
             )
 
+        if translation.get("argument_map"):
+            try:
+                unit_data = json.loads(path.read_text(encoding="utf-8"))
+                if unit_data.get("source_file") == unit_name and "argument" in unit_data:
+                    projected_notes[unit_name] = unit_data["argument"]
+            except (OSError, ValueError, AttributeError):
+                errors.append(f"invalid argument context for {unit_name}")
+
+    if translation.get("argument_map"):
+        from .entity_snapshot import entity_context_is_current
+
+        source_dir = root / ("compressed_units" if manifest_name.startswith("translate-html") else "polished_markdown/validated")
+        if entity_path != root / "translation_entities.json" or not entity_context_is_current(
+            root, source_dir, source_language, target_language, True
+        ):
+            errors.append("Argument map is missing or stale. Rerun entity extraction and validation")
+        elif projected_notes != json.loads(entity_path.read_text(encoding="utf-8"))["argument_map"]["units"]:
+            errors.append("Argument map projections changed. Prepare translation again")
     skipped = set(manifest.get("skipped_context_files", []) or [])
     if require_entities and entity_path is None and "translation_entities" not in skipped:
         errors.append("translation_entities context is required but was not attached")

@@ -221,12 +221,26 @@ Subagent 必须读取本地命令生成的 `*_subagent_prompt.md` 和 manifest�
 `proofread-status --json` 的 `current`，通过后方可打包译文。完整操作见[译后校对](docs/proofreading.md)。
 
 这是第 0 节中针对只读校对的有限例外。只有 `proofread-run` 可调用外部 Reviewer，按文件传递原文、
-译文、语言、角色、标题和稀疏术语。Codex CLI 只返回校对报告，不代替翻译 worker，不写译文或决定放行。
+译文、语言、角色、标题和稀疏术语，以及可用的本单元论证简报和同一单元相邻分片的原文摘录（每侧至多 600 字符）。
+Codex CLI 只返回校对报告，不代替翻译 worker，不写译文或决定放行。
 主 Agent 只看状态、分派文件和校验结果。将每个 `revision_required` 的当前 handoff 连同对应翻译规则
 交给独立的 Antigravity 工作区 Subagent。只允许修改该文件原始译稿，禁止修改 validated、报告或收据。
 完成单文件和全量翻译校验后，重新准备、运行和验证校对。不得重派已失效的原翻译任务。
-遇到 `human_review_required` 或不采纳校对意见时停下请人类裁定。只有获得对应报告的明确人工决定后，
-才可使用 `--human-decision-id` 和 `--report-sha256`。不得关闭配置绕过未完成的校对。
+仅 `critical`、`major` 触发退修。`minor` 汇总告知用户，不扣轮次、不阻断打包。退修后由
+`proofread-run` 自动隔离执行新稿盲审和旧问题逐项复核。不要把旧报告交给盲审员。
+`needs_context` 需补证，底本 OCR 疑误和版本异文不得当作译文错误派发。遇到两路分歧、
+`human_review_required` 或不采纳实质意见时暂停该文件并请人类裁定。只有获得对应报告的明确人工决定后，
+才可使用 `--human-decision-id` 和 `--report-sha256`。部分接受必须逐项指定 `--issue-id`。
+不得关闭配置绕过未完成的校对。
+
+## 0.5 可选的学术论证简报
+
+PDF 翻译和 HTML/EPUB 可单独开启 `translation.argument_map: true`，须保留实体提取。
+实体 worker 按模板记录各自单元的命题、发言者、概念和论证衔接。分片时由独立汇总 Reviewer
+结合各提案填写全书概述及待处理单元，单批时由该批 Subagent 完成。无论哪种模式均须运行
+`extract-entities-validate`。主 Agent 不代写简报。翻译和校对只用本文件对应的简报，
+不得据此扩大正文读取范围。区分转述和作者立场，核对否定、条件、量词、情态和段间指代。
+原文优先，简报仅作参考，禁止将简报写入译文。
 
 ## 1. 通用执行边界
 

@@ -254,6 +254,7 @@ def _write_worker_glossary_context(
         if chapter_mode and not chapter_pack
         else files
     )
+    arguments = {}
     context_entries: Dict[str, List[Mapping[str, Any]]] = {}
     if isinstance(unit_contexts, Mapping):
         for filename in context_names:
@@ -267,6 +268,8 @@ def _write_worker_glossary_context(
                 raise ValueError(f"invalid unit terminology context for {filename}: {exc}") from exc
             if not isinstance(context, dict) or not isinstance(context.get("entries"), list):
                 raise ValueError(f"malformed unit terminology context for {filename}")
+            if filename in files and "argument" in context:
+                arguments[filename] = context["argument"]
             context_entries[filename] = [
                 entry for entry in context.get("entries", []) or []
                 if isinstance(entry, Mapping)
@@ -276,6 +279,10 @@ def _write_worker_glossary_context(
         context_entries, manifest=manifest, group=group, worker_id=worker_id,
         files=files, chapter_mode=chapter_mode, chapter_pack=chapter_pack,
     )
+    if arguments:
+        if worker_context is None:
+            worker_context = {"schema_version": 1, "worker_id": worker_id, "selection": "argument_only"}
+        worker_context["arguments"] = arguments
     if worker_context is None:
         return {}, {}
     context_bytes = (

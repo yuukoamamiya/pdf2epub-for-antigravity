@@ -52,7 +52,8 @@ def _register_proofreading_commands(subparsers) -> None:
         if action in {"run", "validate"}:
             parser.add_argument("--file", help="Run one unit or identify a human decision")
         if action == "validate":
-            parser.add_argument("--human-decision-id", help="Record explicit human acceptance of all findings on --file")
+            parser.add_argument("--issue-id", action="append", help="Accept only this issue ID (repeatable)")
+            parser.add_argument("--human-decision-id", help="Record explicit human acceptance on --file")
             parser.add_argument("--report-sha256", help="Exact reviewed report for the human decision")
         parser.set_defaults(func=_lazy_handler("pdf2epub.commands.proofreading", "proofread_command"))
 

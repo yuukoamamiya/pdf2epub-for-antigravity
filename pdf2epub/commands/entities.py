@@ -16,8 +16,8 @@ from pdf2epub.commands.sources import (
     _resolve_pdf_polish_source,
 )
 from pdf2epub.pipeline_policy import PipelinePolicy
+from pdf2epub.entity_snapshot import _load_accepted_entities
 from pdf2epub.entity_context import (
-    _load_accepted_entities,
     prepare_entity_subagent_task,
     record_completed_entity_snapshot,
     validate_entity_source_manifest,
@@ -158,6 +158,9 @@ def extract_entities_validate_command(args):
 
                         check_aggregate(entity_path.parent, manifest, data)
                         accepted = _load_accepted_entities(entity_path.parent, baseline)
+                        from pdf2epub.argument_map import check_output
+
+                        check_output(manifest, data, accepted, policy.argument_map)
                         if accepted is not None:
                             from pdf2epub.entity_extractor import preserve_completed_entries
 

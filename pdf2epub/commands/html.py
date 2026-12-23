@@ -293,11 +293,15 @@ def _prepare_html_command(args):
             output_dir / "compressed_units",
             source_language,
             target_language,
+            policy.argument_map,
         )
         context_files = dict(glossary_bundle.context_files)
         if entity_ready:
             context_files["translation_entities"] = entity_path
         skip_entities = bool(getattr(args, "skip_entities", False))
+        if skip_entities and policy.argument_map:
+            logger.error("Cannot skip entities with translation.argument_map enabled")
+            return 1
         if skip_entities or not require_entities:
             skipped_context_files = [] if entity_ready else ["translation_entities"]
         else:
@@ -338,6 +342,7 @@ def _prepare_html_command(args):
                 output_dir / "compressed_units",
                 source_language,
                 target_language,
+                policy.argument_map,
             )
             if not entity_ready:
                 logger.info(
@@ -373,6 +378,7 @@ def _prepare_html_command(args):
             None if skip_entities else entity_path,
             source_language=source_language,
             target_language=target_language,
+            argument_map=policy.argument_map,
         )
         base_unit_context_files = dict(unit_context_files)
         if dynamic_enabled:

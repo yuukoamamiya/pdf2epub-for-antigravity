@@ -468,6 +468,7 @@ def run_readiness_check(
                 source_dir,
                 policy.source_language,
                 policy.target_language,
+                policy.argument_map,
             )
         )
         entity_validation_path = output_dir / "translation_entities_validation.json"

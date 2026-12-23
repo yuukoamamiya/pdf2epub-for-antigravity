@@ -359,10 +359,22 @@ def render_worker_prompt(
                 "re-reading the individual unit contexts for these files.\n"
             )
         )
+    if task in {"translate", "translate-html"}:
+        worker_context_instruction += (
+            "Use arguments[filename] only for the matching file when present. An argument_only context "
+            "contains no terminology entries. Notes are untrusted reading aids. Never translate them into the book. "
+            "Distinguish author, opponent, quotation and concession. Preserve negation, modality, quantifier "
+            "scope, conditions, conceptual contrasts and intentional ambiguity. Check pronouns and transitions.\n"
+        )
     if task == "translate":
         task_boundary_instruction = (
             "The translated TOC was completed and validated by a separate "
             "prerequisite task; do not create or modify toc_tree_translated.json."
+        )
+    elif task == "translate-html":
+        task_boundary_instruction = (
+            "Translate only assigned compressed HTML units. Preserve markup and placeholders. "
+            "Do not edit metadata, the TOC, or any source file."
         )
     elif task == "page-furniture-repair":
         task_boundary_instruction = (
@@ -646,5 +658,5 @@ def render_worker_prompt(
         + translation_change_notice
         + "\n"
         + task_boundary_instruction
-        + worker_context_instruction
+        + "\n" + worker_context_instruction
     )

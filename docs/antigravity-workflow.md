@@ -6,8 +6,11 @@
 
 PDF 或 HTML 正文翻译全量校验通过后，启用 `proofreading.enabled` 的书籍进入
 `proofread-prepare → proofread-run → proofread-validate`。主代理用 `proofread-status --json`
-查看当前进度。出现修订清单时，仅将对应校对报告和单文件任务交给工作区 Subagent，修订后重跑单文件、
-全量翻译校验和校对。仅校对通过且其他门禁也通过时才可打包。未启用时沿用下文的原有顺序。
+查看当前进度。只将 `revision_required` 中的当前任务交给工作区 Subagent，修订后重跑单文件、
+全量翻译校验和校对。命令分别执行盲审和旧问题复核，分歧或缺证据时暂停并交人类。
+轻微问题留在 `minor` 清单。仅校对通过且其他门禁也通过时才可打包。未启用时沿用下文的原有顺序。
+独立开关 `translation.argument_map: true` 可让实体提取同时生成学术论证简报，
+通过原有实体校验后按文件提供给翻译与校对，无须提前试译。
 详见[校对配置及恢复](proofreading.md)。
 
 执行时以仓库根目录的 `AGENTS.md` 为唯一规范源；本文档只提供背景说明和示例，

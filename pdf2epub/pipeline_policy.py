@@ -51,6 +51,7 @@ class PipelinePolicy:
     requires_polish: bool
     source_language: Optional[str]
     target_language: Optional[str]
+    argument_map: bool = False
     dynamic_terminology_enabled: bool = False
     metadata_enrichment_mode: str = "auto"
     requires_ocr_correction: bool = False
@@ -169,6 +170,11 @@ class PipelinePolicy:
         requires_entities = requires_translation and bool(
             translation.get("require_entities", True)
         )
+        argument_map = translation.get("argument_map", False)
+        if type(argument_map) is not bool:
+            raise ValueError("translation.argument_map must be a boolean")
+        if argument_map and (not requires_entities or kind not in {PDF_TRANSLATION_PIPELINE, HTML_PIPELINE}):
+            raise ValueError("translation.argument_map requires entity extraction for PDF translation or HTML/EPUB")
         source_language = (
             translation.get("source_language", "English")
             if requires_translation
@@ -201,6 +207,7 @@ class PipelinePolicy:
             requires_compiled_pdf=kind == TEX_PIPELINE,
             source_language=str(source_language) if source_language else None,
             target_language=str(target_language) if target_language else None,
+            argument_map=argument_map,
             dynamic_terminology_enabled=dynamic_enabled,
             metadata_enrichment_mode=enrichment_mode,
         )

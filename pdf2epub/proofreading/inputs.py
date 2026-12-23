@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import re
 from pathlib import Path
 
 from pdf2epub.validation_receipts import validation_receipt_is_current
 from pdf2epub.workflow_contracts import sha256_bytes, sha256_file, sha256_text
 from . import Options
-from .reviewer import INSTRUCTIONS, SCHEMA
+from .reviewer import INSTRUCTIONS, SCHEMA, VERIFY_INSTRUCTIONS, VERIFY_SCHEMA
 
 
 def digest(value) -> str:
@@ -47,7 +48,7 @@ class Unit:
 def _terms(root, name, manifest, expected):
     relative = manifest.get("unit_context_files", {}).get(name)
     if relative is None and expected is None:
-        return []
+        return {}
     if not isinstance(relative, str) or not expected:
         raise ValueError(f"Missing terminology binding for {name}")
     path = inside(root, relative)
@@ -66,7 +67,22 @@ def _terms(root, name, manifest, expected):
         or not isinstance(context.get("entries"), list)
     ):
         raise ValueError(f"Invalid terminology projection for {name}")
-    return context["entries"]
+    return context
+
+
+def _neighbors(name, sources):
+    """Only consecutive parts of the same logical unit may supply read-only evidence."""
+    match = re.fullmatch(r"(.+)\.part([1-9]\d*)\.md", name)
+    if not match:
+        return {}
+    prefix, number = match.groups()
+    result = {}
+    for direction, delta in (("previous", -1), ("next", 1)):
+        other = f"{prefix}.part{int(number) + delta}.md"
+        if other in sources:
+            text = sources[other]
+            result[direction] = text[-600:] if delta < 0 else text[:600]
+    return result
 
 
 def collect(root: Path, config: dict, config_path: Path | None, options: Options) -> dict[str, Unit]:
@@ -121,7 +137,8 @@ def collect(root: Path, config: dict, config_path: Path | None, options: Options
         config=config,
     ):
         raise ValueError("Stale translation. Rerun translate-validate")
-    units = {}
+    prepared = {}
+    sources = {}
     for name in sorted(src):
         if Path(name).name != name or not name.endswith(".md") or any(c in name for c in r"/\:"):
             raise ValueError("Invalid translation unit name")
@@ -144,25 +161,39 @@ def collect(root: Path, config: dict, config_path: Path | None, options: Options
         # Per-run language overrides are authoritative once validated.
         if any(not value or snapshot.get(key) != value for key, value in languages.items()):
             raise ValueError(f"Unverified language pair for {name}")
-        terms = _terms(root, name, manifest, context["unit_context_sha256"])
+        projection = _terms(root, name, manifest, context["unit_context_sha256"])
         payload = {
             "file": name,
             **languages,
             "role": context["file_roles"],
             "headings": context["toc_heading_contexts"],
-            "terms": terms,
+            "terms": projection.get("entries", []),
+            **({"argument": projection["argument"]} if "argument" in projection else {}),
             "source": source_bytes.decode("utf-8"),
             "target": target_bytes.decode("utf-8"),
         }
+        sources[name] = payload["source"]
+        prepared[name] = (payload, context, languages)
+    if (config.get("translation") or {}).get("argument_map"):
+        from pdf2epub.glossary import validate_translation_context
+
+        result = validate_translation_context(root, f"{task}_subagent_manifest.json", config)
+        if not result["valid"]:
+            raise ValueError("Stale argument map or translation context. Revalidate translation")
+    units = {}
+    for name, (payload, context, languages) in prepared.items():
+        neighbors = _neighbors(name, sources)
+        if neighbors:
+            payload["neighbors"] = neighbors
         identity = {
             "task": task,
             "file": name,
             "source_sha256": src[name],
-            "context_sha256": digest([context, languages]),
+            "context_sha256": digest([context, languages, neighbors]),
             "reviewer": options.policy(),
-            "protocol": digest([INSTRUCTIONS, SCHEMA]),
+            "protocol": digest([INSTRUCTIONS, SCHEMA, VERIFY_INSTRUCTIONS, VERIFY_SCHEMA]),
         }
-        group = digest(identity)
+        group = digest([task, name, src[name], languages])
         binding = {**identity, "revision_group": group, "target_sha256": tgt[name]}
         units[name] = Unit(payload, {**binding, "task_id": digest(binding)})
     return units

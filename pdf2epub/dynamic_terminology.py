@@ -186,6 +186,7 @@ def build_dynamic_unit_contexts(
     for source in sorted(source_root.glob("*.md")):
         source = _confined_path(output_root, source, "dynamic source unit")
         source_text = source.read_text(encoding="utf-8")
+        value = {}
         static_entries: list[dict[str, Any]] = []
         base_path_value = base_contexts.get(source.name)
         base_path = (
@@ -207,6 +208,7 @@ def build_dynamic_unit_contexts(
             "source_file": source.name,
             "language_pair": {"source": source_language, "target": target_language},
             "entries": projection["entries"],
+            **({"argument": value["argument"]} if isinstance(value, dict) and "argument" in value else {}),
             "selection": "scope_aware_exact_source_form_match",
         }
         context_bytes = (json.dumps(context, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")

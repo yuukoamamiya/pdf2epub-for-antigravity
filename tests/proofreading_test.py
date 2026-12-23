@@ -87,6 +87,8 @@ def ok(task, payload, options):
 
 
 def flag(task, payload, options):
+    if "previous_issues" in payload:
+        return verification(task, payload, "unresolved")
     data = ok(task, payload, options)
     if payload["file"] == "a.md":
         data["issues"].append(
@@ -359,3 +361,160 @@ def test_timeout_and_malformed_output(book, monkeypatch):
     assert "timed out" in result["errors"]["a.md"]
     assert "invalid JSON" in result["errors"]["b.md"] and "private" not in str(result)
     assert not book.execute("validate")["current"]
+
+
+def test_minor_is_advisory_and_context_is_not_a_revision(book, monkeypatch):
+    def review(task, payload, options):
+        data = flag(task, {**payload, "file": "a.md"}, options)
+        data["issues"][0]["severity"] = "minor" if payload["file"] == "a.md" else "needs_context"
+        return data
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", review)
+    book.execute("prepare")
+    book.execute("run")
+    result = book.execute("validate")
+    assert not result["revision_required"]
+    assert result["minor"]["a.md"]["issues"] == 1
+    assert result["needs_context"]["b.md"]["review_round"] == 0
+    assert result["status"] == "human_review_required"
+    assert not book.receipt.exists()
+
+
+def verification(task, payload, status):
+    return {
+        "task_id": task,
+        "completed": True,
+        "checks": [
+            {"issue_id": row["issue_id"], "status": status, "target_quote": "中文", "explanation": "checked"}
+            for row in payload["previous_issues"]
+        ],
+    }
+
+
+def revise(book):
+    target = book.root / "translated"
+    (target / "a.md").write_text("修订的中文译文。", encoding="utf-8")
+    assert validate_markdown_subagent(book.root, "translate", book.root / "polished_markdown/validated", target)[
+        "all_passed"
+    ]
+    assert book.execute("prepare")["pending_files"] == ["a.md"]
+
+
+@pytest.mark.parametrize("status", ["fixed", "unresolved", "needs_context"])
+def test_two_isolated_reviews_and_partial_resume(book, monkeypatch, status):
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", flag)
+    book.execute("prepare")
+    book.execute("run")
+    first = book.execute("validate")["revision_required"]["a.md"]
+    old = read(book.root / first["handoff"])["issues"][0]
+    assert old["source_lines"] == [1] and old["acceptance"] == "check meaning"
+    revise(book)
+    calls = []
+
+    def backend(task, payload, options):
+        assert payload["file"] == "a.md"
+        calls.append(task)
+        if "previous_issues" not in payload:
+            assert old["issue_id"] not in str(payload) and "synthetic issue" not in str(payload)
+            return ok(task, payload, options)
+        assert payload["previous_issues"] == [old]
+        result = verification(task, payload, status)
+        if len(calls) == 2:
+            result["checks"] = []
+        return result
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", backend)
+    assert book.execute("run")["pending_files"] == ["a.md"]
+    assert not book.execute("validate")["current"]
+    assert not book.execute("run")["errors"]
+    assert calls[0] != calls[1] == calls[2]
+    result = book.execute("validate")
+    assert result["current"] == (status == "fixed")
+    if status != "fixed":
+        assert result["human_review_required"]["a.md"]["conflicts"] == [old["issue_id"]]
+    assert not book.execute("run")["pending_files"] and len(calls) == 3
+    path = book.root / first["report"]
+    path.write_text("{}")
+    assert not book.status()["current"]
+
+
+def test_minor_does_not_block_or_consume_a_round(book, monkeypatch):
+    def backend(task, payload, options):
+        result = flag(task, payload, options)
+        if result["issues"]:
+            result["issues"][0]["severity"] = "minor"
+        return result
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", backend)
+    book.execute("prepare")
+    assert book.execute("run")["minor"]["a.md"]["review_round"] == 0
+    assert book.execute("validate")["current"]
+    revise(book)
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", flag)
+    assert book.execute("run")["revision_required"]["a.md"]["review_round"] == 1
+
+
+def test_bound_partial_human_decision(book, monkeypatch):
+    def backend(task, payload, options):
+        result = flag(task, payload, options)
+        if result["issues"]:
+            result["issues"].append({**result["issues"][0], "category": "ocr", "severity": "needs_context"})
+        return result
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", backend)
+    book.execute("prepare")
+    record = book.execute("run")["needs_context"]["a.md"]
+    args = dict(file="a.md", decision="human-1", report_sha256=record["report_sha256"])
+    with pytest.raises(ValueError, match="issue IDs"):
+        book.execute("validate", **args, issue_ids=["unknown"])
+    summary = book.execute("validate", **args, issue_ids=record["needs_context"])
+    assert not summary["current"]
+    handoff = read(book.root / summary["revision_required"]["a.md"]["handoff"])
+    assert [row["category"] for row in handoff["issues"]] == ["logic"]
+
+
+def test_verification_cli_is_isolated_and_conflict_requires_human(book, monkeypatch):
+    import subprocess
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", flag)
+    book.execute("prepare")
+    item = book.execute("run")["revision_required"]["a.md"]
+    revise(book)
+    calls = []
+
+    def run(cmd, **kwargs):
+        from pathlib import Path
+
+        payload = json.loads(kwargs["input"].decode().splitlines()[-1])
+        schema = read(Path(cmd[cmd.index("--output-schema") + 1]))
+        calls.append(payload["task_id"])
+        assert "--ephemeral" in cmd and "resume" not in cmd
+        if "previous_issues" in payload:
+            assert "checks" in schema["properties"] and "issues" not in schema["properties"]
+            result = verification(payload["task_id"], payload, "fixed")
+        else:
+            assert "issues" in schema["properties"] and "checks" not in schema["properties"]
+            result = flag(payload["task_id"], payload, None)
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(result).encode())
+
+    monkeypatch.setattr(reviewer, "codex_command", lambda: [sys.executable])
+    monkeypatch.setattr(reviewer.subprocess, "run", run)
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", reviewer.codex_cli)
+    result = book.execute("run")
+    assert len(set(calls)) == 2
+    assert result["human_review_required"]["a.md"]["conflicts"] == item["issue_ids"]
+    assert not book.execute("validate")["current"]
+
+
+@pytest.mark.parametrize("bad", ["duplicate", "unknown", "invented"])
+def test_fail_closed_on_bad_verification_evidence(bad):
+    payload = {"previous_issues": [{"issue_id": "old", "category": "logic"}], "target": "中文"}
+    result = verification("id", payload, "fixed")
+    if bad == "duplicate":
+        result["checks"] *= 2
+    elif bad == "unknown":
+        result["checks"][0]["issue_id"] = "unknown"
+    else:
+        result["checks"][0]["target_quote"] = "invented"
+    with pytest.raises(ValueError):
+        reviewer.check_verification(result, "id", payload)

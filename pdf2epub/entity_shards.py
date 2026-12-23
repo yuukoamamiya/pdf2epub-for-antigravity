@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import argument_map
 from .batching_service import estimate_tokens, positive_int
 from .entity_sources import _safe_output_path, _snapshot_id, validate_entity_source_manifest
 from .entity_extractor import create_entity_template, validate_entities
@@ -62,6 +63,8 @@ def _scope(manifest: dict, names: list[str]) -> dict:
         "book_title": manifest["book_title"],
         "context_sha256": {p: manifest["context_sha256"][p] for paths in context.values() for p in paths},
     }
+    if manifest.get("argument_map"):
+        scope["argument_map"] = True
     digest = _hash(scope)
     base = f"entity_worker_handoffs/{digest}"
     return {
@@ -80,6 +83,8 @@ def _proposal(root: Path, scope: dict) -> str:
     errors = validate_entities(data, scope["book_title"], scope["source_language"], scope["target_language"])
     if errors:
         raise ValueError(f"{path.name}: " + "; ".join(errors))
+    if scope.get("argument_map"):
+        argument_map.validate_notes(data.get("argument_map"), scope["assigned_files"], proposal=True)
     meta = data["metadata"]
     if (
         meta.get("assignment_sha256") != scope["assignment_sha256"]
@@ -111,6 +116,8 @@ def prepare_shards(root: Path, manifest: dict, config: dict, book_title: str) ->
         worker_id = f"entity_{digest[:16]}"
         base = f"entity_worker_handoffs/{digest}"
         template = create_entity_template(book_title, scope["source_language"], scope["target_language"], files)
+        if scope.get("argument_map"):
+            template["argument_map"] = argument_map.template(files, proposal=True)
         template["metadata"]["assignment_sha256"] = digest
         atomic_write_json(_path(root, scope["template_file"]), template)
         atomic_write_json(_path(root, f"{base}/manifest.json"), scope)
@@ -125,7 +132,7 @@ def prepare_shards(root: Path, manifest: dict, config: dict, book_title: str) ->
                 "match_context work or concept and a nonempty disambiguation hint. Preserve all collections, "
                 "source_files and assignment_sha256. Set metadata.extraction_complete=true after reviewing "
                 "every assigned file. Write only output_file. Do not edit the book glossary or remove entries.\n"
-            ),
+            ) + (argument_map.PROPOSAL if scope.get("argument_map") else ""),
         )
         try:
             _proposal(root, scope)
@@ -232,7 +239,7 @@ def prepare_aggregate(root: Path) -> dict:
             "For a work and concept sharing a name, retain both original spellings with match_context work or concept "
             "and disambiguation hints. Copy the template snapshot and every collection, set metadata.extraction_complete "
             "to true, copy aggregate_sha256 into metadata.aggregate_sha256. Write only translation_entities.json.\n"
-        ),
+        ) + (argument_map.SYNTHESIS if manifest.get("argument_map") else ""),
     )
     # The input inventory stays intact for validation. Only the dispatch
     # queue is drained; the independent reviewer still has to reconcile it.
