@@ -13,6 +13,22 @@ from loguru import logger
 from pdf2epub.commands.runtime import load_command_config
 
 
+def _checkpoint_context(manifest):
+    return {key: manifest.get(key) for key in (
+        "source_fingerprint", "layout_fingerprint", "source_language", "target_language",
+        "main_tex", "unit_chars",
+    )}
+
+
+def _resume_baseline(manifest):
+    # Failed attempts never certify their candidate bytes. Only the last
+    # successful compile for this exact context can restore a checkpoint.
+    baseline = manifest.get("last_success")
+    if isinstance(baseline, dict) and baseline.get("context") == _checkpoint_context(manifest):
+        return baseline
+    return manifest
+
+
 def translate_arxiv_command(args):
     """Materialize a TeX project and prepare a Subagent translation task."""
     from pdf2epub.subagent_runtime import estimate_tokens, resolve_subagent_model
@@ -57,7 +73,8 @@ def translate_arxiv_command(args):
         for entry in previous_manifest_units
         if isinstance(entry, dict) and entry.get("id")
     } if isinstance(previous_manifest_units, list) else {}
-    previous_validated_ids = previous_manifest.get("validated_units", [])
+    baseline = _resume_baseline(previous_manifest)
+    previous_validated_ids = baseline.get("validated_units", [])
     previously_validated = (
         set(previous_validated_ids)
         if isinstance(previous_validated_ids, list)
@@ -113,7 +130,7 @@ def translate_arxiv_command(args):
                 ("unit_chars", unit_chars),
             )
         )
-        previous_target_hashes = previous_manifest.get(
+        previous_target_hashes = baseline.get(
             "validated_target_sha256", {}
         )
         previous_target_hashes = (
@@ -319,6 +336,12 @@ def translate_arxiv_validate_command(args):
         # A non-empty TeX unit is only a candidate until the reconstructed
         # project compiles successfully.  Keep a separate durable checkpoint
         # so --resume never trusts a truncated or compile-breaking file.
+        if manifest.get("validated_units") and manifest.get("validated_target_sha256"):
+            manifest["last_success"] = {
+                "context": _checkpoint_context(manifest),
+                "validated_units": manifest["validated_units"],
+                "validated_target_sha256": manifest["validated_target_sha256"],
+            }
         manifest["validated_units"] = []
         manifest["validated_target_sha256"] = {}
         manifest["safety_blocked_units"] = safety_blocked_units
@@ -359,6 +382,7 @@ def translate_arxiv_validate_command(args):
                 f"{changed_during_compile[:10]}"
             )
             return 1
+        manifest.pop("last_success", None)
         manifest["validated_units"] = completed_units
         manifest["validated_target_sha256"] = candidate_target_sha256
         atomic_write_json(manifest_path, manifest)

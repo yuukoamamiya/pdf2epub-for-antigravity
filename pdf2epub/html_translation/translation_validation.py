@@ -13,7 +13,8 @@ from pdf2epub.glossary import validate_translation_context
 from pdf2epub.markdown_validation import target_language_ratio_check
 from pdf2epub.special_role_audit import validate_special_role_markers
 from pdf2epub.subagent_safety import detect_refusal
-from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+from pdf2epub.state_lock import locked_json_update
+from pdf2epub.workflow_contracts import sha256_file
 from pdf2epub.workflow_contracts import LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
 from .validation import nonempty_lines, tag_mismatch_count
 from .metadata_validation import HTMLMetadataValidator, MetadataValidationWorkspace
@@ -517,17 +518,19 @@ class HTMLTranslationValidator:
             "all_passed": all_passed,
             "book_complete": all_passed if scope == "book" else False,
         }
+
     def persist_checkpoint(self, report: Dict[str, Any]) -> None:
         """Merge an HTML single-file result into the resume ledger."""
         path = self.output_dir / "translate-html_file_validation.json"
-        records: Dict[str, Any] = {}
-        if path.is_file():
-            try:
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict) and isinstance(loaded.get("files"), dict):
-                    records = loaded["files"]
-            except (OSError, json.JSONDecodeError, AttributeError, TypeError):
-                records = {}
+        with locked_json_update(path) as ledger:
+            ledger.update(schema_version=HTML_FILE_VALIDATION_SCHEMA_VERSION,
+                          task="translate-html", scope="file-checkpoints")
+            records = ledger.setdefault("files", {})
+            records.update(self._checkpoint_records(report))
+
+    @staticmethod
+    def _checkpoint_records(report: Dict[str, Any]) -> dict:
+        records = {}
         for name in report.get("files_checked", [report.get("file")]):
             if not name:
                 continue
@@ -547,12 +550,4 @@ class HTMLTranslationValidator:
                 "invalid": [item for item in report.get("invalid", []) if item.get("file") == str(name)],
                 "safety_blocked": str(name) in report.get("safety_blocked", []),
             }
-        atomic_write_json(
-            path,
-            {
-                "schema_version": HTML_FILE_VALIDATION_SCHEMA_VERSION,
-                "task": "translate-html",
-                "scope": "file-checkpoints",
-                "files": records,
-            },
-        )
+        return records

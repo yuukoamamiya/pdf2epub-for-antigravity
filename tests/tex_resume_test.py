@@ -248,3 +248,33 @@ def test_legacy_manifest_without_target_hash_does_not_reuse_checkpoints(
     manifest = _manifest(run_dir)
     assert manifest["validated_units"] == []
     assert manifest["completed_units"] == []
+
+
+def test_transient_recompile_failure_preserves_only_matching_success(tex_run, monkeypatch):
+    source, run_dir = tex_run
+    _install_successful_compiler(monkeypatch)
+    _prepare(source, run_dir, monkeypatch, resume=False)
+    _copy_units_to_targets(run_dir)
+    assert _validate(run_dir) == 0
+    passed = _manifest(run_dir)
+
+    class FailedCompiler:
+        def __init__(self, **kwargs):
+            pass
+
+        def compile(self, *args):
+            return SimpleNamespace(success=False, tail=lambda: "transient error")
+
+    monkeypatch.setattr("pdf2epub.tex_translation.compiler.TexCompiler", FailedCompiler)
+    for _ in range(2):
+        assert _validate(run_dir) == 1
+        assert _manifest(run_dir)["validated_units"] == []
+    _prepare(source, run_dir, monkeypatch, resume=True)
+    resumed = _manifest(run_dir)
+    assert resumed["pending_units"] == []
+    assert resumed["validated_target_sha256"] == passed["validated_target_sha256"]
+    assert _validate(run_dir) == 1
+    unit = passed["units"][0]
+    (run_dir / unit["target_file"]).write_text("changed", encoding="utf8")
+    _prepare(source, run_dir, monkeypatch, resume=True)
+    assert unit["id"] in _manifest(run_dir)["pending_units"]

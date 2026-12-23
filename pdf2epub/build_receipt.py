@@ -12,7 +12,8 @@ import hashlib
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
-from .workflow_contracts import atomic_write_json, sha256_file
+from .state_lock import locked_json_update
+from .workflow_contracts import sha256_file
 
 
 BUILD_RECEIPT_SCHEMA_VERSION = 1
@@ -68,13 +69,6 @@ def write_build_receipt(
     output_dir = Path(output_dir)
     epub_path = Path(epub_path)
     path = receipt_path(output_dir)
-    try:
-        existing = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        existing = {}
-    builds = existing.get("builds") if isinstance(existing, dict) else None
-    if not isinstance(builds, dict):
-        builds = {}
     resolved_output = output_dir.resolve()
     resolved_epub = epub_path.resolve()
     external_epub_path: Optional[str] = None
@@ -92,7 +86,7 @@ def write_build_receipt(
         cover_path = Path(cover) if cover else None
         bound_inputs["metadata_enrichment_cover"] = sha256_file(cover_path) if cover_path and cover_path.is_file() else None
         bound_inputs["metadata_enrichment_cover_path"] = str(cover_path.resolve()) if cover_path and cover_path.is_file() else None
-    builds[kind] = {
+    entry = {
         "epub": relative,
         **({"external_epub_path": external_epub_path} if external_epub_path is not None else {}),
         "sha256": sha256_file(epub_path),
@@ -100,11 +94,9 @@ def write_build_receipt(
         "inputs": bound_inputs,
         **({"metadata_enrichment_outcome": dict(metadata_outcome)} if metadata_outcome is not None else {}),
     }
-    receipt = {
-        "schema_version": BUILD_RECEIPT_SCHEMA_VERSION,
-        "builds": builds,
-    }
-    atomic_write_json(path, receipt)
+    with locked_json_update(path) as receipt:
+        receipt["schema_version"] = BUILD_RECEIPT_SCHEMA_VERSION
+        receipt.setdefault("builds", {})[kind] = entry
     return receipt
 
 

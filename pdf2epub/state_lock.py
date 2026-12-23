@@ -118,3 +118,20 @@ def state_lock(
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
     finally:
         thread_lock.release()
+
+
+@contextmanager
+def locked_json_update(path: Path) -> Iterator[dict]:
+    """Read, mutate and atomically publish one JSON object under the same lock."""
+    import json
+    from .workflow_contracts import atomic_write_json
+
+    with state_lock(path):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected a JSON object: {path}")
+        yield data
+        atomic_write_json(path, data)

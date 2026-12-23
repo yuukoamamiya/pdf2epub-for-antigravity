@@ -282,3 +282,37 @@ assert HTMLEpubBuilder is Builder
 assert HTMLEpubPipeline is not None
 """
     subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+
+def test_concurrent_file_validation_merges_checkpoints(tmp_path, monkeypatch):
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from pdf2epub.html_translation.translation_validation import HTMLTranslationValidator, HTMLValidationWorkspace
+
+    validator = HTMLTranslationValidator(HTMLValidationWorkspace(tmp_path, tmp_path, tmp_path, {}))
+    names = [f"chapter{i}.md" for i in range(8)]
+    start = threading.Barrier(len(names))
+    path = tmp_path / "translate-html_file_validation.json"
+    path.write_text('{"files": {}}', encoding="utf8")
+    original = Path.read_text
+
+    def slow_read(self, *args, **kwargs):
+        result = original(self, *args, **kwargs)
+        if self == path:
+            time.sleep(0.015)
+        return result
+
+    def persist(name):
+        start.wait(timeout=10)
+        validator.persist_checkpoint({
+            "file": name, "all_passed": True, "source_snapshot": {"valid": True},
+            "valid_files": [name], "target_sha256": {name: name},
+        })
+
+    monkeypatch.setattr(Path, "read_text", slow_read)
+    with ThreadPoolExecutor(len(names)) as pool:
+        list(pool.map(persist, names))
+    ledger = json.loads(path.read_text(encoding="utf8"))
+    assert set(ledger["files"]) == set(names)
+    assert all(record["target_sha256"] == name for name, record in ledger["files"].items())

@@ -102,3 +102,41 @@ def test_state_lock_subtracts_thread_lock_wait_from_os_lock_timeout(tmp_path: Pa
 
     assert len(observed) == 1
     assert 0.0 <= observed[0] < 0.16
+
+
+def test_locked_json_update_preserves_prior_bytes_on_failure(tmp_path):
+    from pdf2epub.state_lock import locked_json_update
+
+    path = tmp_path / "status.json"
+    with locked_json_update(path) as data:
+        data["value"] = 1
+    original = path.read_bytes()
+    with pytest.raises(RuntimeError):
+        with locked_json_update(path) as data:
+            data["value"] = 2
+            raise RuntimeError("interrupted")
+    assert path.read_bytes() == original
+    path.write_bytes(b"{")
+    with pytest.raises(ValueError):
+        with locked_json_update(path):
+            pytest.fail("corrupt registry must be preserved")
+    assert path.read_bytes() == b"{"
+
+
+def test_concurrent_package_receipts_preserve_both_targets(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from pdf2epub.build_receipt import PDF_SOURCE, PDF_TRANSLATED, receipt_status, write_build_receipt
+
+    start = threading.Barrier(2)
+
+    def publish(kind):
+        path = tmp_path / f"{kind}.epub"
+        path.write_bytes(kind.encode())
+        start.wait(timeout=5)
+        write_build_receipt(tmp_path, path, kind=kind)
+
+    kinds = [PDF_SOURCE, PDF_TRANSLATED]
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(publish, kinds))
+    for kind in kinds:
+        assert receipt_status(tmp_path, kind)[0] == "current"
