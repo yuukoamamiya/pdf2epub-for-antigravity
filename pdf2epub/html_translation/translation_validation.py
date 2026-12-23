@@ -17,7 +17,7 @@ from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
 from pdf2epub.workflow_contracts import LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
 from .validation import nonempty_lines, tag_mismatch_count
 from .metadata_validation import HTMLMetadataValidator, MetadataValidationWorkspace
-from .unit_files import HTMLUnitStore, HTMLUnitWorkspace
+from .unit_files import HTMLUnitStore, HTMLUnitWorkspace, mapping_hashes, valid_html_manifest
 
 
 HTML_FILE_VALIDATION_SCHEMA_VERSION = LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
@@ -192,6 +192,16 @@ class HTMLTranslationValidator:
             # one because html-prepare is the source of the inventory.
             snapshot_errors.append("translate-html_subagent_manifest.json is missing")
 
+        mappings = {}
+        if file_name is None and not valid_html_manifest(manifest):
+            snapshot_errors.append("Invalid or incomplete HTML manifest; rerun html-prepare --resume")
+        if file_name is None or "mapping_sha256" in manifest:
+            try:
+                mappings = mapping_hashes(self.compressed_units_dir)
+                if manifest.get("mapping_sha256") != mappings:
+                    snapshot_errors.append("HTML reconstruction mappings changed after html-prepare")
+            except (OSError, ValueError) as exc:
+                snapshot_errors.append(f"Invalid HTML mapping: {exc}")
         if manifest:
             manifest_files = manifest.get("files")
             if not isinstance(manifest_files, list) or not all(
@@ -486,6 +496,7 @@ class HTMLTranslationValidator:
                 for name, snapshot in resume_contexts.items()
                 if name in source_sha256 and name in snapshot.get("file_role_sources", {})
             },
+            "mapping_sha256": mappings,
             "source_snapshot": source_snapshot,
             "target_language_audits": target_language_audits,
             "target_language_blocked": sorted(

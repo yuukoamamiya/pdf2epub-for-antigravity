@@ -115,6 +115,9 @@ def test_html_split_unit_file_scope_and_book_completeness(tmp_path, monkeypatch)
     input_epub = tmp_path / "input.epub"
     input_epub.write_bytes(b"synthetic epub")
     manifest = {
+        "schema_version": 1, "task": "translate-html",
+        "source_language": "English", "target_language": "Chinese",
+        "mapping_sha256": {"Notes.mapping.json": hashlib.sha256((units / "Notes.mapping.json").read_bytes()).hexdigest()},
         "files": names,
         "file_roles": {name: "notes" for name in names},
         "source_sha256": {

@@ -815,6 +815,9 @@ def test_ebook_status_requires_current_units_and_attributed_artifact(tmp_path, m
     snapshot = {"task": task, "source_sha256": {name: sha256_file(src / name)},
                 "source_language": "English", "target_language": "Chinese",
                 "input_epub_sha256": sha256_file(original)}
+    if not novel:
+        from pdf2epub.html_translation.unit_files import mapping_hashes
+        snapshot.update(schema_version=1, mapping_sha256=mapping_hashes(src))
     atomic_write_json(root / ("novel_subagent_manifest.json" if novel else "translate-html_subagent_manifest.json"),
                       {**snapshot, "files": [name]})
     atomic_write_json(root / f"{task}_validation.json", {**snapshot, "scope": "book", "all_passed": True,

@@ -87,6 +87,10 @@ def _build_manifest(request, plan, context, decision, model, visual_dir, seconda
             ),
         )
     )
+    if request.task == "translate-html":
+        from .html_translation.unit_files import mapping_hashes
+
+        manifest["mapping_sha256"] = mapping_hashes(request.source_dir)
     if request.task == "polish" and request.footnote_semantics_enabled:
         from .polish_footnote_semantics import build_semantic_review_contract
 

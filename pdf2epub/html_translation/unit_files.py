@@ -6,9 +6,37 @@ import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List
+from pdf2epub.workflow_contracts import sha256_file
 from .package_identity import unit_id_for_package_path, validate_package_relative_path
 
 PART_FILE_RE = re.compile(r'^(.+)\.part(\d+)\.md$')
+
+
+def mapping_hashes(directory: Path) -> dict[str, str]:
+    """Bind reconstruction order, markup and ZIP identity to the prepared task."""
+    root = directory.resolve()
+    hashes = {}
+    for path in sorted(directory.glob("*.mapping.json")):
+        path.resolve().relative_to(root)
+        hashes[path.name] = sha256_file(path)
+    return hashes
+
+
+def valid_html_manifest(manifest: dict) -> bool:
+    names = manifest.get("files")
+    return (
+        manifest.get("schema_version") == 1 and manifest.get("task") == "translate-html"
+        and isinstance(names, list) and bool(names)
+        and all(isinstance(n, str) and Path(n).name == n and n.endswith(".md") for n in names)
+        and len(set(names)) == len(names)
+        and all(isinstance(manifest.get(k), str) and manifest[k].strip()
+                for k in ("source_language", "target_language", "input_epub_sha256"))
+        and isinstance(manifest.get("source_sha256"), dict)
+        and set(manifest["source_sha256"]) == set(names)
+        and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v)
+                for v in manifest["source_sha256"].values())
+        and isinstance(manifest.get("mapping_sha256"), dict) and bool(manifest["mapping_sha256"])
+    )
 
 
 @dataclass(frozen=True)

@@ -25,3 +25,4 @@ class BuildConfig:
     config_path: Optional[Path] = None
     enrichment_outcome: Optional[Dict[str, Any]] = None
     protected_sources: tuple[Path, ...] = ()
+    expected_replacements: Optional[int] = None

@@ -37,6 +37,7 @@ class NovelUnit:
     image_refs: List[str] = field(default_factory=list)
     toc_title: Optional[str] = None  # Chapter title from TOC (for glossary injection)
     source_href: Optional[str] = None  # Original XHTML href in EPUB
+    package_relative_path: Optional[str] = None
 
 
 class NovelExtractor:
@@ -116,6 +117,7 @@ class NovelExtractor:
                 text_path=out_path,
                 has_content=has_content,
                 image_refs=image_refs,
+                package_relative_path=item.get("full_href"),
                 source_href=href,
             ))
 
@@ -304,26 +306,19 @@ class NovelExtractor:
 
         <ruby><rb>経緯</rb><rt>いきさつ</rt></ruby> → 経緯(いきさつ)
         """
-        base_text = ""
-        reading_text = ""
-
+        base = [ruby_element.text or ""]
+        readings = []
         for child in ruby_element:
-            child_tag = etree.QName(child.tag).localname if isinstance(child.tag, str) else ''
-
-            if child_tag == 'rb':
-                base_text += (child.text or '')
-                # Also collect any nested text
-                for sub in child:
-                    base_text += (sub.text or '') + (sub.tail or '')
-            elif child_tag == 'rt':
-                reading_text += (child.text or '')
-            elif child_tag == 'rp':
-                pass  # Skip ruby parentheses markers
-
-        # Also handle direct text in ruby element (no <rb> wrapper)
-        if not base_text and ruby_element.text:
-            base_text = ruby_element.text
-
+            if isinstance(child.tag, str):
+                tag = etree.QName(child.tag).localname
+                if tag == "rt":
+                    readings.extend(child.itertext())
+                elif tag not in {"rp", "rtc"}:
+                    base.extend(child.itertext())
+            # Unwrapped ruby bases after the first annotation live in tails.
+            base.append(child.tail or "")
+        base_text = "".join(base)
+        reading_text = "".join(readings)
         if base_text and reading_text:
             return f"{base_text}({reading_text})"
         return base_text or reading_text or ''

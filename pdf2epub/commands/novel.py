@@ -455,6 +455,7 @@ def build_novel_epub_command(args):
         build_config = BuildConfig(
             original_epub=epub_path,
             translated_dir=xhtml_dir,
+            expected_replacements=total_content,
             output_path=output_epub,
             protected_sources=tuple(ebook_sources(output_dir, config, context.config_path)),
             book_title=book_title,
@@ -519,6 +520,11 @@ def _convert_txt_to_xhtml(units, translated_dir, xhtml_dir, parser):
     from pdf2epub.html_translation.compressor import HTMLCompressor
     from pdf2epub.html_translation.novel_extractor import NovelExtractor
 
+    from pdf2epub.html_translation.package_identity import PACKAGE_PATH_MANIFEST, validate_package_relative_path
+    from pdf2epub.workflow_contracts import atomic_write_json
+
+    bindings = []
+    seen = set()
     IMAGE_PATTERN = r'\[Image:\s*([^\]]+)\]'
 
     def nonempty_lines(text):
@@ -693,13 +699,20 @@ def _convert_txt_to_xhtml(units, translated_dir, xhtml_dir, parser):
 
         xhtml = compressor.decompress('\n'.join(prepared_lines), mapping)
 
-        # Use the original XHTML filename
-        if unit.source_href:
-            out_name = Path(unit.source_href).name
-        else:
-            out_name = f"{unit.file_name}.xhtml"
-
-        (xhtml_dir / out_name).write_text(xhtml, encoding='utf-8')
+        package_path = getattr(unit, "package_relative_path", None)
+        # Real spine entries supply the decoded ZIP path, including OPF directory.
+        relative = validate_package_relative_path(package_path or Path(unit.source_href).name)
+        if relative.casefold() in seen:
+            raise ValueError(f"Duplicate novel XHTML destination: {relative}")
+        seen.add(relative.casefold())
+        destination = xhtml_dir / relative
+        destination.resolve().relative_to(xhtml_dir.resolve())
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(xhtml, encoding="utf-8")
+        if package_path:
+            bindings.append({"translated_path": relative, "package_relative_path": relative})
         converted_count += 1
 
+    if bindings:
+        atomic_write_json(xhtml_dir / PACKAGE_PATH_MANIFEST, {"schema_version": 1, "documents": bindings})
     return converted_count

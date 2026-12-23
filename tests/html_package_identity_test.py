@@ -544,6 +544,26 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
     prior = output.read_bytes()
     stem = unit_id_for_package_path("OEBPS/A/chapter.xhtml")
     assert (tgt / f"{stem}.part2.md").exists()
+    manifest_path = root / "translate-html_subagent_manifest.json"
+    original_manifest = load_json_object(manifest_path)
+    mapping_path = src / f"{stem}.mapping.json"
+    original_mapping = load_json_object(mapping_path)
+    for path, replacement in (
+        (mapping_path, {**original_mapping, "translation_parts": original_mapping["translation_parts"][::-1]}),
+        (manifest_path, {}),
+        (manifest_path, {**original_manifest, "mapping_sha256": {}}),
+        (manifest_path, {**original_manifest, "task": "translate"}),
+        (manifest_path, {**original_manifest, "schema_version": 999}),
+    ):
+        prior_bytes = path.read_bytes()
+        atomic_write_json(path, replacement)
+        assert not build_status(config)["stages"][-1]["current"]
+        assert run("html-validate") == 1
+        assert not load_json_object(root / "translate-html_validation.json")["source_snapshot"]["valid"]
+        assert run("build-html-epub", "-o", str(output)) == 1
+        assert output.read_bytes() == prior
+        path.write_bytes(prior_bytes)
+        assert run("html-validate") == 0
     (tgt / f"{stem}.part0.md").write_text("旧", encoding="utf-8")
     assert run("build-html-epub", "-o", str(output)) == 1
     assert output.read_bytes() == prior
@@ -575,3 +595,46 @@ def test_mapping_order_incomplete_duplicate_and_line_consumption(tmp_path):
     for text in ("one", "one\ntwo\nthree"):
         with pytest.raises(ValueError, match="requires 2"):
             compressor.decompress(text, contract)
+
+
+def test_novel_rebuild_uses_exact_member_paths_and_replaces_every_document(tmp_path):
+    from pdf2epub.commands.novel import _convert_txt_to_xhtml
+    from pdf2epub.html_translation.builder import BuildConfig, HTMLEpubBuilder
+    from pdf2epub.html_translation.epub_parser import EPUBParser
+    from pdf2epub.html_translation.novel_extractor import NovelExtractor
+
+    source = tmp_path / "input.epub"
+    documents = _write_identity_epub(source)
+    parser = EPUBParser(str(source))
+    units = NovelExtractor(parser).extract_all(tmp_path / "units")
+    translated = tmp_path / "translations"
+    translated.mkdir()
+    for unit in units:
+        text = unit.text_path.read_text(encoding="utf8")
+        (translated / unit.text_path.name).write_text(text.replace("Original", "Translated"), encoding="utf8")
+    final = tmp_path / "final"
+    assert _convert_txt_to_xhtml(units, translated, final, parser) == len(documents)
+    output = tmp_path / "result.epub"
+    cfg = BuildConfig(source, final, output, "Example", epubcheck_mode="off",
+                      expected_replacements=len(documents))
+    HTMLEpubBuilder(cfg).build()
+    with zipfile.ZipFile(output) as archive:
+        for path in documents:
+            assert b"Translated" in archive.read(path)
+            assert b"Original" not in archive.read(path)
+    prior = output.read_bytes()
+    cfg.expected_replacements += 1
+    with pytest.raises(ValueError, match="replacement count"):
+        HTMLEpubBuilder(cfg).build()
+    assert output.read_bytes() == prior
+
+
+@pytest.mark.parametrize(("ruby", "expected"), [
+    ("東<rt>とう</rt>京<rt>きょう</rt>", "東京(とうきょう)"),
+    ("<rb><i>東</i></rb><rp>(</rp><rt>とう</rt><rp>)</rp>京<rt>きょう</rt>", "東京(とうきょう)"),
+])
+def test_novel_ruby_keeps_interleaved_base_text(ruby, expected):
+    from pdf2epub.html_translation.novel_extractor import NovelExtractor
+
+    text, _ = NovelExtractor(None)._convert_xhtml_to_text(f"<html><body><p><ruby>{ruby}</ruby></p></body></html>")
+    assert text == expected

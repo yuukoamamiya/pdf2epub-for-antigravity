@@ -55,6 +55,9 @@ class HTMLReconstructor:
 
         require_review(context.output_dir, context.config or {}, context.config_path)
         validation = context.validate_units()
+        snapshot = validation.get("source_snapshot", {})
+        if snapshot.get("valid") is False:
+            raise ValueError("Invalid HTML source snapshot: " + "; ".join(snapshot["errors"][:10]))
         if not validation["all_passed"] and not allow_partial:
             metadata_errors = validation.get("metadata", {}).get("errors", [])
             detail = list(metadata_errors)

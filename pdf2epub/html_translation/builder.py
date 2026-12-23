@@ -134,6 +134,9 @@ class HTMLEpubBuilder:
 
             # Step 2: Find and replace XHTML files
             replaced_count = self._replace_xhtml_files(extract_dir)
+            expected = self.config.expected_replacements
+            if expected is not None and replaced_count != expected:
+                raise ValueError(f"XHTML replacement count mismatch: expected {expected}, got {replaced_count}")
             logger.info(f"Replaced {replaced_count} XHTML files")
 
             # Step 3: Update metadata if provided
