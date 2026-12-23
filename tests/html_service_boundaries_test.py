@@ -316,3 +316,39 @@ def test_concurrent_file_validation_merges_checkpoints(tmp_path, monkeypatch):
     ledger = json.loads(path.read_text(encoding="utf8"))
     assert set(ledger["files"]) == set(names)
     assert all(record["target_sha256"] == name for name, record in ledger["files"].items())
+
+
+def test_prepared_file_validation_only_reads_own_mapping(tmp_path, monkeypatch):
+    from pdf2epub.html_translation import translation_validation as validation
+    from pdf2epub.html_translation.unit_files import mapping_hashes
+    from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+
+    src = tmp_path / "compressed_units"
+    tgt = tmp_path / "translated_compressed"
+    src.mkdir()
+    tgt.mkdir()
+    names = ["a.part1.md", "a.part2.md", "b.md"]
+    for name in names:
+        (src / name).write_bytes(b"Hello")
+        (tgt / name).write_text("你好", encoding="utf8")
+    atomic_write_json(src / "a.mapping.json", {"translation_parts": names[:2]})
+    atomic_write_json(src / "b.mapping.json", {})
+    (tmp_path / "input.epub").write_bytes(b"example")
+    atomic_write_json(tmp_path / "translate-html_subagent_manifest.json", {
+        "task": "translate-html", "schema_version": 1, "files": names,
+        "source_language": "English", "target_language": "Chinese",
+        "source_sha256": {n: sha256_file(src / n) for n in names},
+        "input_epub_sha256": sha256_file(tmp_path / "input.epub"),
+        "mapping_sha256": mapping_hashes(src),
+    })
+    validator = validation.HTMLTranslationValidator(validation.HTMLValidationWorkspace(tmp_path, src, tgt, {}))
+    snapshot = validation._resume_context_snapshot
+    calls = []
+    monkeypatch.setattr(validation, "_resume_context_snapshot",
+                        lambda m, n: calls.append(n) or snapshot(m, n))
+    (src / "b.mapping.json").write_bytes(b"{")
+    assert validator.validate(names[0])["all_passed"]
+    assert calls == names[:1]
+    assert not validator.validate()["source_snapshot"]["valid"]
+    atomic_write_json(src / "a.mapping.json", {"translation_parts": names[:2][::-1]})
+    assert not validator.validate(names[0])["all_passed"]

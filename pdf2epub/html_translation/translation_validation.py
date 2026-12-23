@@ -1,6 +1,7 @@
 """Single-unit and full-book HTML translation validation and checkpointing."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -18,7 +19,9 @@ from pdf2epub.workflow_contracts import sha256_file
 from pdf2epub.workflow_contracts import LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
 from .validation import nonempty_lines, tag_mismatch_count
 from .metadata_validation import HTMLMetadataValidator, MetadataValidationWorkspace
-from .unit_files import HTMLUnitStore, HTMLUnitWorkspace, html_task_identity, mapping_hashes, valid_html_manifest
+from .unit_files import (
+    HTMLUnitStore, HTMLUnitWorkspace, html_task_identity, mapping_hashes, selected_mapping, valid_html_manifest,
+)
 
 
 HTML_FILE_VALIDATION_SCHEMA_VERSION = LEGACY_MARKDOWN_VALIDATION_SCHEMA_VERSION
@@ -154,12 +157,6 @@ class HTMLTranslationValidator:
         requested_file = validate_file_name(file_name)
         missing = []
         snapshot_errors: List[str] = []
-        try:
-            mapping_names = self._unit_store().declared_translation_files(check_targets=file_name is None)
-            declared_names = self._declared_html_source_names()
-        except (OSError, ValueError) as exc:
-            snapshot_errors.append(f"Invalid HTML inventory: {exc}")
-            mapping_names = declared_names = []
         manifest_path = self.output_dir / "translate-html_subagent_manifest.json"
         manifest: Dict[str, Any] = {}
         manifest_file_roles: Dict[str, str] = {}
@@ -194,15 +191,35 @@ class HTMLTranslationValidator:
             snapshot_errors.append("translate-html_subagent_manifest.json is missing")
 
         mappings = {}
-        if file_name is None and not valid_html_manifest(manifest):
+        raw_names = manifest.get("files")
+        has_names = isinstance(raw_names, list) and all(isinstance(n, str) for n in raw_names)
+        declared_names = list(dict.fromkeys(
+            n for n in raw_names if Path(n).name == n and n.endswith(".md")
+        )) if has_names else []
+        declared_set = set(declared_names)
+        mapping_names = []
+        scoped = requested_file is not None and "mapping_sha256" in manifest
+        require_snapshot = file_name is None or scoped or (manifest_path.is_file() and not manifest)
+        if require_snapshot and not valid_html_manifest(manifest):
             snapshot_errors.append("Invalid or incomplete HTML manifest; rerun html-prepare --resume")
-        if file_name is None or "mapping_sha256" in manifest:
-            try:
-                mappings = mapping_hashes(self.compressed_units_dir)
-                if manifest.get("mapping_sha256") != mappings:
-                    snapshot_errors.append("HTML reconstruction mappings changed after html-prepare")
-            except (OSError, ValueError) as exc:
-                snapshot_errors.append(f"Invalid HTML mapping: {exc}")
+        try:
+            if scoped:
+                if not snapshot_errors and requested_file in declared_set:
+                    mappings = selected_mapping(self.compressed_units_dir, requested_file, manifest["mapping_sha256"])
+                    mapping_names = [requested_file]
+            else:
+                mapping_names = self._unit_store().declared_translation_files(check_targets=file_name is None)
+                if not has_names:
+                    declared_names = mapping_names or sorted(
+                        path.name for path in self.compressed_units_dir.glob("*.md") if path.is_file()
+                    )
+                    declared_set = set(declared_names)
+                if file_name is None:
+                    mappings = mapping_hashes(self.compressed_units_dir)
+                    if manifest.get("mapping_sha256") != mappings:
+                        snapshot_errors.append("HTML reconstruction mappings changed after html-prepare")
+        except (OSError, ValueError) as exc:
+            snapshot_errors.append(f"Invalid HTML inventory: {exc}")
         if manifest:
             manifest_files = manifest.get("files")
             if not isinstance(manifest_files, list) or not all(
@@ -211,7 +228,7 @@ class HTMLTranslationValidator:
                 snapshot_errors.append("HTML manifest files inventory is invalid")
                 manifest_files = []
             manifest_files = list(dict.fromkeys(manifest_files))
-            if set(manifest_files) != set(mapping_names):
+            if not scoped and set(manifest_files) != set(mapping_names):
                 snapshot_errors.append(
                     "HTML mapping inventory differs from the Subagent manifest"
                 )
@@ -240,7 +257,7 @@ class HTMLTranslationValidator:
         source_snapshot = {
             "valid": not snapshot_errors,
             "manifest": str(manifest_path),
-            "expected_files": sorted(snapshot_expected_hashes),
+            "expected_files": [requested_file] if scoped else sorted(snapshot_expected_hashes),
             "actual_files": sorted(mapping_names),
             "errors": snapshot_errors,
         }
@@ -269,8 +286,8 @@ class HTMLTranslationValidator:
         target_sha256 = {}
         target_language_audits: Dict[str, Dict[str, Any]] = {}
         resume_contexts = {
-            name: _resume_context_snapshot(manifest, name)
-            for name in declared_names
+            path.name: _resume_context_snapshot(manifest, path.name)
+            for path in all_sources
         }
         special_role_groups: Dict[str, Dict[str, Any]] = {}
         target_language = manifest.get("target_language") or (
@@ -283,8 +300,12 @@ class HTMLTranslationValidator:
                 missing.append(src_file.name)
                 continue
 
-            src_content = src_file.read_text(encoding="utf-8")
-            tgt_content = tgt_file.read_text(encoding="utf-8")
+            src_bytes, tgt_bytes = src_file.read_bytes(), tgt_file.read_bytes()
+            # Match Path.read_text newline semantics while hashing the same bytes.
+            src_content, tgt_content = (
+                data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+                for data in (src_bytes, tgt_bytes)
+            )
             role, role_source = resolve_translation_file_role(
                 src_file.name, src_content,
                 declared_role=manifest_file_roles.get(src_file.name),
@@ -306,8 +327,8 @@ class HTMLTranslationValidator:
                 group["sources"].append(src_content)
                 group["targets"].append(tgt_content)
                 group["files"].append(src_file.name)
-            source_sha256[src_file.name] = sha256_file(src_file)
-            target_sha256[src_file.name] = sha256_file(tgt_file)
+            source_sha256[src_file.name] = hashlib.sha256(src_bytes).hexdigest()
+            target_sha256[src_file.name] = hashlib.sha256(tgt_bytes).hexdigest()
 
             expected_source_hash = snapshot_expected_hashes.get(src_file.name)
             if expected_source_hash and source_sha256[src_file.name] != expected_source_hash:
@@ -392,6 +413,7 @@ class HTMLTranslationValidator:
                 for name in group["files"]:
                     if name in valid_files:
                         valid_files.remove(name)
+                        valid -= 1
 
         if file_name is None:
             identity = html_task_identity(self.output_dir, manifest)
@@ -499,6 +521,7 @@ class HTMLTranslationValidator:
                 for name, snapshot in resume_contexts.items()
                 if name in source_sha256 and name in snapshot.get("file_role_sources", {})
             },
+            "prepared_source_sha256": snapshot_expected_hashes if file_name is None else {},
             "mapping_sha256": mappings,
             "source_snapshot": source_snapshot,
             "target_language_audits": target_language_audits,
@@ -510,8 +533,8 @@ class HTMLTranslationValidator:
             "declared_files": declared_names,
             "ignored_source_files": sorted(
                 path.name for path in self.compressed_units_dir.glob("*.md")
-                if path.name not in set(declared_names)
-            ),
+                if path.name not in declared_set
+            ) if file_name is None else [],
             "metadata": metadata_report,
             "translation_context": context_report,
             "dynamic_terminology": dynamic_report,

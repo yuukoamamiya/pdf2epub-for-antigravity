@@ -184,7 +184,23 @@ def test_full_package_identity_survives_extraction_grouping_reconstruction_and_r
                 translated, encoding="utf-8"
             )
 
-        pipeline.validate_translated_units = lambda *_args: {"all_passed": True, "missing": []}
+        from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+        from pdf2epub.html_translation.unit_files import mapping_hashes, html_task_identity
+        manifest = {
+            "schema_version": 1, "task": "translate-html", "files": declared,
+            "source_language": "English", "target_language": "Chinese",
+            "input_epub_sha256": sha256_file(source_epub),
+            "source_sha256": {n: sha256_file(pipeline.compressed_units_dir / n) for n in declared},
+            "mapping_sha256": mapping_hashes(pipeline.compressed_units_dir),
+        }
+        atomic_write_json(pipeline.output_dir / "translate-html_subagent_manifest.json", manifest)
+        pipeline.validate_translated_units = lambda *_args: {
+            "all_passed": True, "missing": [], "declared_files": declared,
+            "prepared_source_sha256": manifest["source_sha256"],
+            "mapping_sha256": manifest["mapping_sha256"],
+            "target_sha256": {n: sha256_file(pipeline.translated_dir / n) for n in declared},
+            **html_task_identity(pipeline.output_dir, manifest),
+        }
         pipeline.write_translation_report = lambda **_kwargs: tmp_path / "report.json"
         output_epub = tmp_path / "translated.epub"
         pipeline.postprocess_and_build(output_epub=output_epub)
@@ -536,7 +552,20 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
         assert run("build-html-epub", "-o", str(protected.relative_to(tmp_path))) == 1
         assert (protected.read_bytes() if protected.exists() else None) == original
     output = tmp_path / "result.epub"
-    assert run("build-html-epub", "-o", str(output)) == 0
+    from pdf2epub.html_translation.translation_validation import HTMLTranslationValidator
+    from pdf2epub.html_translation.builder import HTMLEpubBuilder
+
+    calls = []
+    validate = HTMLTranslationValidator.validate
+
+    def counted(self, *args, **kwargs):
+        calls.append(1)
+        return validate(self, *args, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(HTMLTranslationValidator, "validate", counted)
+        assert run("build-html-epub", "-o", str(output)) == 0
+    assert len(calls) == 1
     with zipfile.ZipFile(output) as archive:
         chapter = archive.read("OEBPS/A/chapter.xhtml").decode()
         assert chapter.index("甲") < chapter.index("乙")
@@ -545,6 +574,16 @@ def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path,
     stem = unit_id_for_package_path("OEBPS/A/chapter.xhtml")
     assert (tgt / f"{stem}.part2.md").exists()
     manifest_path = root / "translate-html_subagent_manifest.json"
+    changed = tgt / f"{stem}.part2.md"
+    previous_text = changed.read_bytes()
+    previous_receipt = (root / "epub_build_receipt.json").read_bytes()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(HTMLEpubBuilder, "_validate_output_epub",
+                       lambda self: changed.write_bytes(b"interrupted edit"))
+        assert run("build-html-epub", "-o", str(output)) == 1
+    assert output.read_bytes() == prior
+    assert (root / "epub_build_receipt.json").read_bytes() == previous_receipt
+    changed.write_bytes(previous_text)
     original_manifest = load_json_object(manifest_path)
     mapping_path = src / f"{stem}.mapping.json"
     original_mapping = load_json_object(mapping_path)

@@ -10,7 +10,7 @@ import os
 import shutil  # noqa: F401
 import subprocess  # noqa: F401
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 from loguru import logger
 
 from .epub_parser import EPUBParser, EPUBResourceNotFoundError  # noqa: F401
@@ -197,6 +197,8 @@ class HTMLEpubBuilder:
                 self.output_path = staging_path
                 self._package_epub(extract_dir)
                 self._validate_output_epub()
+                if self.config.before_publish is not None:
+                    self.config.before_publish()
                 atomic_publish_file(staging_path, final_path)
             finally:
                 self.output_path = final_path
@@ -311,6 +313,8 @@ def build_html_epub(
     config: Optional[Dict[str, Any]] = None,
     output_dir: Optional[Path] = None,
     config_path: Optional[Path] = None,
+    before_publish: Optional[Callable[[], None]] = None,
+    expected_replacements: Optional[int] = None,
 ) -> Path:
     """
     Convenience function to build translated EPUB.
@@ -357,6 +361,8 @@ def build_html_epub(
     config = BuildConfig(
         original_epub=original_epub,
         translated_dir=translated_dir,
+        before_publish=before_publish,
+        expected_replacements=expected_replacements,
         output_path=output_path,
         book_title=book_title or original_epub.stem,
         translated_metadata=translated_metadata,

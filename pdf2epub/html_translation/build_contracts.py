@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 class NavigationUpdateError(RuntimeError):
     """Raised when translated EPUB navigation could not be updated safely."""
@@ -26,3 +26,4 @@ class BuildConfig:
     enrichment_outcome: Optional[Dict[str, Any]] = None
     protected_sources: tuple[Path, ...] = ()
     expected_replacements: Optional[int] = None
+    before_publish: Optional[Callable[[], None]] = None

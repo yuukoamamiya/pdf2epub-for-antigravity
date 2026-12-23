@@ -807,14 +807,6 @@ def build_html_epub_command(args):
         )
 
         # Build EPUB (restore attrs + repackage)
-        validation = pipeline.validate_translated_units()
-        if not validation["all_passed"] and not args.allow_partial:
-            logger.error(
-                "翻译校验未通过，拒绝打包。请先运行 html-validate；"
-                "如确实需要生成部分译文，请显式使用 --allow-partial。"
-            )
-            return 1
-
         result_path = pipeline.postprocess_and_build(
             output_epub,
             allow_partial=args.allow_partial,

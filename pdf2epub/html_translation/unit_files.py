@@ -23,6 +23,29 @@ def mapping_hashes(directory: Path) -> dict[str, str]:
     return hashes
 
 
+def selected_mapping(directory: Path, name: str, expected: dict) -> dict[str, str]:
+    """Read one authorized mapping. Split parts share their parent mapping."""
+    stem = Path(name).stem
+    match = PART_FILE_RE.fullmatch(name)
+    candidates = [stem] if not match else [stem, match[1]]
+    for candidate in candidates:
+        key = f"{candidate}.mapping.json"
+        if key not in expected:
+            continue
+        path = directory / key
+        path.resolve().relative_to(directory.resolve())
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != expected[key]:
+            raise ValueError(f"Changed HTML mapping: {key}")
+        mapping = json.loads(data)
+        if isinstance(mapping, dict):
+            parts = mapping.get("translation_parts", [f"{candidate}.md"])
+            if isinstance(parts, list) and name in parts:
+                return {key: digest}
+    raise ValueError(f"No prepared HTML mapping for {name}")
+
+
 def valid_html_manifest(manifest: dict) -> bool:
     names = manifest.get("files")
     return (

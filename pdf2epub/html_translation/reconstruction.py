@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, Mapping, Optional
 from loguru import logger
 
 from pdf2epub.utils.paths import sanitize_filename
-from pdf2epub.workflow_contracts import atomic_write_json
+from pdf2epub.workflow_contracts import atomic_write_json, load_json_object, sha256_file
 from .build_contracts import NavigationUpdateError
 from .package_identity import PACKAGE_PATH_MANIFEST
 
@@ -35,6 +35,34 @@ def default_output_epub(output_dir: Path, source_epub: Path, metadata) -> Path:
     if metadata and metadata.get("translated_title"):
         return output_dir / (sanitize_filename(metadata["translated_title"]) + ".epub")
     return output_dir / f"translated_{source_epub.name}"
+
+
+def verify_build_inputs(context: HTMLReconstructionContext, validation: dict) -> None:
+    """Check the actual inputs once more immediately before publishing the staged ZIP."""
+    from .unit_files import html_task_identity, mapping_hashes, valid_html_manifest
+
+    root = context.output_dir
+    manifest = load_json_object(root / "translate-html_subagent_manifest.json")
+    if not valid_html_manifest(manifest):
+        raise ValueError("Missing or invalid HTML task at publication")
+    identity = html_task_identity(root, manifest)
+    if (
+        any(validation.get(key) != value for key, value in identity.items())
+        or sha256_file(context.source_epub) != manifest["input_epub_sha256"]
+        or manifest["source_sha256"] != validation["prepared_source_sha256"]
+        or manifest["mapping_sha256"] != validation["mapping_sha256"]
+        or mapping_hashes(context.compressed_units_dir) != validation["mapping_sha256"]
+        or set(manifest["files"]) != set(validation["declared_files"])
+    ):
+        raise ValueError("HTML task, metadata or mapping changed during build")
+    for name in manifest["files"]:
+        source = context.compressed_units_dir / name
+        target = context.translated_dir / name
+        if sha256_file(source) != manifest["source_sha256"][name]:
+            raise ValueError(f"HTML source changed during build: {name}")
+        current = sha256_file(target) if target.is_file() else None
+        if current != validation["target_sha256"].get(name):
+            raise ValueError(f"Translation changed during build: {name}")
 
 
 class HTMLReconstructor:
@@ -118,6 +146,8 @@ class HTMLReconstructor:
         try:
             result_path = context.build_epub(
                 original_epub=context.source_epub,
+                before_publish=lambda: verify_build_inputs(context, validation),
+                expected_replacements=sum(record["translated_exists"] for record in records),
                 translated_dir=context.final_dir,
                 output_path=output_epub,
                 book_title=context.book_title,
