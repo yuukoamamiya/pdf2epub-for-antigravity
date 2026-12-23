@@ -945,15 +945,25 @@ def _apply_stage_blockers(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     ``status`` answers two different questions per stage: whether the stage's
     own artifact is *current* (its checkpoint still matches its inputs) and
-    whether the stage is *reachable* (every earlier stage is current, so the
+    whether the stage is *reachable* (every dependency is current, so the
     command can actually do something).  A ``passed`` stage downstream of a
     stale or blocked stage is reported as ``stale`` instead of leaking an
     "everything is fine" signal, and downstream pending stages are no longer
     offered as the next command when an earlier stage cannot run.
     """
-    upstream_current = True
-    blocking_stages: list[str] = []
+    # Metadata has its own source/evidence checks. Only package joins it to
+    # the body chain. A pending translation cannot invalidate reviewed fields.
+    body_blockers: list[str] = []
+    metadata_blockers: list[str] = []
     for stage in stages:
+        name = stage["name"]
+        if name in {"metadata-prepare", "metadata-validate"}:
+            blocking_stages = metadata_blockers
+        elif name == "package":
+            blocking_stages = body_blockers + metadata_blockers
+        else:
+            blocking_stages = body_blockers
+        upstream_current = not blocking_stages
         if stage["status"] == "skipped":
             stage["current"] = True
             stage["reachable"] = upstream_current
@@ -979,7 +989,6 @@ def _apply_stage_blockers(stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if stage["status"] == "blocked" and blocking_stages:
             stage["blocked_by"] = list(blocking_stages)
         if not stage["current"]:
-            upstream_current = False
             blocking_stages.append(stage["name"])
     return stages
 

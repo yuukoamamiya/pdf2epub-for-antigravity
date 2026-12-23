@@ -1,7 +1,9 @@
 """Bounded public-catalog lookup and safe cover candidate download."""
 from __future__ import annotations
 
+from email.utils import parsedate_to_datetime
 import ipaddress
+import math
 import json
 import os
 import tempfile
@@ -114,6 +116,20 @@ def _candidate(source: str, item: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _retry_after(value: str | None) -> int | None:
+    """Parse HTTP delay-seconds or an absolute date without sleeping in a CLI."""
+    value = str(value or "").strip()
+    try:
+        if value.isascii() and value.isdecimal():
+            return math.ceil(time.time()) + int(value)
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is not None:
+            return int(date.timestamp())
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return None
+
+
 def fetch_candidates(query: str, *, timeout_seconds: int, max_candidates: int, retry: bool = False, cache_path: str | Path | None = None) -> dict:
     """Query Google Books and Open Library with bounded response and hash-bound cache."""
     timeout = _bounded_int(timeout_seconds, 1, 20)
@@ -146,6 +162,11 @@ def fetch_candidates(query: str, *, timeout_seconds: int, max_candidates: int, r
             sources.append(old_source)
             all_candidates.extend(old_source.get("candidates", []))
             continue
+        retry_at = old_source.get("retry_at_unix")
+        if old_source.get("state") == "rate_limited" and type(retry_at) is int and retry_at > time.time():
+            sources.append(old_source)
+            failures.append({"source": name, "error": "HTTP 429", "retry_at_unix": retry_at})
+            continue
         record: dict[str, Any] = {"source": name, "state": "request_failed", "candidates": []}
         for attempt in range(2):
             attempts += 1
@@ -163,6 +184,12 @@ def fetch_candidates(query: str, *, timeout_seconds: int, max_candidates: int, r
                 break
             except urllib.error.HTTPError as exc:
                 record["error"] = f"HTTP {exc.code}"
+                if exc.code == 429:
+                    record["state"] = "rate_limited"
+                    retry_at = _retry_after((exc.headers or {}).get("Retry-After"))
+                    if retry_at is not None:
+                        record["retry_at_unix"] = retry_at
+                    break
                 if exc.code == 404:
                     record["state"] = "not_found"
                     break
@@ -180,7 +207,10 @@ def fetch_candidates(query: str, *, timeout_seconds: int, max_candidates: int, r
         if record["state"] == "not_found":
             record["error"] = "HTTP 404"
         elif record["state"] != "ok":
-            failures.append({"source": name, "error": record.get("error", "request failed")})
+            failure = {"source": name, "error": record.get("error", "request failed")}
+            if "retry_at_unix" in record:
+                failure["retry_at_unix"] = record["retry_at_unix"]
+            failures.append(failure)
         sources.append(record)
 
     state = "candidates" if all_candidates else "request_failed" if failures else "not_found"

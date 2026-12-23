@@ -211,3 +211,31 @@ def test_download_cover_rollback_uses_atomic_write_and_handles_replace_failure(t
     assert out.read_bytes() == b"old jpeg"
     assert raw_out.read_bytes() == b"old raw"
     assert not list(tmp_path.glob(".cover-*"))
+
+
+def test_http_429_respects_cooldown_and_retains_other_provider(tmp_path, monkeypatch):
+    import urllib.error
+
+    now = [1000]
+    calls = []
+    monkeypatch.setattr(network.time, "time", lambda: now[0])
+
+    def request(url, **kwargs):
+        calls.append(url)
+        if "googleapis" in url and now[0] < 1060:
+            raise urllib.error.HTTPError(url, 429, "limited", {"Retry-After": "60"}, None)
+        return json.dumps({"docs": [{"title": "A work"}]}).encode(), url
+
+    monkeypatch.setattr(network, "_request", request)
+    kwargs = dict(timeout_seconds=2, max_candidates=2, cache_path=tmp_path / "cache.json")
+    first = network.fetch_candidates("sample", **kwargs)
+    assert first["sources"][0]["state"] == "rate_limited"
+    assert first["failures"][0]["retry_at_unix"] == 1060
+    now[0] = 1059
+    held = network.fetch_candidates("sample", retry=True, **kwargs)
+    assert len(calls) == 2 and held["candidates"] == first["candidates"]
+    now[0] = 1060
+    assert not network.fetch_candidates("sample", retry=True, **kwargs)["failures"]
+    assert len(calls) == 3 and "googleapis" in calls[-1]
+    assert network._retry_after("Thu, 01 Jan 1970 00:17:40 GMT") == 1060
+    assert network._retry_after("bad date") is None

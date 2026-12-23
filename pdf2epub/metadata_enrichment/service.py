@@ -460,7 +460,11 @@ def _valid_decision(output_dir: str | Path, config: dict, config_path: str | Pat
     if applicability.get("status") not in {"publication", "non_publication", "uncertain"} or not refs_ok(applicability.get("evidence_refs")):
         errors.append("applicability requires a supported status and exact evidence references")
     if identity.get("status") == "verified" and not refs_ok(identity.get("evidence_refs")):
-        errors.append("verified identity requires exact evidence references")
+        errors.append(
+            "verified identity requires exact evidence references: identity.evidence_refs must "
+            "copy location and sha256 from evidence.json (including configured source_note "
+            "or source_url when present). Use fetch.json#<candidate_sha256> only for fields.*."
+        )
     if applicability.get("status") == "publication" and identity.get("status") == "verified":
         if not isinstance(identity.get("work_title"), str) or not identity["work_title"].strip() or not isinstance(identity.get("document_type"), str) or not identity["document_type"].strip():
             errors.append("verified publication identity requires work_title and document_type")

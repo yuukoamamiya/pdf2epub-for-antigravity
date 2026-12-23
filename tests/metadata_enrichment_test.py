@@ -135,3 +135,32 @@ def test_required_subset_can_pass_while_optional_fields_remain_pending(tmp_path)
     status = enrichment_status(output, config)
     assert status["state"] == "incomplete"
     assert status["required_complete"] is True
+
+
+def test_identity_reference_explains_catalog_scope(tmp_path):
+    output, config = _fixture(tmp_path)
+    path = output / "metadata_enrichment" / "decision.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["identity"]["evidence_refs"] = [{"location": "fetch.json#abc", "sha256": "abc"}]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    errors = validate_enrichment(output, config)["errors"]
+    assert any("identity.evidence_refs" in e and "evidence.json" in e and "fields.*" in e for e in errors)
+
+
+@pytest.mark.parametrize("pending", ["translate", "translate-html", "translate-novel"])
+def test_metadata_is_independent_but_package_needs_both(pending):
+    from pdf2epub.commands.diagnostics import _apply_stage_blockers
+
+    def stages(body, meta):
+        return _apply_stage_blockers([
+            {"name": name, "status": state, "detail": ""}
+            for name, state in [(pending, body), ("metadata-prepare", meta),
+                                ("metadata-validate", "passed"), ("package", "passed")]
+        ])
+
+    _, prepare, validated, package = stages("pending", "passed")
+    assert prepare["current"] and validated["current"] and validated["reachable"]
+    assert package["blocked_by"] == [pending] and package["status"] == "stale"
+    _, prepare, validated, package = stages("passed", "pending")
+    assert prepare["reachable"] and not validated["reachable"]
+    assert not package["current"] and "metadata-prepare" in package["blocked_by"]
