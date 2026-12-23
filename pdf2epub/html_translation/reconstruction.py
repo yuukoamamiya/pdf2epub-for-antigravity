@@ -25,8 +25,7 @@ class HTMLReconstructionContext:
     config: Mapping[str, Any]
     navigation_report: Dict[str, Any]
     validate_units: Callable[[], Dict[str, Any]]
-    merge_parts: Callable[[], Dict[str, str]]
-    logical_records: Callable[[Optional[Dict[str, str]]], list[dict[str, Any]]]
+    logical_records: Callable[[], list[dict[str, Any]]]
     write_report: Callable[..., Path]
     build_epub: Callable[..., Path]
     config_path: Optional[Path] = None
@@ -67,10 +66,9 @@ class HTMLReconstructor:
             logger.warning("Building partial EPUB because allow_partial=True")
 
         compressor = HTMLCompressor()
-        merged_parts = context.merge_parts()
-        if merged_parts:
-            logger.info(f"Merged {len(merged_parts)} split files")
-        records = context.logical_records(merged_parts)
+        records = context.logical_records()
+        if not allow_partial and any(not record["translated_exists"] for record in records):
+            raise ValueError("Incomplete translation at reconstruction time. Rerun html-validate")
 
         if context.final_dir.exists():
             shutil.rmtree(context.final_dir)
@@ -82,8 +80,6 @@ class HTMLReconstructor:
             if not record["translated_exists"]:
                 logger.warning(f"No translation found for {base_stem}")
                 continue
-            if base_stem in merged_parts:
-                logger.debug(f"Using merged content for {base_stem}")
             restored = compressor.decompress(record["translated_content"], record["mapping"])
             record["final_path"].parent.mkdir(parents=True, exist_ok=True)
             record["final_path"].write_text(restored, encoding="utf-8")

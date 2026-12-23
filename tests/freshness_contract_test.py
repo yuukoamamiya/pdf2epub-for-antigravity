@@ -460,8 +460,7 @@ def test_html_build_clears_stale_final_xhtml(tmp_path: Path, monkeypatch):
     stale.write_text("stale", encoding="utf-8")
     pipeline.validate_translated_units = lambda: {"all_passed": True}
     pipeline.write_translation_report = lambda **_kwargs: tmp_path / "report.json"
-    pipeline._merge_part_files = lambda: {}
-    pipeline._logical_unit_records = lambda _merged: []
+    pipeline._logical_unit_records = lambda: []
     output_epub = tmp_path / "built.epub"
 
     monkeypatch.setattr(

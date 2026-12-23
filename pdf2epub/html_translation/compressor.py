@@ -261,6 +261,9 @@ class HTMLCompressor:
                 # Unknown type - skip (shouldn't happen)
                 pass
 
+        if line_idx != len(lines):
+            raise ValueError(f"HTML mapping requires {line_idx} translation lines, got {len(lines)}")
+
         # Reconstruct body content
         body_content = ''.join(body_parts)
 

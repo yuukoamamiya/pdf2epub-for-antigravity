@@ -152,13 +152,17 @@ class HTMLTranslationValidator:
         scope = "file" if file_name is not None else "book"
         requested_file = validate_file_name(file_name)
         missing = []
-        declared_names = self._declared_html_source_names()
-        mapping_names = self.declared_translation_files()
+        snapshot_errors: List[str] = []
+        try:
+            mapping_names = self._unit_store().declared_translation_files(check_targets=file_name is None)
+            declared_names = self._declared_html_source_names()
+        except (OSError, ValueError) as exc:
+            snapshot_errors.append(f"Invalid HTML inventory: {exc}")
+            mapping_names = declared_names = []
         manifest_path = self.output_dir / "translate-html_subagent_manifest.json"
         manifest: Dict[str, Any] = {}
         manifest_file_roles: Dict[str, str] = {}
         manifest_file_role_sources: Dict[str, Mapping[str, Any]] = {}
-        snapshot_errors: List[str] = []
         snapshot_expected_hashes: Dict[str, str] = {}
         if manifest_path.is_file():
             try:

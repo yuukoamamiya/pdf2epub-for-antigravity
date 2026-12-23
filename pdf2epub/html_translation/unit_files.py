@@ -5,8 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Optional
-from loguru import logger
+from typing import Any, Dict, List
 from .package_identity import unit_id_for_package_path, validate_package_relative_path
 
 PART_FILE_RE = re.compile(r'^(.+)\.part(\d+)\.md$')
@@ -24,68 +23,52 @@ class HTMLUnitStore:
     def __init__(self, workspace: HTMLUnitWorkspace):
         self.workspace = workspace
 
-    def declared_translation_files(self) -> List[str]:
-        names = []
-        for mapping_path in sorted(self.workspace.compressed_units_dir.glob("*.mapping.json")):
-            stem = mapping_path.name[:-len(".mapping.json")]
-            try:
-                mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-                raw_parts = mapping.get("translation_parts", [])
-                parts = [
-                    str(name) for name in raw_parts
-                    if isinstance(raw_parts, list)
-                    and Path(str(name)).name == str(name)
-                    and Path(str(name)).suffix.lower() == ".md"
-                ]
-            except (OSError, UnicodeError, json.JSONDecodeError, TypeError, AttributeError):
-                parts = []
-            if parts:
-                names.extend(parts)
-                continue
-            source_path = self.workspace.compressed_units_dir / f"{stem}.md"
-            if source_path.is_file():
-                names.append(source_path.name)
-        return names
+    def _mappings(self, *, check_targets=False):
+        """Use only declared units. A directory listing can reject extras, never supply input."""
+        groups: dict[str, set[str]] = {}
+        if check_targets:
+            for path in self.workspace.translated_dir.glob("*.md"):
+                match = PART_FILE_RE.fullmatch(path.name)
+                if match:
+                    groups.setdefault(match[1], set()).add(path.name)
+        seen = set()
+        for path in sorted(self.workspace.compressed_units_dir.glob("*.mapping.json")):
+            stem = path.name.removesuffix(".mapping.json")
+            mapping = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(mapping, dict):
+                raise ValueError(f"Compressed mapping must be an object: {path.name}")
+            parts = mapping.get("translation_parts", [f"{stem}.md"])
+            if not isinstance(parts, list) or not parts:
+                raise ValueError(f"Invalid translation_parts in {path.name}")
+            if parts != [f"{stem}.md"]:
+                expected = {f"{stem}.part{i}.md" for i in range(1, len(parts) + 1)}
+                if any(not isinstance(name, str) or name not in expected for name in parts):
+                    raise ValueError(f"Invalid translation_parts in {path.name}")
+            for name in parts:
+                if name.casefold() in seen:
+                    raise ValueError(f"Duplicate translation part: {name}")
+                seen.add(name.casefold())
+            if "translation_parts" in mapping:
+                extra = groups.get(stem, set()).difference(parts)
+                if extra:
+                    raise ValueError(f"Undeclared translated parts for {stem}: {sorted(extra)}")
+            yield path, stem, mapping, parts
+
+    def declared_translation_files(self, *, check_targets=False) -> List[str]:
+        return [name for *_, parts in self._mappings(check_targets=check_targets) for name in parts]
 
     @staticmethod
-    def group_part_files(directory: Path) -> Dict[str, List[tuple[int, Path]]]:
-        from collections import defaultdict
-        part_files: Dict[str, List[tuple[int, Path]]] = defaultdict(list)
-        for file_path in Path(directory).glob("*.part*.md"):
-            match = PART_FILE_RE.match(file_path.name)
-            if match:
-                part_files[match.group(1)].append((int(match.group(2)), file_path))
-        for parts in part_files.values():
-            parts.sort(key=lambda item: item[0])
-        return dict(part_files)
+    def _read_parts(directory: Path, names: list[str]) -> str | None:
+        paths = [directory / name for name in names]
+        if not all(path.is_file() for path in paths):
+            return None
+        return "\n".join(path.read_text(encoding="utf-8") for path in paths)
 
-    @classmethod
-    def merge_part_files_in_dir(cls, directory: Path) -> Dict[str, str]:
-        return {
-            base_name: '\n'.join(part.read_text(encoding='utf-8') for _number, part in parts)
-            for base_name, parts in cls.group_part_files(directory).items()
-        }
-
-    def merge_translated_part_files(self) -> Dict[str, str]:
-        merged = self.merge_part_files_in_dir(self.workspace.translated_dir)
-        for base_name, parts in self.group_part_files(self.workspace.translated_dir).items():
-            logger.debug(f"Merged {len(parts)} parts for {base_name}")
-        return merged
-
-    def logical_unit_records(self, merged_translated: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
-        merged_translated = merged_translated or {}
-        merged_sources = self.merge_part_files_in_dir(self.workspace.compressed_units_dir)
+    def logical_unit_records(self) -> List[Dict[str, Any]]:
         records = []
         package_paths = set()
         final_paths = set()
-        for mapping_path in sorted(self.workspace.compressed_units_dir.glob("*.mapping.json")):
-            base_stem = mapping_path.name[:-len(".mapping.json")]
-            try:
-                mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-                raise ValueError(f"Invalid compressed mapping {mapping_path.name}: {exc}") from exc
-            if not isinstance(mapping, dict):
-                raise ValueError(f"Compressed mapping must be an object: {mapping_path.name}")
+        for mapping_path, base_stem, mapping, parts in self._mappings(check_targets=True):
             package_path = None
             if "package_relative_path" in mapping:
                 package_path = validate_package_relative_path(
@@ -101,20 +84,9 @@ class HTMLUnitStore:
                 package_paths.add(folded_path)
             source_path = self.workspace.compressed_units_dir / f"{base_stem}.md"
             translated_path = self.workspace.translated_dir / f"{base_stem}.md"
-            source_content = ""
-            has_translation_parts = isinstance(mapping.get("translation_parts"), list) and bool(mapping.get("translation_parts"))
-            if not has_translation_parts and source_path.exists():
-                source_content = source_path.read_text(encoding="utf-8")
-            elif base_stem in merged_sources:
-                source_content = merged_sources[base_stem]
-            translated_content = ""
-            translated_exists = False
-            if has_translation_parts and base_stem in merged_translated:
-                translated_content = merged_translated[base_stem]
-                translated_exists = True
-            elif translated_path.exists():
-                translated_content = translated_path.read_text(encoding="utf-8")
-                translated_exists = True
+            source_content = self._read_parts(self.workspace.compressed_units_dir, parts)
+            translated_content = self._read_parts(self.workspace.translated_dir, parts)
+            translated_exists = translated_content is not None
             original_ext = mapping.get("original_extension", ".xhtml")
             if not isinstance(original_ext, str) or original_ext.casefold() not in {
                 ".xhtml", ".html", ".htm"
@@ -148,9 +120,9 @@ class HTMLUnitStore:
                 "mapping_path": mapping_path,
                 "mapping": mapping,
                 "source_path": source_path,
-                "source_content": source_content,
+                "source_content": source_content or "",
                 "translated_path": translated_path,
-                "translated_content": translated_content,
+                "translated_content": translated_content or "",
                 "translated_exists": translated_exists,
                 "final_path": final_path,
                 "package_relative_path": package_path,

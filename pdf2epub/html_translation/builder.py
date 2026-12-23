@@ -527,26 +527,8 @@ class HTMLEpubPipeline:
         return MetadataTranslationPreparer._metadata_translation_prompt(source_filename, model)
 
 
-    def _merge_part_files(self) -> Dict[str, str]:
-        """Compatibility wrapper for ordered translated-part merging."""
-        return self._unit_store().merge_translated_part_files()
-
-
-    @staticmethod
-    def _group_part_files(directory: Path) -> Dict[str, List[tuple[int, Path]]]:
-        from .unit_files import HTMLUnitStore
-        return HTMLUnitStore.group_part_files(directory)
-
-
-    @classmethod
-    def _merge_part_files_in_dir(cls, directory: Path) -> Dict[str, str]:
-        from .unit_files import HTMLUnitStore
-        return HTMLUnitStore.merge_part_files_in_dir(directory)
-
-
-    def _logical_unit_records(self, merged_translated: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
-        """Compatibility wrapper around the logical unit store."""
-        return self._unit_store().logical_unit_records(merged_translated)
+    def _logical_unit_records(self) -> List[Dict[str, Any]]:
+        return self._unit_store().logical_unit_records()
 
 
     def _report_service(self, metadata_validation):
@@ -625,7 +607,6 @@ class HTMLEpubPipeline:
             config_path=getattr(self, "config_path", None),
             navigation_report=getattr(self, "navigation_report", {}),
             validate_units=self.validate_translated_units,
-            merge_parts=self._merge_part_files,
             logical_records=self._logical_unit_records,
             write_report=self.write_translation_report,
             build_epub=build_html_epub,

@@ -482,3 +482,88 @@ def test_ambiguous_legacy_mapping_fails_before_extraction_writes(
     assert translation_path.read_text(encoding="utf-8") == "user translation"
     assert list(compressed.glob("*.mapping.json")) == [mapping_path]
     assert not (work / "html_prepare_cache.json").exists()
+
+
+def test_split_book_validates_reviews_and_packages_only_declared_parts(tmp_path, monkeypatch):
+    from argparse import ArgumentParser
+    from pdf2epub.commands.registry import register_command_parsers
+    from pdf2epub.proofreading.reviewer import BACKENDS
+    from pdf2epub.proofreading.service import Review
+    from pdf2epub.workflow_contracts import atomic_write_json, load_json_object
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("pdf2epub.commands.html.configure_logging", lambda *_: None)
+    monkeypatch.setitem(BACKENDS, "codex_cli", lambda key, *_: {"task_id": key, "completed": True, "issues": []})
+    source = tmp_path / "source.epub"
+    _write_identity_epub(source)
+    cfg = {
+        "title": "Trial", "pipeline": "html", "input_epub": str(source),
+        "translation": {"require_entities": False}, "subagent": {"batching": {"max_nonempty_lines": 1}},
+        "metadata_enrichment": {"mode": "disabled"}, "proofreading": {"enabled": True},
+        "html_translation": {"epubcheck_mode": "off"},
+    }
+    config = tmp_path / "trial.yaml"
+    atomic_write_json(config, cfg)
+    root = tmp_path / "output/Trial"
+    parser = ArgumentParser()
+    register_command_parsers(parser.add_subparsers(dest="command"))
+
+    def run(*cmd):
+        args = parser.parse_args(cmd)
+        args.config = str(config)
+        return args.func(args)
+
+    assert run("html-prepare") == 0
+    src, tgt = root / "compressed_units", root / "translated_compressed"
+    md = load_json_object(root / "metadata_translation_source.json")
+    md.update(translated_title="示例", translated_description="", translated_rights="")
+    for row in md["toc"]:
+        row["translated"] = "例"
+    atomic_write_json(root / "translated_metadata.json", md)
+    for name in load_json_object(root / "translate-html_subagent_manifest.json")["files"]:
+        text = (src / name).read_text(encoding="utf-8")
+        (tgt / name).write_text(text.replace("Original A", "甲").replace("Go B", "乙"), encoding="utf-8")
+    assert run("html-validate") == 0
+    review = Review(root, cfg, config)
+    review.execute("prepare")
+    review.execute("run")
+    assert review.execute("validate")["current"]
+    output = tmp_path / "result.epub"
+    assert run("build-html-epub", "-o", str(output)) == 0
+    with zipfile.ZipFile(output) as archive:
+        chapter = archive.read("OEBPS/A/chapter.xhtml").decode()
+        assert chapter.index("甲") < chapter.index("乙")
+    prior = output.read_bytes()
+    stem = unit_id_for_package_path("OEBPS/A/chapter.xhtml")
+    assert (tgt / f"{stem}.part2.md").exists()
+    (tgt / f"{stem}.part0.md").write_text("旧", encoding="utf-8")
+    assert run("build-html-epub", "-o", str(output)) == 1
+    assert output.read_bytes() == prior
+    assert run("html-validate") == 1
+    assert "Undeclared" in str(load_json_object(root / "translate-html_validation.json")["source_snapshot"])
+
+
+def test_mapping_order_incomplete_duplicate_and_line_consumption(tmp_path):
+    from pdf2epub.html_translation.compressor import HTMLCompressor
+    from pdf2epub.workflow_contracts import atomic_write_json
+
+    src, tgt = tmp_path / "src", tmp_path / "tgt"
+    src.mkdir()
+    tgt.mkdir()
+    store = HTMLUnitStore(HTMLUnitWorkspace(src, tgt, tmp_path / "final"))
+    mapping = src / "a.mapping.json"
+    parts = ["a.part2.md", "a.part1.md"]
+    atomic_write_json(mapping, {"translation_parts": parts})
+    (tgt / "a.md").write_text("old", encoding="utf-8")
+    (tgt / parts[0]).write_text("second", encoding="utf-8")
+    assert not store.logical_unit_records()[0]["translated_exists"]
+    (tgt / parts[1]).write_text("first", encoding="utf-8")
+    assert store.logical_unit_records()[0]["translated_content"] == "second\nfirst"
+    atomic_write_json(mapping, {"translation_parts": [parts[1], parts[1]]})
+    with pytest.raises(ValueError, match="Duplicate"):
+        store.declared_translation_files()
+    compressor = HTMLCompressor()
+    _, contract = compressor.compress("<html><body><p>A</p><p>B</p></body></html>")
+    for text in ("one", "one\ntwo\nthree"):
+        with pytest.raises(ValueError, match="requires 2"):
+            compressor.decompress(text, contract)

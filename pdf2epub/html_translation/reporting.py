@@ -122,8 +122,7 @@ class HTMLTranslationReportAggregator:
             "total_continuations": 0,
         }
 
-        merged_parts = self.units.merge_part_files_in_dir(self.units.workspace.translated_dir)
-        for record in self.units.logical_unit_records(merged_parts):
+        for record in self.units.logical_unit_records():
             file_stem = record["base_stem"]
             source_text = record["source_content"]
             translated_text = record["translated_content"]
