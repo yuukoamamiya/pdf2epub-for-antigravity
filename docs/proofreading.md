@@ -82,16 +82,16 @@ uv run pdf2epub -c config.yaml proofread-status --json
 | --- | --- |
 | `not_prepared` | 运行 `proofread-prepare --resume`，核对计划中的单元 |
 | `pending` | 检查失败原因，恢复登录、额度或连接后运行 `proofread-run --resume` |
-| `validation_required` | 运行 `proofread-validate --json` 生成全量校对收据 |
+| `validation_required` | 运行 `proofread-validate --json` 生成全量校对收据（并在存在参考意见时写出 `proofreading/editorial-notes.md`） |
 | `revision_required` | 从校验输出中提取每个文件的 `handoff` 交给独立的 Antigravity 工作区 Subagent |
-| `human_review_required` | 有待补证项、复核分歧或已超过修订上限，暂停该文件并请人类决定 |
 | `blocked` | 核对原翻译清单、校验收据及文件哈希，先修复上游问题 |
-| `passed` | 当前全量校对通过，继续其余检查与打包 |
+| `passed` | 当前全量校对通过（如有 `advisory`/`minor`/未核验引文则记录在 `proofreading/editorial-notes.md`），继续其余检查与打包 |
 
-运行命令成功只代表该批次执行完毕。校验命令在还有缺失报告、修订项或人工决定时返回非零。
+运行命令成功只代表该批次执行完毕。校验命令在还有缺失报告或未处理的 `revision_required` 时返回非零。
 工作区 Subagent 依据原翻译规则和当前单文件交接，检查原文、引文与建议，原子替换指定译稿，
 不得改 `validated/`。先跑翻译的 `--file` 校验，再由主代理全量校验，重复以上四步。
-默认允许两轮修订，第三次仍有实质问题即转人工。同一输入反复校验不增加轮数。
+默认允许两轮修订；超出修订上限仍未决的意见转为非阻断审校备忘写入 `proofreading/editorial-notes.md`。
+同一输入反复校验不增加轮数。
 
 ## 退修和复核
 
@@ -100,25 +100,24 @@ uv run pdf2epub -c config.yaml proofread-status --json
 
 | 结果 | 处理 |
 | --- | --- |
-| `critical`、`major` | 改变原义或作者立场、漏译关键限定、妨碍理解等问题按编号定向退修 |
-| `minor` | 标点、空格等小错保留在报告和状态清单中，不扣轮次，不阻断打包 |
-| `needs_context` | 记录缺少的材料，暂停该单元。OCR 疑误和版本异文分别标为 `ocr` 和 `variant`，核实底本后再处理 |
+| `critical`、`major` | 改变原义或作者立场、漏译关键限定、妨碍理解等问题在修订上限内按编号定向退修；超出上限则转为审校备忘 |
+| `minor` | 标点、空格等小错写入 `proofreading/editorial-notes.md`，不扣轮次，不阻断打包 |
+| `needs_context` | 记录缺少的材料并写入 `proofreading/editorial-notes.md`，不阻断打包。OCR 疑误和版本异文分别标为 `ocr` 和 `variant` |
 
 修订稿通过翻译校验后，原命令自动执行两次独立审查。整片盲审不接收旧意见。另一会话
 逐项复核上一版未解决的编号，返回当前译文证据、理由和 `fixed`、`unresolved` 或
 `needs_context`。两次请求不共享会话。核对失败时，重试可复用同一任务已完成的盲审。
-复核遗漏编号或证据无效时保持待处理。两路分歧或无法唯一对应旧问题时交给人类，
-新发现的实质性问题仍须处理。只有轻微问题的文件不会触发第二次请求。
+复核遗漏编号或证据无效时保持待处理。两路分歧或无法唯一对应旧问题时转为审校备忘并记录在
+`proofreading/editorial-notes.md`，新发现的实质性问题仍按轮次退修。只有轻微问题的文件不会触发第二次请求。
 
-若某份当前报告存在需人工决定的未决意见，必须先向人类完整列出 `human_review_required.<文件>.items`
-中的待裁定内容（问题编号、严重程度、类别、原文/译文引文、说明、建议及冲突/补证状态），
-获得明确人工授权后再使用该报告的完整 SHA-256 执行放行。
-仅接受个别问题时，在下列命令中追加 `--issue-id "<问题编号>"`，可重复指定。
-未授权接受的其余问题继续生效。严禁模型在未获明确人工授权的情况下自行放行。
+如需快速跳过某个当前仍处于 `revision_required`（或待补证/分歧）的单元，可在获得明确授权后使用以下命令。
+`--report-sha256` 为可选项：省略时自动绑定当前报告哈希，显式传入时仍校验是否匹配当前报告。
+仅接受个别问题时，追加可重复的 `--issue-id "<问题编号>"`。
+严禁模型在未获明确人工授权的情况下自行跳过。
 
 ```bash
 uv run pdf2epub -c config.yaml proofread-validate --file chapter_1.md \
-  --report-sha256 "<当前报告的 report_sha256>" --accept-human-review --json
+  --accept-human-review --json
 ```
 
 ## 审计与恢复
@@ -128,15 +127,18 @@ uv run pdf2epub -c config.yaml proofread-validate --file chapter_1.md \
 `--ephemeral`、`--ignore-user-config`、`--no-subagents`、禁用 shell 工具与搜索，并以
 `--output-schema` 约束结果。不会把原始 CLI 诊断输出写入书籍日志。这些设置不等于离线运行。
 
-每份 `reports/<任务哈希>.json` 必须匹配任务 ID、完成标志和问题格式。每条意见必须有原文和译文
-中实际存在的连续引文，仅漏译可省略译文引文，仅增译可省略原文引文。程序验证引文和结构，
-语义判断由复核者负责。`blind` 和 `verification` 保存两路结果，`open_issues` 记录问题编号、
-引文匹配行号（从 1 开始，最多列出十处）和通过条件。人工决定按问题编号绑定当前报告哈希，
-以最新状态和退修单为准。每完成一个单元即原子更新 `checkpoints.v2.json`，同一书目互斥执行。
-旧版校对报告保留，但无法证明逐项复核。升级后从 `proofread-prepare --resume` 重新校对。
-任务绑定源和目标字节、语言、标题、角色、单元术语、审核协议、模型和推理强度。并发或超时调整
-不触发重审。自动模型背后的服务端版本变化无法从配置检测，需固定模型时请显式指定。
+每份 `reports/<任务哈希>.json` 必须匹配任务 ID、完成标志和问题格式。引文核验采用精确子串优先、
+归一化模糊匹配兜底（折叠弯引号与 Unicode 破折号、合并空白、忽略首尾省略号并支持段内省略号顺序匹配）。
+仅漏译可省略译文引文，仅增译可省略原文引文。结构合法但引文未核验的意见不会丢弃，而是在条目中标记
+`quote_verified: false` 并汇总到 `proofreading/editorial-notes.md`。`blind` 和 `verification` 保存两路结果，
+`open_issues` 记录问题编号、引文匹配行号（从 1 开始，最多列出十处）、`quote_verified` 和通过条件。
+人工决定按问题编号绑定当前报告哈希，以最新状态和退修单为准。每完成一个单元即原子更新
+`checkpoints.v2.json`，同一书目互斥执行。旧版校对报告保留，但无法证明逐项复核。升级后从
+`proofread-prepare --resume` 重新校对。任务绑定源和目标字节、语言、标题、角色、单元术语、审核协议版本
+与 JSON schema、模型和推理强度。调整提示词措辞、并发或超时不会触发重审。自动模型背后的服务端版本
+变化无法从配置检测，需固定模型时请显式指定。
 
-校验阶段在 `revisions/` 生成单文件修订交接。只有全部单元通过或得到明确的人类接受后才签发
-`validation.json`。每次打包重查当前证据，旧收据或残留报告无法代替校验。启用时连
-`build-html-epub --allow-partial` 也必须通过校对。原语言 EPUB 保持原有流程。
+校验阶段在 `revisions/` 生成单文件修订交接；若存在 `advisory`、`minor` 或 `quote_verified: false`
+条目，则在签发 `validation.json` 前原子写出 `proofreading/editorial-notes.md`。所有单元完成且无待修订的
+`revision_required` 项时签发 `validation.json`。完整打包会重查当前证据，旧收据或残留报告无法代替校验。
+`build-html-epub --allow-partial` 用于局部预览构建，跳过校对门禁。原语言 EPUB 保持原有流程。

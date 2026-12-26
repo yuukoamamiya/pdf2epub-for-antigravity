@@ -71,6 +71,9 @@ def _append_proofreading(stages, output_dir, config, config_path):
         "blocked", "human_review_required", "revision_required"
     } else "pending"
     detail = summary.get("error", state)
+    advisory_count = len(summary.get("advisory") or {})
+    if advisory_count:
+        detail += f" ({advisory_count} advisory file(s); see proofreading/editorial-notes.md)"
     if state in {"human_review_required", "revision_required"}:
         detail += " - run proofread-validate --json and review the reported files"
     record = _status_record("proofreading", command, status, detail, pending_files=summary.get("pending_files"))

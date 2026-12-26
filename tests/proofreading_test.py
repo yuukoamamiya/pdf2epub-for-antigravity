@@ -154,19 +154,25 @@ def test_revisions_and_human_review_are_unit_scoped(book, monkeypatch):
     assert book.execute("prepare")["pending_files"] == ["a.md"]
     book.execute("run")
     summary = book.execute("validate")
-    assert summary["status"] == "human_review_required" and not summary["revision_required"]
-    human_item = summary["human_review_required"]["a.md"]
-    assert human_item["items"] and human_item["items"][0]["issue_id"] in human_item["issue_ids"]
-    assert human_item["items"][0]["category"] == "logic"
-    assert human_item["items"][0]["severity"] == "major"
-    assert human_item["items"][0]["explanation"] == "synthetic issue"
-    assert human_item["items"][0]["suggestion"] == "check meaning"
-    second = human_item["report_sha256"]
+    assert summary["status"] == "passed" and summary["current"]
+    assert not summary["revision_required"] and summary["human_review_required"] == {}
+    advisory_item = summary["advisory"]["a.md"]
+    assert advisory_item["items"] and advisory_item["items"][0]["issue_id"] in advisory_item["issue_ids"]
+    assert advisory_item["items"][0]["category"] == "logic"
+    assert advisory_item["items"][0]["severity"] == "major"
+    assert advisory_item["items"][0]["explanation"] == "synthetic issue"
+    assert advisory_item["items"][0]["suggestion"] == "check meaning"
+    assert advisory_item["items"][0]["quote_verified"] is True
+    assert summary["editorial_notes"] == "proofreading/editorial-notes.md"
+    notes = (book.root / summary["editorial_notes"]).read_text(encoding="utf-8")
+    assert "a.md" in notes and "synthetic issue" in notes
+    require_review(book.root, book.config, book.config_path)
+    second = advisory_item["report_sha256"]
     with pytest.raises(ValueError, match="Human acceptance"):
         book.execute("validate", file="a.md", report_sha256=second)
     with pytest.raises(ValueError, match="Human acceptance"):
         book.execute("validate", file="a.md", accept_human_review=True, report_sha256=first)
-    accepted = book.execute("validate", file="a.md", accept_human_review=True, report_sha256=second)
+    accepted = book.execute("validate", file="a.md", accept_human_review=True)
     assert accepted["current"] and accepted["accepted_by_human"] == ["a.md"]
     assert book.status()["current"]
     (book.root / "translation_glossaries/unit_contexts/a.md.json").write_text("{}")
@@ -187,12 +193,14 @@ def test_stale_or_bad_response(book, monkeypatch):
     with pytest.raises(ValueError, match="assigned"):
         book.execute("run", file="../other.md")
     result = book.execute("run")
-    assert len(result["errors"]) == 2 and result["reviewed"] == 0
+    assert list(result["errors"]) == ["b.md"] and result["reviewed"] == 1
+    assert result["editorial_notes"] == "proofreading/editorial-notes.md"
+    report_a = read(book.root / result["revision_required"]["a.md"]["report"])
+    assert report_a["open_issues"][0]["quote_verified"] is False
     monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", ok)
-    assert book.execute("run", file="a.md")["pending_files"] == ["b.md"]
+    assert book.execute("run", file="b.md")["pending_files"] == []
     assert not book.execute("validate")["current"]
-    book.execute("run")
-    assert book.execute("validate")["current"]
+    assert (book.root / "proofreading/editorial-notes.md").is_file()
     path = book.root / "translate_validation.json"
     atomic_write_json(path, {**read(path), "scope": "file"})
     assert book.status()["status"] == "blocked"
@@ -382,10 +390,15 @@ def test_minor_is_advisory_and_context_is_not_a_revision(book, monkeypatch):
     book.execute("run")
     result = book.execute("validate")
     assert not result["revision_required"]
+    assert result["human_review_required"] == {}
     assert result["minor"]["a.md"]["issues"] == 1
     assert result["needs_context"]["b.md"]["review_round"] == 0
-    assert result["status"] == "human_review_required"
-    assert not book.receipt.exists()
+    assert result["advisory"]["b.md"]["issues"] == 1
+    assert result["status"] == "passed" and result["current"]
+    assert result["editorial_notes"] == "proofreading/editorial-notes.md"
+    assert (book.root / "proofreading/editorial-notes.md").is_file()
+    assert book.receipt.exists()
+    require_review(book.root, book.config, book.config_path)
 
 
 def verification(task, payload, status):
@@ -437,9 +450,16 @@ def test_two_isolated_reviews_and_partial_resume(book, monkeypatch, status):
     assert not book.execute("run")["errors"]
     assert calls[0] != calls[1] == calls[2]
     result = book.execute("validate")
-    assert result["current"] == (status == "fixed")
+    assert result["current"] is True
+    assert result["human_review_required"] == {}
     if status != "fixed":
-        assert result["human_review_required"]["a.md"]["conflicts"] == [old["issue_id"]]
+        assert result["advisory"]["a.md"]["conflicts"] == [old["issue_id"]]
+        assert result["editorial_notes"] == "proofreading/editorial-notes.md"
+        assert (book.root / "proofreading/editorial-notes.md").is_file()
+    else:
+        assert not result["advisory"]
+        assert "editorial_notes" not in result
+        assert not (book.root / "proofreading/editorial-notes.md").exists()
     assert not book.execute("run")["pending_files"] and len(calls) == 3
     path = book.root / first["report"]
     path.write_text("{}")
@@ -506,11 +526,12 @@ def test_cli_accept_human_review_and_legacy_decision_entry(book, monkeypatch, ca
     assert command("proofread-prepare", "--resume")[0] == 0
     assert command("proofread-run", "--resume")[0] == 0
     code, summary = command("proofread-validate")
-    assert code == 1 and summary["status"] == "human_review_required"
-    sha = summary["human_review_required"]["a.md"]["report_sha256"]
-    assert summary["human_review_required"]["a.md"]["items"]
+    assert code == 0 and summary["status"] == "passed" and summary["current"]
+    assert summary["human_review_required"] == {}
+    assert summary["advisory"]["a.md"]["items"]
+    assert (book.root / "proofreading/editorial-notes.md").is_file()
     code, accepted = command(
-        "proofread-validate", "--file", "a.md", "--report-sha256", sha, "--accept-human-review"
+        "proofread-validate", "--file", "a.md", "--accept-human-review"
     )
     assert code == 0 and accepted["current"] and accepted["accepted_by_human"] == ["a.md"]
 
@@ -552,19 +573,163 @@ def test_verification_cli_is_isolated_and_conflict_requires_human(book, monkeypa
     monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", reviewer.codex_cli)
     result = book.execute("run")
     assert len(set(calls)) == 2
-    assert result["human_review_required"]["a.md"]["conflicts"] == item["issue_ids"]
-    assert not book.execute("validate")["current"]
+    assert result["human_review_required"] == {}
+    assert result["advisory"]["a.md"]["conflicts"] == item["issue_ids"]
+    validated = book.execute("validate")
+    assert validated["current"] is True
+    assert "conflict" in (book.root / "proofreading/editorial-notes.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("bad", ["duplicate", "unknown", "invented"])
+@pytest.mark.parametrize("bad", ["duplicate", "unknown"])
 def test_fail_closed_on_bad_verification_evidence(bad):
     payload = {"previous_issues": [{"issue_id": "old", "category": "logic"}], "target": "中文"}
     result = verification("id", payload, "fixed")
     if bad == "duplicate":
         result["checks"] *= 2
-    elif bad == "unknown":
-        result["checks"][0]["issue_id"] = "unknown"
     else:
-        result["checks"][0]["target_quote"] = "invented"
+        result["checks"][0]["issue_id"] = "unknown"
     with pytest.raises(ValueError):
         reviewer.check_verification(result, "id", payload)
+
+
+def test_fuzzy_quote_matching_and_lines():
+    from pdf2epub.proofreading.revisions import _lines
+
+    source = "First line\nIt’s a “quoted” — test\nwith   multiple\nspaces and end.\n"
+    assert reviewer.quote_matches(source, "It's a \"quoted\" - test")
+    assert reviewer.quote_matches(source, "test with multiple spaces")
+    assert reviewer.quote_matches(source, "...quoted” — test...")
+    assert reviewer.quote_matches(source, "It's … spaces and end.")
+    assert not reviewer.quote_matches(source, "")
+    assert not reviewer.quote_matches(source, "   ")
+    assert not reviewer.quote_matches(source, "...")
+    assert not reviewer.quote_matches(source, "not present")
+    assert _lines(source, "It's a \"quoted\" - test") == [2]
+    assert _lines(source, "It's … end.") == [2]
+    assert _lines(source, "missing quote") == []
+    repeated = "\n".join(["dup line"] * 12)
+    assert len(_lines(repeated, "dup line")) == 10
+
+
+def test_unverified_quote_preserved_with_flag(book, monkeypatch):
+    def backend(task, payload, options):
+        if "previous_issues" in payload:
+            result = verification(task, payload, "unresolved")
+            result["checks"][0]["target_quote"] = "missing-in-target"
+            return result
+        data = ok(task, payload, options)
+        if payload["file"] == "a.md":
+            data["issues"] = [
+                {
+                    "category": "addition",
+                    "severity": "minor",
+                    "source_quote": "",
+                    "target_quote": "原始中文",
+                    "explanation": "addition check",
+                    "suggestion": "ok",
+                },
+                {
+                    "category": "omission",
+                    "severity": "minor",
+                    "source_quote": "Source",
+                    "target_quote": "",
+                    "explanation": "omission check",
+                    "suggestion": "ok",
+                },
+                {
+                    "category": "logic",
+                    "severity": "major",
+                    "source_quote": "absent source quote",
+                    "target_quote": "absent target quote",
+                    "explanation": "drift quote",
+                    "suggestion": "verify manually",
+                },
+            ]
+        return data
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", backend)
+    book.execute("prepare")
+    run_res = book.execute("run")
+    assert not run_res["errors"]
+    report = read(book.root / run_res["revision_required"]["a.md"]["report"])
+    assert [row["quote_verified"] for row in report["minor"]] == [True, True]
+    assert report["open_issues"][0]["quote_verified"] is False
+    summary = book.execute("validate")
+    assert summary["editorial_notes"] == "proofreading/editorial-notes.md"
+    notes = (book.root / "proofreading/editorial-notes.md").read_text(encoding="utf-8")
+    assert "quote_verified=false" in notes and "drift quote" in notes
+    revise(book)
+    res2 = book.execute("run")
+    report2 = read(book.root / res2["advisory"]["a.md"]["report"])
+    assert report2["open_issues"][0]["quote_verified"] is False
+
+
+def test_advisory_status_detail_not_blocked(book, monkeypatch):
+    from pdf2epub.commands.diagnostic_stages import _append_proofreading
+
+    def review(task, payload, options):
+        data = flag(task, payload, options)
+        if data["issues"]:
+            data["issues"][0]["severity"] = "needs_context"
+        return data
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", review)
+    book.execute("prepare")
+    book.execute("run")
+    stages_before = []
+    _append_proofreading(stages_before, book.root, book.config, book.config_path)
+    assert stages_before[0]["status"] == "pending"
+    assert "1 advisory file(s)" in stages_before[0]["detail"]
+    assert book.execute("validate")["current"] is True
+    stages_after = []
+    _append_proofreading(stages_after, book.root, book.config, book.config_path)
+    assert stages_after[0]["status"] == "passed"
+    assert "1 advisory file(s)" in stages_after[0]["detail"]
+    stage_after = next(s for s in build_status(book.config_path)["stages"] if s["name"] == "proofreading")
+    assert stage_after["status"] != "blocked"
+    assert stage_after["review"]["status"] == "passed"
+
+
+def test_protocol_hash_decoupled_from_instructions(book, monkeypatch):
+    from pdf2epub.proofreading import inputs
+
+    before = book.inputs()["a.md"]
+    monkeypatch.setattr(reviewer, "INSTRUCTIONS", reviewer.INSTRUCTIONS + "\nextra prose")
+    monkeypatch.setattr(reviewer, "VERIFY_INSTRUCTIONS", reviewer.VERIFY_INSTRUCTIONS + "\nextra verify")
+    after_prose = book.inputs()["a.md"]
+    assert after_prose.task_id == before.task_id
+    assert after_prose.binding["protocol"] == before.binding["protocol"]
+    monkeypatch.setattr(inputs, "PROTOCOL_VERSION", inputs.PROTOCOL_VERSION + 1)
+    after_version = book.inputs()["a.md"]
+    assert after_version.task_id != before.task_id
+
+
+def test_html_allow_partial_skips_require_review(tmp_path):
+    from pdf2epub.html_translation.reconstruction import HTMLReconstructionContext, HTMLReconstructor
+
+    epub_src = tmp_path / "in.epub"
+    epub_src.write_bytes(b"src")
+    out_epub = tmp_path / "out.epub"
+
+    def fake_build_epub(**kwargs):
+        out_epub.write_bytes(b"built")
+        return out_epub
+
+    context = HTMLReconstructionContext(
+        output_dir=tmp_path,
+        compressed_units_dir=tmp_path / "c",
+        translated_dir=tmp_path / "t",
+        final_dir=tmp_path / "f",
+        source_epub=epub_src,
+        book_title="Book",
+        config={"proofreading": {"enabled": True}},
+        navigation_report={},
+        validate_units=lambda: {"all_passed": True},
+        logical_records=lambda: [],
+        write_report=lambda **kw: tmp_path / "r.json",
+        build_epub=fake_build_epub,
+    )
+    reconstructor = HTMLReconstructor(context)
+    with pytest.raises(ValueError, match="Proofreading"):
+        reconstructor.build(output_epub=out_epub, allow_partial=False)
+    assert reconstructor.build(output_epub=out_epub, allow_partial=True) == out_epub

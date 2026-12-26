@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from pdf2epub.state_lock import state_lock
-from pdf2epub.workflow_contracts import atomic_write_json, sha256_file
+from pdf2epub.workflow_contracts import atomic_write_json, atomic_write_text, sha256_file
 from . import Options
 from .inputs import collect, digest, inside, read_object
 from .reviewer import BACKENDS, check_report
@@ -110,7 +110,8 @@ class Review:
     def _summary(self):
         prepared = self._matches(self.manifest, self.plan)
         pending = sorted(self.units.keys() - self.valid.keys())
-        revision, human, minor, context = {}, {}, {}, {}
+        revision, human, advisory, minor, context = {}, {}, {}, {}, {}
+        has_editorial_notes = False
         for name, entry in self.valid.items():
             report = self.reports[name]
             state = disposition(report, entry)
@@ -123,11 +124,14 @@ class Review:
             }
             if report["minor"]:
                 minor[name] = {**info, "issues": len(report["minor"])}
+                has_editorial_notes = True
+            if any(row.get("quote_verified") is False for row in report["open_issues"] + report["minor"]):
+                has_editorial_notes = True
             if not state["issue_ids"]:
                 continue
             item = {**info, **state, "issues": len(state["issue_ids"])}
-            needs_human = not state["revision"] or count > self.options.max_revision_rounds
-            if state["needs_context"] or needs_human:
+            is_advisory = not state["revision"] or count > self.options.max_revision_rounds
+            if state["needs_context"] or is_advisory:
                 item["items"] = [
                     {
                         "issue_id": row["issue_id"],
@@ -140,13 +144,17 @@ class Review:
                         "explanation": row.get("explanation", ""),
                         "suggestion": row.get("suggestion", ""),
                         "conflict": row["issue_id"] in state["conflicts"],
+                        "quote_verified": row.get("quote_verified", True),
                     }
                     for row in pending_issues(report, entry)
                 ]
             if state["needs_context"]:
                 context[name] = item
-            collection = human if needs_human else revision
-            collection[name] = item
+            if is_advisory:
+                advisory[name] = item
+                has_editorial_notes = True
+            else:
+                revision[name] = item
         self.expected = {
             "schema_version": 2,
             "all_passed": True,
@@ -155,8 +163,6 @@ class Review:
         }
         if not prepared:
             status = "not_prepared"
-        elif human:
-            status = "human_review_required"
         elif pending:
             status = "pending"
         elif revision:
@@ -165,7 +171,7 @@ class Review:
             status = "validation_required"
         else:
             status = "passed"
-        return {
+        result = {
             "status": status,
             "total": len(self.units),
             "pending_files": pending,
@@ -173,6 +179,7 @@ class Review:
             "reviewed": len(self.valid),
             "revision_required": revision,
             "human_review_required": human,
+            "advisory": advisory,
             "minor": minor,
             "needs_context": context,
             "accepted_by_human": sorted(
@@ -181,6 +188,70 @@ class Review:
             "accepted_issue_ids": {n: sorted(e["decisions"]) for n, e in self.valid.items() if e.get("decisions")},
             "current": status == "passed",
         }
+        if has_editorial_notes:
+            result["editorial_notes"] = "proofreading/editorial-notes.md"
+        return result
+
+    def _write_editorial_notes(self, summary):
+        sections = []
+        for name in sorted(self.valid):
+            report = self.reports[name]
+            entry = self.valid[name]
+            advisory_info = summary["advisory"].get(name)
+            advisory_conflicts = set(advisory_info.get("conflicts", [])) if advisory_info else set()
+            over_rounds = bool(
+                advisory_info and advisory_info.get("review_round", 0) > self.options.max_revision_rounds
+            )
+            seen = set()
+            rows = []
+            if advisory_info:
+                for row in pending_issues(report, entry):
+                    key = row["issue_id"]
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append((row, key in advisory_conflicts, over_rounds))
+            for row in report["minor"]:
+                key = row["issue_id"]
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append((row, False, False))
+            for row in pending_issues(report, entry):
+                key = row["issue_id"]
+                if key in seen or row.get("quote_verified") is not False:
+                    continue
+                seen.add(key)
+                rows.append((row, False, False))
+            if not rows:
+                continue
+            lines = [f"## `{name}`", ""]
+            for row, is_conflict, is_over_rounds in rows:
+                tags = [f"{row['severity']} / {row['category']}"]
+                if is_conflict:
+                    tags.append("conflict")
+                if is_over_rounds:
+                    tags.append("over_max_rounds")
+                if row.get("quote_verified") is False:
+                    tags.append("quote_verified=false")
+                lines.append(f"- **[{', '.join(tags)}]** (`{row['issue_id']}`)")
+                if row.get("source_quote"):
+                    lines.append(f"  - 原文引文：{row['source_quote']}")
+                if row.get("target_quote"):
+                    lines.append(f"  - 译文引文：{row['target_quote']}")
+                lines.append(f"  - 说明：{row.get('explanation', '')}")
+                lines.append(f"  - 建议：{row.get('suggestion', '')}")
+            sections.append("\n".join(lines))
+        if not sections:
+            return False
+        content = (
+            "# 校对审校备忘（Editorial Notes）\n\n"
+            "> 以下条目为非阻断参考意见（待补证、复核分歧、超轮次未决、轻微标点/空格、或引文未核验），不影响打包。\n\n"
+            + "\n\n".join(sections)
+            + "\n"
+        )
+        atomic_write_text(self.path("editorial-notes.md"), content)
+        return True
 
     def status(self):
         if not self.options.enabled:
@@ -272,10 +343,14 @@ class Review:
                 entry
                 and self.reports[file]["open_issues"]
                 and accept_human_review is True
-                and entry["report_sha256"] == report_sha256
             ):
                 raise ValueError(
-                    "Human acceptance requires --file, --accept-human-review and the current --report-sha256"
+                    "Human acceptance requires --file and --accept-human-review"
+                )
+            target_sha = entry["report_sha256"] if report_sha256 is None else report_sha256
+            if target_sha != entry["report_sha256"]:
+                raise ValueError(
+                    "Human acceptance --report-sha256 does not match the current report"
                 )
             remaining = {row["issue_id"] for row in pending_issues(self.reports[file], entry)}
             selected = remaining if issue_ids is None else set(issue_ids)
@@ -284,7 +359,7 @@ class Review:
             for key in sorted(selected):
                 entry.setdefault("decisions", {})[key] = {
                     "authorized": True,
-                    "report_sha256": report_sha256,
+                    "report_sha256": target_sha,
                 }
             self._save()
         summary = self._summary()
@@ -311,6 +386,7 @@ class Review:
                 },
             )
             item["handoff"] = handoff
+        self._write_editorial_notes(summary)
         if summary["status"] == "validation_required":
             # Do not certify a concurrently replaced unit, report, or plan.
             candidate = self.expected

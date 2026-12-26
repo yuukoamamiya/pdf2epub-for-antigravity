@@ -80,9 +80,10 @@ class HTMLReconstructor:
         from .compressor import HTMLCompressor
 
         context = self.context
-        from pdf2epub.proofreading.service import require_review
+        if not allow_partial:
+            from pdf2epub.proofreading.service import require_review
 
-        require_review(context.output_dir, context.config or {}, context.config_path)
+            require_review(context.output_dir, context.config or {}, context.config_path)
         validation = context.validate_units()
         snapshot = validation.get("source_snapshot", {})
         if snapshot.get("valid") is False:

@@ -10,7 +10,7 @@ from pathlib import Path
 from pdf2epub.validation_receipts import validation_receipt_is_current
 from pdf2epub.workflow_contracts import sha256_bytes, sha256_file, sha256_text
 from . import Options
-from .reviewer import INSTRUCTIONS, SCHEMA, VERIFY_INSTRUCTIONS, VERIFY_SCHEMA
+from .reviewer import PROTOCOL_VERSION, SCHEMA, VERIFY_SCHEMA
 
 
 def digest(value) -> str:
@@ -195,7 +195,7 @@ def collect(root: Path, config: dict, config_path: Path | None, options: Options
             "source_sha256": src[name],
             "context_sha256": digest([context, languages, neighbors]),
             "reviewer": options.policy(),
-            "protocol": digest([INSTRUCTIONS, SCHEMA, VERIFY_INSTRUCTIONS, VERIFY_SCHEMA]),
+            "protocol": digest([PROTOCOL_VERSION, SCHEMA, VERIFY_SCHEMA]),
         }
         group = digest([task, name, src[name], languages])
         binding = {**identity, "revision_group": group, "target_sha256": tgt[name]}

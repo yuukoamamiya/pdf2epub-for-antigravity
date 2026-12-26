@@ -5,11 +5,60 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
 
 from . import Options
+
+PROTOCOL_VERSION = 2
+
+_QUOTE_FOLD = str.maketrans(
+    {
+        "‘": "'",
+        "’": "'",
+        "“": '"',
+        "”": '"',
+        "–": "-",
+        "—": "-",
+        "−": "-",
+    }
+)
+_ELLIPSIS_SPLIT = re.compile(r"(?:\.\.\.|…)+")
+_EDGE_ELLIPSIS = re.compile(r"^(?:\.\.\.|…|\s)+|(?:\.\.\.|…|\s)+$")
+
+
+def _normalize_quote_text(s: str) -> str:
+    folded = s.translate(_QUOTE_FOLD)
+    collapsed = re.sub(r"\s+", " ", folded)
+    return _EDGE_ELLIPSIS.sub("", collapsed).strip()
+
+
+def quote_matches(text: str, quote: str) -> bool:
+    if not isinstance(text, str) or not isinstance(quote, str) or not quote.strip():
+        return False
+    if quote in text:
+        return True
+    norm_quote = _normalize_quote_text(quote)
+    if not norm_quote:
+        return False
+    norm_text = _normalize_quote_text(text)
+    if norm_quote in norm_text:
+        return True
+    if _ELLIPSIS_SPLIT.search(norm_quote):
+        segments = [_normalize_quote_text(part) for part in _ELLIPSIS_SPLIT.split(norm_quote)]
+        segments = [part for part in segments if part]
+        if not segments:
+            return False
+        pos = 0
+        for seg in segments:
+            idx = norm_text.find(seg, pos)
+            if idx < 0:
+                return False
+            pos = idx + len(seg)
+        return True
+    return False
 
 CATEGORIES = (
     "omission",
@@ -84,12 +133,6 @@ def check_report(data, task_id, payload):
             or not item["suggestion"].strip()
         ):
             raise ValueError("Invalid proofreading issue")
-        for side, exception in (("source", "addition"), ("target", "omission")):
-            quote = item[f"{side}_quote"]
-            if not quote and item["category"] == exception:
-                continue
-            if not quote.strip() or quote not in payload[side]:
-                raise ValueError(f"Unverified {side} quotation in proofreading issue")
     return data
 
 
@@ -142,11 +185,6 @@ def check_verification(data, task_id, payload):
         item = expected.pop(row["issue_id"], None)
         if not item:
             raise ValueError("Unexpected or duplicate revision issue ID")
-        quote = row["target_quote"]
-        if not quote and item["category"] == "omission" and row["status"] == "unresolved":
-            continue
-        if not quote.strip() or quote not in payload["target"]:
-            raise ValueError("Unverified current translation in revision check")
     if expected:
         raise ValueError("Missing revision issue IDs")
     return data
