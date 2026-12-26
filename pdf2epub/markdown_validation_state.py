@@ -4,7 +4,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
-from .review_escalation import STATE_HUMAN
+# Markdown heuristic signals remain visible in validation reports as advisory
+# warnings, but never force retries or pause automatic resume.
+ADVISORY_REVIEW_KINDS = frozenset({
+    "bilingual_output",
+    "polish_page_furniture",
+    "polish_paragraph_fragmentation",
+    "polish_unique_toc_label_removed",
+})
 
 
 @dataclass(frozen=True)
@@ -22,33 +29,15 @@ def resolve_review_state(
     invalid: Iterable[Mapping[str, Any]],
     escalations: Iterable[Mapping[str, Any]] = (),
 ) -> ReviewState:
-    """Decide which review signals still retry and which need a human.
+    """Keep hard failures retryable and treat heuristic review signals as advisory.
 
-    Escalation state comes from the persisted review-escalation receipt, not
-    from the hand-off manifest, so rebuilding the manifest cannot reset the
-    retry budget.  An absent signal retries; a signal whose persisted state is
-    ``human_review_required`` stops automatic retries.
+    ``escalations`` is retained for caller compatibility, but Markdown
+    heuristic signals no longer escalate to ``human_review_required`` or enter
+    ``retry_required``.  ``missing`` and ``invalid`` entries remain retryable.
     """
+    del escalations
     review = [dict(item) for item in review_required]
-    human_signals = {
-        (str(item.get("file") or ""), str(item.get("kind") or ""))
-        for item in escalations
-        if isinstance(item, Mapping) and item.get("state") == STATE_HUMAN
-    }
     review_files = tuple(sorted({str(i["file"]) for i in review if i.get("file")}))
-    human = tuple(
-        {
-            **item,
-            "action": "ask_human",
-            "reason": (
-                "the same review signal persisted after a Subagent retry; "
-                "automatic retries are paused"
-            ),
-        }
-        for item in review
-        if (str(item.get("file") or ""), str(item.get("kind") or "")) in human_signals
-    )
-    human_keys = {(str(i.get("file") or ""), str(i.get("kind") or "")) for i in human}
     retry = [
         {"file": name, "kind": "missing_output", "action": "retry_subagent",
          "reason": "Subagent did not write the assigned target file"}
@@ -60,11 +49,5 @@ def resolve_review_state(
             retry.append(value)
         else:
             retry.append({**value, "kind": "invalid_output", "action": "retry_subagent"})
-    retry.extend(
-        {**item, "action": "retry_subagent"}
-        for item in review
-        if (str(item.get("file") or ""), str(item.get("kind") or "")) not in human_keys
-    )
     retry_files = tuple(sorted({str(i["file"]) for i in retry if i.get("file")}))
-    human_files = tuple(sorted({str(i["file"]) for i in human if i.get("file")}))
-    return ReviewState(review_files, human, tuple(retry), human_files, retry_files)
+    return ReviewState(review_files, (), tuple(retry), (), retry_files)

@@ -353,9 +353,8 @@ def _apply_snapshot_change_guards(
     return valid_files
 
 
-# Changing the warning gate is a validation-contract change.  Older reports
-# were allowed to stage files while carrying advisory warnings, so callers
-# must not treat a pre-v2 report as proof that the new gate was evaluated.
+# Heuristic review signals are recorded as non-blocking advisory warnings; only
+# real structural/content/safety/context failures block staging and all_passed.
 def validate_markdown_subagent(
     output_dir: Path | MarkdownValidationRequest,
     task: Optional[str] = None,
@@ -480,10 +479,6 @@ def validate_markdown_subagent(
         reflow_state=reflow_state,
     )
 
-    if not context.allow_review_warnings:
-        for name in review_required_files:
-            if name in valid_files:
-                valid_files.remove(name)
     if protected_workspace_blocked:
         # A guard failure is never allowed to appear as a successful file checkpoint.
         valid_files.clear()
@@ -569,9 +564,9 @@ def validate_markdown_subagent(
             and not missing
             and not invalid
             and not safety_blocked
+            and not audit.target_language_blocked
             and not extras
             and (not dynamic_report.get("enabled") or dynamic_report.get("valid", False))
-            and (context.allow_review_warnings or not review_required)
         ),
     }
     if request.pre_persist_hook is not None:

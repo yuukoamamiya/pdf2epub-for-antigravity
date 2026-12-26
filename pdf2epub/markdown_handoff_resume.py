@@ -8,9 +8,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from loguru import logger
+
 from .batching_service import effective_max_concurrency, recommended_batches
 from .markdown_handoff_context import ContextProjection, MarkdownHandoffRequest
 from .markdown_handoff_planning import MarkdownHandoffPlan
+from .markdown_validation_state import ADVISORY_REVIEW_KINDS
 from .workflow_contracts import (
     atomic_write_json,
     is_reusable_checkpoint,
@@ -482,7 +485,11 @@ def _load_validation_baseline(
                     if isinstance(item, Mapping) and item.get("file"):
                         previous_reviews.setdefault(str(item["file"]), []).append(dict(item))
                 for item in loaded.get("human_review_required", []) or []:
-                    if isinstance(item, Mapping) and item.get("file"):
+                    if (
+                        isinstance(item, Mapping)
+                        and item.get("file")
+                        and item.get("kind") not in ADVISORY_REVIEW_KINDS
+                    ):
                         human_review_files.add(str(item["file"]))
         except (OSError, json.JSONDecodeError):
             pass
@@ -535,7 +542,15 @@ def _merge_file_validation_ledger(
             for item in record.get("review_required", []) or []:
                 if isinstance(item, Mapping):
                     previous_reviews.setdefault(name, []).append(dict(item))
-            if record.get("human_review_required"):
+            raw_human = record.get("human_review_required")
+            if isinstance(raw_human, list):
+                if any(
+                    not isinstance(item, Mapping)
+                    or item.get("kind") not in ADVISORY_REVIEW_KINDS
+                    for item in raw_human
+                ):
+                    human_review_files.add(name)
+            elif raw_human:
                 human_review_files.add(name)
             if record.get("valid") is not True or record.get("safety_blocked"):
                 validated_files.discard(name)
@@ -825,24 +840,46 @@ def decide_resume(
             )
 
     blocked = sorted(human_review_files & set(pending))
-    if request.resume and blocked and not request.allow_human_review_retry:
+    if request.resume and blocked:
         from .review_escalation import STATE_HUMAN, load_review_escalations
 
         escalations = load_review_escalations(output_dir)
-        details = []
+        advisory_only: list[str] = []
+        advisory_details: list[str] = []
+        hard_blocked: list[str] = []
+        hard_details: list[str] = []
         for name in blocked:
             kinds = sorted(
                 entry.kind
                 for (entry_task, entry_file, _kind), entry in escalations.items()
                 if entry_task == task and entry_file == name and entry.state == STATE_HUMAN
             )
-            details.append(f"{name} ({', '.join(kinds)})" if kinds else name)
-        raise ValueError(
-            "Human review is required before another automatic retry for: "
-            + ", ".join(details)
-            + ". List these items for explicit human authorization, then rerun "
-            "with --retry-after-human-review only if another Subagent retry is authorized."
-        )
+            non_advisory_kinds = [kind for kind in kinds if kind not in ADVISORY_REVIEW_KINDS]
+            advisory_kinds = [kind for kind in kinds if kind in ADVISORY_REVIEW_KINDS]
+            if kinds and not non_advisory_kinds:
+                advisory_only.append(name)
+                advisory_details.append(f"{name} ({', '.join(advisory_kinds)})")
+            else:
+                if advisory_kinds:
+                    advisory_details.append(f"{name} ({', '.join(advisory_kinds)})")
+                hard_blocked.append(name)
+                detail_kinds = non_advisory_kinds or kinds
+                hard_details.append(f"{name} ({', '.join(detail_kinds)})" if detail_kinds else name)
+        if advisory_details:
+            logger.warning(
+                "Continuing --resume with non-blocking heuristic review warnings: "
+                + ", ".join(advisory_details)
+            )
+        if advisory_only:
+            human_review_files.difference_update(advisory_only)
+        blocked = hard_blocked
+        if blocked and not request.allow_human_review_retry:
+            raise ValueError(
+                "Human review is required before another automatic retry for: "
+                + ", ".join(hard_details)
+                + ". List these items for explicit human authorization, then rerun "
+                "with --retry-after-human-review only if another Subagent retry is authorized."
+            )
     if request.resume and blocked and request.allow_human_review_retry:
         from .review_escalation import authorize_retry
 

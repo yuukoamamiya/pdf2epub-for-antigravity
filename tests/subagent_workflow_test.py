@@ -574,7 +574,7 @@ def test_polish_does_not_emit_bilingual_warning_for_unchanged_english(
     assert report["bilingual_warnings"] == []
 
 
-def test_markdown_validation_requires_review_for_bilingual_warning(tmp_path: Path):
+def test_markdown_validation_treats_bilingual_warning_as_non_blocking(tmp_path: Path):
     from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
 
     source_dir = tmp_path / "source"
@@ -585,12 +585,27 @@ def test_markdown_validation_requires_review_for_bilingual_warning(tmp_path: Pat
     (source_dir / "unit.md").write_text(f"{line}\n{line}\n", encoding="utf-8")
     (target_dir / "unit.md").write_text(f"{line}\n{line}\n", encoding="utf-8")
     report = validate_markdown_subagent(tmp_path, "translate", source_dir, target_dir)
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
     assert report["bilingual_warnings"][0]["file"] == "unit.md"
     assert report["review_required_files"] == ["unit.md"]
-    assert not (target_dir / "validated" / "unit.md").exists()
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
+    assert (target_dir / "validated" / "unit.md").exists()
 
     from pdf2epub.markdown_handoff import prepare_markdown_subagent
+
+    # Repeated validation records the signal as escalated in the receipt, but
+    # neither validation nor --resume may block on this heuristic warning.
+    persistent = validate_markdown_subagent(
+        tmp_path,
+        "translate",
+        source_dir,
+        target_dir,
+    )
+    assert persistent["all_passed"] is True
+    assert persistent["retry_required"] == []
+    assert persistent["human_review_required_files"] == []
+    assert persistent["review_required_files"] == ["unit.md"]
 
     retry_paths = prepare_markdown_subagent(
         MarkdownHandoffRequest(
@@ -606,36 +621,32 @@ def test_markdown_validation_requires_review_for_bilingual_warning(tmp_path: Pat
     retry_manifest = json.loads(
         retry_paths["manifest"].read_text(encoding="utf-8")
     )
-    assert retry_manifest["pending_files"] == ["unit.md"]
-    assert retry_manifest["previous_review_required"]["unit.md"][0]["kind"] == (
-        "bilingual_output"
-    )
-    assert "Previous local validation review signals" in retry_paths[
-        "prompt"
-    ].read_text(encoding="utf-8")
+    assert retry_manifest["pending_files"] == []
+    assert retry_manifest["completed_files"] == ["unit.md"]
 
-    persistent = validate_markdown_subagent(
-        tmp_path,
-        "translate",
-        source_dir,
-        target_dir,
+    # Even a legacy validation receipt containing a heuristic human_review_required
+    # entry must not block --resume when the file is pending for another reason.
+    validation_path = tmp_path / "translate_validation.json"
+    legacy_report = json.loads(validation_path.read_text(encoding="utf-8"))
+    legacy_report["valid_files"] = []
+    legacy_report["human_review_required"] = [
+        {"file": "unit.md", "kind": "bilingual_output"}
+    ]
+    validation_path.write_text(
+        json.dumps(legacy_report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    assert persistent["retry_required"] == []
-    assert persistent["human_review_required_files"] == ["unit.md"]
-
-    with pytest.raises(ValueError, match="Human review is required"):
-        prepare_markdown_subagent(
-            MarkdownHandoffRequest(
-                output_dir=tmp_path,
-                task="translate",
-                source_dir=source_dir,
-                target_dir=target_dir,
-                source_language="English",
-                target_language="German",
-                resume=True,
+    ledger_path = tmp_path / "translate_file_validation.json"
+    if ledger_path.is_file():
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        if "unit.md" in ledger.get("files", {}):
+            ledger["files"]["unit.md"]["valid"] = False
+            ledger["files"]["unit.md"]["human_review_required"] = [
+                {"file": "unit.md", "kind": "bilingual_output"}
+            ]
+            ledger_path.write_text(
+                json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-        )
-    prepare_markdown_subagent(
+    unblocked_paths = prepare_markdown_subagent(
         MarkdownHandoffRequest(
             output_dir=tmp_path,
             task="translate",
@@ -644,20 +655,12 @@ def test_markdown_validation_requires_review_for_bilingual_warning(tmp_path: Pat
             source_language="English",
             target_language="German",
             resume=True,
-            allow_human_review_retry=True,
         )
     )
-
-    acknowledged = validate_markdown_subagent(
-        tmp_path,
-        "translate",
-        source_dir,
-        target_dir,
-        allow_review_warnings=True,
+    unblocked_manifest = json.loads(
+        unblocked_paths["manifest"].read_text(encoding="utf-8")
     )
-    assert acknowledged["all_passed"] is True
-    assert acknowledged["review_warnings_acknowledged"] is True
-    assert (target_dir / "validated" / "unit.md").exists()
+    assert unblocked_manifest["pending_files"] == ["unit.md"]
 
 
 def test_markdown_validation_blocks_bilingual_output_for_chinese_target(tmp_path: Path):
@@ -958,7 +961,7 @@ def test_markdown_validation_rejects_parallel_original_and_translated_headings(
     assert "Markdown heading structure mismatch" in report["invalid"][0]["reason"]
 
 
-def test_polish_requires_review_for_page_furniture(tmp_path: Path):
+def test_polish_reports_page_furniture_as_non_blocking_warning(tmp_path: Path):
     from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
 
     source_dir = tmp_path / "source"
@@ -973,21 +976,13 @@ def test_polish_requires_review_for_page_furniture(tmp_path: Path):
         tmp_path, "polish", source_dir, target_dir
     )
 
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
     assert report["polish_page_furniture_warnings"][0]["kind"] == (
         "running_title_plus_page_label"
     )
     assert report["review_required_files"] == ["unit.md"]
-    assert not (target_dir / "validated" / "unit.md").exists()
-
-    acknowledged = validate_markdown_subagent(
-        tmp_path,
-        "polish",
-        source_dir,
-        target_dir,
-        allow_review_warnings=True,
-    )
-    assert acknowledged["all_passed"] is True
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert (target_dir / "validated" / "unit.md").exists()
 
 
@@ -1037,7 +1032,9 @@ def test_polish_still_flags_repeated_bibliography_running_headers(tmp_path: Path
         file_roles={"refs.md": "bibliography"},
     )
 
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert report["polish_page_furniture_warnings"][0]["kind"] == "running_header"
 
 
@@ -1189,7 +1186,9 @@ def test_polish_still_flags_notes_running_header_with_page_label(tmp_path: Path)
         file_roles={"notes.md": "notes"},
     )
 
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert report["polish_page_furniture_warnings"]
 
 
@@ -1252,7 +1251,9 @@ def test_polish_does_not_exempt_a_continuation_parts_own_toc_label(tmp_path: Pat
         continuation_toc_titles={"chapter_7.3.part2.md": ["Parent section"]},
     )
 
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert any(
         item["kind"] == "polish_unique_toc_label_removed"
         for item in report["review_required"]
@@ -1848,7 +1849,7 @@ def test_polish_structure_audit_does_not_misclassify_numbered_prose_as_list():
     assert audit["single_line_block_count"] == 9
 
 
-def test_polish_validation_review_gates_fragmented_ordinary_prose(tmp_path: Path):
+def test_polish_validation_warns_non_blocking_for_fragmented_ordinary_prose(tmp_path: Path):
     source_dir = tmp_path / "source"
     target_dir = tmp_path / "target"
     source_dir.mkdir()
@@ -1868,13 +1869,15 @@ def test_polish_validation_review_gates_fragmented_ordinary_prose(tmp_path: Path
         validate_footnote_normalization=False,
     )
 
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
     assert report["polish_structure_audits"]["unit.md"]["status"] == "review"
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert any(
         item["kind"] == "polish_paragraph_fragmentation"
         for item in report["review_required"]
     )
-    assert not (target_dir / "validated" / "unit.md").exists()
+    assert (target_dir / "validated" / "unit.md").exists()
 
 
 def test_polish_structure_audit_accepts_explicit_hard_break_verse_block():
@@ -3741,7 +3744,9 @@ def test_polish_flags_unique_toc_label_removed(tmp_path: Path):
         target_dir,
         protected_toc_titles=["Absolute knowledge"],
     )
-    assert report["all_passed"] is False
+    assert report["all_passed"] is True
+    assert report["retry_required"] == []
+    assert report["human_review_required"] == []
     assert any(
         item["kind"] == "polish_unique_toc_label_removed"
         for item in report["review_required"]

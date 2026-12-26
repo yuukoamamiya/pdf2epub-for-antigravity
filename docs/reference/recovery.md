@@ -60,25 +60,29 @@ uv run pdf2epub -c <配置> translate --resume --dry-run
 
 | 状态 | 谁处理 |
 |---|---|
-| `retry_required` | 工作区 Subagent 按清单修明确错误 |
-| `review_required` | 用当前交接复核疑点，如双语段落、页边行或尾注边界 |
-| `human_review_required` | 停止自动重试并向人类说明证据和待选行动 |
+| `retry_required` | 工作区 Subagent 按清单修明确错误（缺件、`invalid` 结构/内容/语法错误等） |
+| `review_required` | 非阻断启发式提示（`bilingual_output`、`polish_page_furniture`、`polish_paragraph_fragmentation`、`polish_unique_toc_label_removed`）；仍写入报告并供复核，但不阻断 `validated/` 与 `all_passed`，也不阻断 `--resume` |
+| `human_review_required` | 适用于非启发式流程的升级项（如脚注/尾注人工裁定）；停止自动重试并向人类说明证据和待选行动 |
 | `safety_blocked`、拒答、结构损坏 | 隔离并修复，禁止作为可接受警告放行 |
 
 `review_escalation.json` 独立记录信号、证据、次数、状态和人工决定。重建 manifest 不重置次数。
 同证据的单文件校验紧接全量汇总不重复扣次，持续未决按对应阶段预算升级。
 信号解决后标记 `resolved`。不要用反复运行校验替代复核。
 
-以下两种命令只在向人类完整列出升级的文件、信号类别与原因并获得明确人工授权后择一使用。
-以 PDF 润色为例，翻译对应 `translate` 和 `translate-validate`。这两个选项不能互相替代，
-严禁模型在未获明确人工授权时自行添加。
+上述四类 Markdown 启发式提示以及已耗尽轮次的 `polish->footnote` 回流均按非阻断提示处理：
+`polish --resume` 与 `translate --resume` 会打印警告并继续执行，无需添加
+`--retry-after-human-review` 或 `--allow-review-warnings`。
+
+以下两种命令仅用于仍需要显式人工授权的场景（例如在已耗尽轮次的 `polish->footnote` 回流后
+明确授权再重开一轮计数，或针对非启发式复核项做人工放行）。以 PDF 润色为例，翻译对应
+`translate` 和 `translate-validate`。这两个选项不能互相替代，严禁模型在未获明确人工授权时自行添加。
 
 ```text
 uv run pdf2epub -c <配置> polish --resume --retry-after-human-review
 ```
 
-授权再试只重开一次复核机会。明确接受合法例外后才可用下列校验标记解决。
-不得用于缺件、哈希冲突或其他硬错误。
+授权再试只重开一次复核机会（对 `polish` 也会重置回流轮次计数）。明确接受合法例外后才可用下列
+校验标记解决。不得用于缺件、哈希冲突、拒答、`target_language_blocked` 或其他硬错误。
 
 ```text
 uv run pdf2epub -c <配置> polish-validate --allow-review-warnings

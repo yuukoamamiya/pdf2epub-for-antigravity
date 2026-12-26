@@ -25,6 +25,7 @@ from pdf2epub.commands.sources import (
     _resolve_pdf_polish_source,
 )
 from pdf2epub.entity_context import entity_context_status
+from pdf2epub.markdown_validation_state import ADVISORY_REVIEW_KINDS
 from pdf2epub.pdf_unit_roles import load_pdf_file_role_details, load_pdf_file_roles
 from pdf2epub.pipeline_policy import PipelinePolicy
 from pdf2epub.utils.configuration import load_config
@@ -192,24 +193,23 @@ def _prepare_pdf_markdown_task(args, task: str):
 
             escalated = escalated_reflow_files(output_dir)
             if escalated:
-                if not getattr(args, "retry_after_human_review", False):
+                if getattr(args, "retry_after_human_review", False):
+                    for name in sorted(escalated):
+                        reset_reflow_round(output_dir, name)
+                    logger.warning(
+                        "Human authorization accepted; reset the bounded polish->footnote reflow counter for: "
+                        + ", ".join(sorted(escalated))
+                    )
+                else:
                     details = [
                         f"{name} (rounds={entry.get('rounds', 0)}, task_ids={', '.join(entry.get('task_ids') or [])})"
                         for name, entry in sorted(escalated.items())
                     ]
-                    logger.error(
-                        "Human review is required before another polish->footnote reflow round for: "
+                    logger.warning(
+                        "Continuing polish --resume with exhausted polish->footnote reflow rounds "
+                        "as non-blocking advisory warnings: "
                         + "; ".join(details)
-                        + ". List these escalated files and issues for explicit human authorization, "
-                        "then rerun polish --resume --retry-after-human-review only if another round is authorized."
                     )
-                    return 1
-                for name in sorted(escalated):
-                    reset_reflow_round(output_dir, name)
-                logger.warning(
-                    "Human authorization accepted; reset the bounded polish->footnote reflow counter for: "
-                    + ", ".join(sorted(escalated))
-                )
     if task == "translate":
         from pdf2epub.glossary import load_selected_glossaries
 
@@ -701,7 +701,7 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
     if report.get("bilingual_warnings"):
         logger.warning(
             f"Bilingual output warnings: {len(report['bilingual_warnings'])} "
-            "(these require Subagent review for ordinary translation units)"
+            "(non-blocking advisory warning)"
         )
     if report.get("structural_warnings"):
         logger.warning(
@@ -716,8 +716,8 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
     if report.get("polish_page_furniture_warnings"):
         logger.warning(
             "Polish residual page-furniture candidates: "
-            f"{len(report['polish_page_furniture_warnings'])}; "
-            "these require Subagent or human review before continuing"
+            f"{len(report['polish_page_furniture_warnings'])} "
+            "(non-blocking advisory warning)"
         )
     polish_structure_audits = report.get("polish_structure_audits", {})
     fragmented_units = [
@@ -727,31 +727,23 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
     ]
     if fragmented_units:
         logger.warning(
-            "Polish paragraph-fragmentation review required for: "
+            "Polish paragraph-fragmentation advisory warning for: "
             f"{fragmented_units[:10]}"
         )
-    first_pass_review_retries = [
+    advisory_items = [
         item
-        for item in report.get("retry_required", [])
-        if item.get("kind") in {
-            "bilingual_output",
-            "polish_page_furniture",
-            "polish_paragraph_fragmentation",
-            "polish_unique_toc_label_removed",
-        }
+        for item in report.get("review_required", [])
+        if isinstance(item, Mapping) and item.get("kind") in ADVISORY_REVIEW_KINDS
     ]
-    if first_pass_review_retries and not report.get(
-        "review_warnings_acknowledged"
-    ):
-        logger.error(
-            "Subagent rework required for review signals: these files were not "
-            "staged in validated/. Reassign them with --resume; if the signal "
-            "persists, the next result will require human review."
+    if advisory_items:
+        logger.warning(
+            f"Non-blocking heuristic review warnings: {len(advisory_items)} "
+            "(files remain eligible for staging in validated/)"
         )
-        for item in first_pass_review_retries[:20]:
-            logger.error(
-                f"Subagent retry: {item.get('file')}: "
-                f"{item.get('reason', item.get('kind', 'warning'))}"
+        for item in advisory_items[:20]:
+            logger.warning(
+                f"Advisory ({item.get('kind', 'warning')}): "
+                f"{item.get('file')}: {item.get('reason', item.get('kind', 'warning'))}"
             )
     if report.get("human_review_required") and not report.get(
         "review_warnings_acknowledged"
