@@ -526,6 +526,7 @@ def build_epub(config: BuildEpubConfig) -> Path:
     builder.create_container_xml(epub_dir / "META-INF" / "container.xml")
     builder.create_stylesheet(epub_dir / "stylesheet.css")
 
+    navigation_warnings: List[Dict] = []
     all_html_files = _render_epub_content(
         config,
         epub_dir,
@@ -537,7 +538,16 @@ def build_epub(config: BuildEpubConfig) -> Path:
         image_mapping,
         converter,
         builder,
+        navigation_warnings=navigation_warnings,
     )
+    if navigation_warnings:
+        logger.warning(
+            f"EPUB navigation fell back for {len(navigation_warnings)} missing visible TOC heading anchor(s): "
+            + ", ".join(
+                f"{item.get('node_id')} ({item.get('anchor')})"
+                for item in navigation_warnings[:10]
+            )
+        )
 
     epub_path = _package_epub(config, epub_dir, builder, all_html_files)
     from .build_receipt import PDF_SOURCE, PDF_TRANSLATED, write_build_receipt
@@ -549,5 +559,6 @@ def build_epub(config: BuildEpubConfig) -> Path:
         proofreading=config.translated and bool(((config.config or {}).get("proofreading") or {}).get("enabled")),
         metadata_plan=getattr(config, "enrichment_applied_plan", enrichment_plan),
         metadata_outcome=config.enrichment_outcome,
+        navigation_warnings=navigation_warnings,
     )
     return epub_path

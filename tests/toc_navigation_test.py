@@ -484,16 +484,55 @@ def test_required_visible_binding_fails_closed_but_container_can_land_on_descend
     visible = [{"node_id": "visible", "title": "Visible", "anchor": "visible-anchor",
                 "navigation_binding_mode": "visible", "unit_id": "chapter",
                 "file_path": "chapter.md", "part_files": ["chapter.md"]}]
-    with pytest.raises(ValueError, match="Required visible TOC heading"):
-        resolve_navigation(visible, {})
+    warnings: list[dict] = []
+    fallback = resolve_navigation(visible, {}, warnings=warnings)
+    assert fallback[0].target == "chapter.html"
+    assert "#" not in fallback[0].target
+    assert fallback[0].binding_status == "file_fallback"
+    assert fallback[0].target_node_id == "visible"
+    assert warnings == [{
+        "node_id": "visible",
+        "anchor": "visible-anchor",
+        "title": "Visible",
+        "reason": "visible_heading_anchor_missing_fallback",
+    }]
+    generated = {"chapter.html": "<html><body><p>Body without heading.</p></body></html>"}
+    assert present_navigation_headings(fallback, generated) == generated
+    validate_navigation_rendering(fallback, generated)
+
+    visible_with_child = [{"node_id": "visible-parent", "title": "Parent", "anchor": "parent-anchor",
+                           "navigation_binding_mode": "visible", "children": [
+                               {"node_id": "child", "title": "Child", "anchor": "child-anchor",
+                                "navigation_binding_mode": "visible",
+                                "unit_id": "chapter", "file_path": "chapter.md", "part_files": ["chapter.md"]}
+                           ]}]
+    parent_warnings: list[dict] = []
+    resolved_parent = resolve_navigation(visible_with_child, {"child-anchor": "chapter.html"}, warnings=parent_warnings)
+    assert resolved_parent[0].target == "chapter.html#child-anchor"
+    assert resolved_parent[0].binding_status == "first_content_descendant"
+    assert resolved_parent[0].target_node_id == "child"
+    assert parent_warnings == [{
+        "node_id": "visible-parent",
+        "anchor": "parent-anchor",
+        "title": "Parent",
+        "reason": "visible_heading_anchor_missing_fallback",
+    }]
+
     container = [{"node_id": "container", "title": "Container", "anchor": "container-anchor",
                   "navigation_binding_mode": "container_only", "children": [
                       {"node_id": "child", "title": "Child", "anchor": "child-anchor", "navigation_binding_mode": "visible",
                        "unit_id": "chapter", "file_path": "chapter.md", "part_files": ["chapter.md"]}
                   ]}]
-    resolved = resolve_navigation(container, {"child-anchor": "chapter.html"})
+    container_warnings: list[dict] = []
+    resolved = resolve_navigation(container, {"child-anchor": "chapter.html"}, warnings=container_warnings)
     assert resolved[0].target == "chapter.html#child-anchor"
     assert resolved[0].binding_status == "first_content_descendant"
+    assert container_warnings == []
+
+    orphan_visible = [{"node_id": "orphan", "title": "Orphan", "anchor": "orphan-anchor",
+                       "navigation_binding_mode": "visible"}]
+    with pytest.raises(ValueError, match="TOC node has no rendered destination"):
+        resolve_navigation(orphan_visible, {})
 
 
 def test_container_with_same_title_does_not_steal_child_navigation_dom_anchor():
@@ -585,8 +624,22 @@ def test_builder_consumes_physical_ownership_for_split_heading(tmp_path):
     }
     validate_navigation_rendering(model, generated)
     anchors.pop(child["children"][0]["anchor"])
-    with pytest.raises(ValueError, match="Required visible TOC heading"):
-        resolve_navigation(structure, anchors, generated_files=generated_files)
+    warnings: list[dict] = []
+    fallback_model = resolve_navigation(
+        structure, anchors, generated_files=generated_files, warnings=warnings
+    )
+    fallback_grandchild = fallback_model[0].children[0].children[0]
+    assert fallback_grandchild.binding_status == "owning_file_fallback"
+    assert fallback_grandchild.target == "chapter_1.1_part1.html"
+    assert "#" not in fallback_grandchild.target
+    assert fallback_grandchild.target_node_id is None
+    assert warnings == [{
+        "node_id": "grandchild",
+        "anchor": child["children"][0]["anchor"],
+        "title": "Grandchild",
+        "reason": "visible_heading_anchor_missing_fallback",
+    }]
+    validate_navigation_rendering(fallback_model, generated)
 
 
 def test_real_epub_renderer_places_ancestor_and_split_heading_anchors(tmp_path):
@@ -646,8 +699,21 @@ def test_real_epub_renderer_places_ancestor_and_split_heading_anchors(tmp_path):
     (markdown_dir / "chapter_1.1.part2.md").write_text(
         "No expected heading here.\n", encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="Required visible TOC heading is missing"):
-        build_epub(config)
+    rebuilt_epub = build_epub(config)
+    assert rebuilt_epub.is_file()
+    rebuilt_html_toc = (rendered_dir / "toc.html").read_text(encoding="utf-8")
+    rebuilt_ncx = (output / "epub_build" / "toc.ncx").read_text(encoding="utf-8")
+    assert f"#{grandchild_anchor}" not in rebuilt_html_toc
+    assert f"#{grandchild_anchor}" not in rebuilt_ncx
+    assert 'href="chapter_1.1_part1.html">Grandchild</a>' in rebuilt_html_toc
+    assert '<content src="text/chapter_1.1_part1.html"/>' in rebuilt_ncx
+    receipt = json.loads((output / "epub_build_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["builds"]["pdf-source"]["navigation_warnings"] == [{
+        "node_id": "grandchild",
+        "anchor": grandchild_anchor,
+        "title": "Grandchild",
+        "reason": "visible_heading_anchor_missing_fallback",
+    }]
 
 
 def test_real_epub_build_preserves_container_heading_footnote_reference(tmp_path):

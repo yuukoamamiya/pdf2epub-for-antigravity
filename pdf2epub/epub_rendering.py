@@ -310,6 +310,7 @@ def _render_epub_navigation(
     all_html_files: List[str],
     generated_html: Dict[str, str],
     anchor_locations: Dict[str, str],
+    navigation_warnings: Optional[List[Dict]] = None,
 ) -> None:
     """Resolve navigation after rendering, then write NCX and HTML TOC."""
     resolved_structure = resolve_navigation(
@@ -317,6 +318,7 @@ def _render_epub_navigation(
         anchor_locations,
         generated_files=set(all_html_files),
         project=False,
+        warnings=navigation_warnings,
     )
     generated_html = present_navigation_headings(resolved_structure, generated_html)
     for filename, document in generated_html.items():
@@ -395,6 +397,7 @@ def _render_epub_content(
     image_mapping: Dict[str, str],
     converter: ContentConverter,
     builder: EpubBuilder,
+    navigation_warnings: Optional[List[Dict]] = None,
 ) -> List[str]:
     """Render chapter XHTML, relocate page carry-over, and write navigation."""
     from .refine.footnote_options import resolve_footnote_options
@@ -427,6 +430,7 @@ def _render_epub_content(
         all_html_files,
         generated_html,
         anchor_locations,
+        navigation_warnings=navigation_warnings,
     )
     _validate_rendered_footnotes(
         footnote_manager,

@@ -158,12 +158,14 @@ def test_review_to_refine_to_translation_handoff_and_epub_roundtrip(tmp_path, gr
     leaf_file = next((validated_dir / name for unit in progress["units"] for name in (unit.get("part_files") or [unit.get("file")]) if name and "孙章节" in (validated_dir / name).read_text(encoding="utf-8")), None)
     assert leaf_file is not None
     leaf_file.write_text("Only body retained; required heading removed.\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="Required visible TOC heading"):
-        build_epub(BuildEpubConfig(
-            book_title="Synthetic Book", output_dir=output, markdown_dir=validated_dir,
-            toc_tree_path=output / "toc_tree.json", translated=True,
-            target_language="Chinese", config={"footnotes": {"mode": "disabled"}},
-        ))
+    fallback_epub = build_epub(BuildEpubConfig(
+        book_title="Synthetic Book", output_dir=output, markdown_dir=validated_dir,
+        toc_tree_path=output / "toc_tree.json", translated=True,
+        target_language="Chinese", config={"footnotes": {"mode": "disabled"}},
+    ))
+    assert fallback_epub.is_file()
+    receipt = json.loads((output / "epub_build_receipt.json").read_text(encoding="utf-8"))
+    assert receipt["builds"]["pdf-translated"]["navigation_warnings"]
 
 
 def test_top_level_unit_granularity_keeps_children_as_navigation_nodes(tmp_path):

@@ -64,6 +64,7 @@ def write_build_receipt(
     proofreading: bool = False,
     metadata_plan: Optional[Mapping[str, Any]] = None,
     metadata_outcome: Optional[Mapping[str, Any]] = None,
+    navigation_warnings: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Record the artifact hash and the input hashes for one build kind."""
     output_dir = Path(output_dir)
@@ -93,6 +94,7 @@ def write_build_receipt(
         "size": epub_path.stat().st_size if epub_path.is_file() else None,
         "inputs": bound_inputs,
         **({"metadata_enrichment_outcome": dict(metadata_outcome)} if metadata_outcome is not None else {}),
+        **({"navigation_warnings": list(navigation_warnings)} if navigation_warnings else {}),
     }
     with locked_json_update(path) as receipt:
         receipt["schema_version"] = BUILD_RECEIPT_SCHEMA_VERSION

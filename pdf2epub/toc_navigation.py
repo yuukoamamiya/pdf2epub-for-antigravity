@@ -7,6 +7,8 @@ import re
 from typing import Mapping, Optional, Sequence
 import html
 
+from loguru import logger
+
 from .toc_model import toc_node_id
 
 _HEADING_BLOCK_RE = re.compile(r"<(h[1-6]|p)([^>]*)>(.*?)</\1>", re.I | re.S)
@@ -47,6 +49,7 @@ def resolve_navigation(
     *,
     generated_files: Optional[set[str]] = None,
     project: bool = True,
+    warnings: Optional[list[dict]] = None,
 ) -> tuple[ResolvedNavigationNode, ...]:
     """Bind logical TOC entries to rendered files/fragments.
 
@@ -100,15 +103,23 @@ def resolve_navigation(
             target = None
             status = "container_fallback"
             located = anchor_locations.get(anchor) if anchor else None
-            if binding == "visible" and not located:
-                raise ValueError(
-                    f"Required visible TOC heading is missing from rendered XHTML: {node_id} ({anchor})"
-                )
             if located:
                 target = f"{located}#{anchor}"
                 status = "rendered_anchor"
                 target_node_id = node_id
             else:
+                if binding == "visible":
+                    logger.warning(
+                        f"Visible TOC heading anchor is missing from rendered XHTML; "
+                        f"falling back to destination target: {node_id} ({anchor})"
+                    )
+                    if warnings is not None:
+                        warnings.append({
+                            "node_id": node_id,
+                            "anchor": anchor,
+                            "title": _navigation_title(entry),
+                            "reason": "visible_heading_anchor_missing_fallback",
+                        })
                 target = _file_target(entry)
                 if target:
                     status = "file_fallback"
