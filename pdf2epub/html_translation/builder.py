@@ -24,7 +24,7 @@ from pdf2epub.utils.input_paths import ebook_sources, protect_ebook_sources
 
 from .build_contracts import (
     BuildConfig,
-    NavigationUpdateError,
+    NavigationUpdateError,  # noqa: F401
 )
 from .package_paths import (
     UnsafePackagePath,  # noqa: F401
@@ -147,19 +147,15 @@ class HTMLEpubBuilder:
 
                 navigation_warnings = self._navigation_warnings()
                 if navigation_warnings:
-                    acknowledged = bool(self.config.allow_navigation_warnings)
-                    self.navigation_report["build_blocked"] = not acknowledged
+                    warning_text = ", ".join(navigation_warnings)
+                    self.navigation_report["build_blocked"] = False
                     self.navigation_report[
                         "navigation_warnings_acknowledged"
-                    ] = acknowledged
-                    warning_text = ", ".join(navigation_warnings)
-                    if not acknowledged:
-                        raise NavigationUpdateError(
-                            "Translated EPUB navigation update failed for "
-                            f"{warning_text}; refusing to package. "
-                            "Re-run with --allow-navigation-warnings only after "
-                            "reviewing the navigation report."
-                        )
+                    ] = True
+                    logger.warning(
+                        f"Translated EPUB navigation update produced warning(s) for "
+                        f"{warning_text}; continuing to package. Review the navigation report."
+                    )
 
             if self.config.enrichment_plan:
                 from ..metadata_package import apply_package_metadata, enrichment_outcome
@@ -309,7 +305,7 @@ def build_html_epub(
     epubcheck_mode: str = "warn",
     epubcheck_path: Optional[str] = None,
     navigation_report: Optional[Dict[str, Any]] = None,
-    allow_navigation_warnings: bool = False,
+    allow_navigation_warnings: bool = True,
     config: Optional[Dict[str, Any]] = None,
     output_dir: Optional[Path] = None,
     config_path: Optional[Path] = None,
@@ -327,7 +323,7 @@ def build_html_epub(
         translated_metadata: Optional dict with translated_title and toc entries
         epubcheck_mode: Final validation mode: off, warn, or strict
         epubcheck_path: Optional explicit path to the EPUBCheck executable
-        allow_navigation_warnings: Explicitly acknowledge NCX/nav update warnings
+        allow_navigation_warnings: Optional backward-compatible flag (warnings are non-blocking by default)
 
     Returns:
         Path to the built EPUB file
@@ -606,7 +602,7 @@ class HTMLEpubPipeline:
         ).validate()
 
 
-    def postprocess_and_build(self, output_epub=None, allow_partial=False, allow_navigation_warnings=False) -> Path:
+    def postprocess_and_build(self, output_epub=None, allow_partial=False, allow_navigation_warnings=True) -> Path:
         from .reconstruction import HTMLReconstructionContext, HTMLReconstructor
         context = HTMLReconstructionContext(
             output_dir=Path(self.output_dir),

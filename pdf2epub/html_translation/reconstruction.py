@@ -75,7 +75,7 @@ class HTMLReconstructor:
         self,
         output_epub: Optional[Path] = None,
         allow_partial: bool = False,
-        allow_navigation_warnings: bool = False,
+        allow_navigation_warnings: bool = True,
     ) -> Path:
         from .compressor import HTMLCompressor
 

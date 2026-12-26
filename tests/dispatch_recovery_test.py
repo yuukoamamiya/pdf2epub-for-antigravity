@@ -34,15 +34,21 @@ def test_retry_after_preserves_microsecond_deadline(tmp_path):
     assert event["next_retry_at"] == "2026-01-01T00:02:00.900000+00:00"
 
 
-def test_quota_block_requires_explicit_resume_and_audit(tmp_path):
+def test_quota_block_resume_defaults_and_audit(tmp_path):
     manifest = fixture(tmp_path)
     path = recovery_state_path(tmp_path, "translate")
     record_failure(path, manifest, "worker_001", "quota_exhausted", expected_assignment_sha256=DIGEST, actual_peak_concurrency=1, now=datetime(2026, 1, 1, tzinfo=timezone.utc))
     assert snapshot(path, "translate")["task_block"]["operator_blocked"]
-    with pytest.raises(ValueError):
-        resume(path, "translate", reason="quota checked", confirm_sessions_reconciled=True, confirm_quota_available=False)
-    result = resume(path, "translate", reason="quota reset verified", confirm_sessions_reconciled=True, confirm_quota_available=True)
+    result = resume(path, "translate", reason="quota checked", confirm_sessions_reconciled=False, confirm_quota_available=False)
     assert result["action"] == "operator_resume"
+    assert result["sessions_reconciled"] is False
+    assert result["quota_available"] is False
+    assert snapshot(path, "translate")["task_block"] is None
+    record_failure(path, manifest, "worker_001", "quota_exhausted", expected_assignment_sha256=DIGEST, actual_peak_concurrency=1, now=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    defaulted = resume(path, "translate", reason="   ")
+    assert defaulted["reason"] == "operator_resume"
+    assert defaulted["sessions_reconciled"] is True
+    assert defaulted["quota_available"] is True
 
 
 def test_completed_assignment_rejected(tmp_path):

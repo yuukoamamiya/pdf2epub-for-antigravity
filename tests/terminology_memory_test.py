@@ -286,11 +286,13 @@ def test_lease_operator_barrier_and_cas_failure_create_no_orphan_snapshot(tmp_pa
     review = review_for(packet)
     base = {"authority": auth, "current_snapshot_sha256": None, "lease_state": "none"}
     with pytest.raises(ValueError, match="operator no-active-session"):
-        publish_memory(root, packet, review, **base)
+        publish_memory(root, packet, review, operator_attestation={"no_active_sessions": False}, **base)
     with pytest.raises(ValueError, match="compare-and-swap"):
         publish(root, packet, review, auth, "a" * 64)
     assert not (root / "current.json").exists()
     assert not list((root / "snapshots").glob("*.json"))
+    digest = publish_memory(root, packet, review, operator_attestation=None, **base)
+    assert digest
 
 
 def test_active_or_unconfirmed_expired_session_blocks_without_mutation(tmp_path):

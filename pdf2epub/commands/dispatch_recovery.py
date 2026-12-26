@@ -184,6 +184,12 @@ def _dispatch_resume(args: Any) -> int:
     context = _context(args)
     if context is None:
         return 2
-    value = resume(_inside_output(context.output_dir, recovery_state_path(context.output_dir, args.task)), args.task, reason=args.reason, confirm_sessions_reconciled=args.confirm_sessions_reconciled, confirm_quota_available=args.confirm_quota_available)
+    value = resume(
+        _inside_output(context.output_dir, recovery_state_path(context.output_dir, args.task)),
+        args.task,
+        reason=getattr(args, "reason", "operator_resume"),
+        confirm_sessions_reconciled=bool(getattr(args, "confirm_sessions_reconciled", False)),
+        confirm_quota_available=bool(getattr(args, "confirm_quota_available", False)),
+    )
     print(json.dumps(value, ensure_ascii=False, indent=2))
     return 0

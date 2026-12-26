@@ -77,13 +77,13 @@ uv run pdf2epub -c <配置> extract-entities-validate
 ## 动态记忆
 
 `translation.dynamic_terminology.enabled` 默认关闭。仅正文 `translate` 和 `translate-html` 使用。
-启用后每次准备或发布前须确认真实会话已停止，按要求传 `--confirm-no-active-sessions`。
-`claimed`、`assigned`、`running` lease 都阻断。同级同源形式冲突不得自动选译法。
+启用后每次准备或发布前仍会检查真实 lease 注册表，`--confirm-no-active-sessions`
+已改为可选向后兼容标记。`claimed`、`assigned`、`running` lease 都阻断。同级同源形式冲突不得自动选译法。
 
 下例用于 PDF，HTML 改用 `--task translate-html`。可用一致的 `--wave N` 限定波次。
 
 ```text
-uv run pdf2epub -c <配置> term-memory-review-prepare --task translate --confirm-no-active-sessions
+uv run pdf2epub -c <配置> term-memory-review-prepare --task translate
 ```
 
 worker 候选侧车绑定本次 assignment，默认只覆盖本章。提出全书作用域也只能引用授权文件。
@@ -92,10 +92,10 @@ worker 候选侧车绑定本次 assignment，默认只覆盖本章。提出全�
 `--consistency-only-file <文件.md>` 做只读结构检查并交独立复核。
 
 ```text
-uv run pdf2epub -c <配置> term-memory-publish --task translate --review "output/<书名>/dynamic_terminology/review.json" --confirm-no-active-sessions
+uv run pdf2epub -c <配置> term-memory-publish --task translate --review "output/<书名>/dynamic_terminology/review.json"
 ```
 
 相对路径从当前目录解析，最终须在本书工作区内，禁止用 symlink 或 junction 绕出。
 只读检查不写正式 checkpoint。记忆快照不可原地编辑，后续批准基于父快照生成新快照。
-发布后重新运行 `translate --resume` 或 `html-prepare --resume` 并附会话确认，
+发布后重新运行 `translate --resume` 或 `html-prepare --resume`（可选附 `--confirm-no-active-sessions`），
 只发新清单待办，重新完成适用的单文件与全量校验。

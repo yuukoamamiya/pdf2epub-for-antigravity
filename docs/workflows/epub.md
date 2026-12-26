@@ -73,8 +73,8 @@ uv run pdf2epub -c <配置> build-html-epub
 ```
 
 - 根据 mapping 按序合并分片并恢复 XHTML，检查 `translation_report.json`、目录与链接。
-  只有一种导航格式时另一种可为 `not_found`。已有 NCX 或 nav 更新失败默认阻断。
-  仅人工确认可接受后才用 `--allow-navigation-warnings`。
+  只有一种导航格式时另一种可为 `not_found`。已有 NCX 或 nav 更新失败默认记录警告
+  并继续打包，请核对导航报告；`--allow-navigation-warnings` 保留为向后兼容可选标记。
 - `--allow-partial` 只用于明确的预览，不能交付为正式译本，也不能绕过启用的校对。
 - EPUBCheck 是外部 Java 工具。用 PATH 或 `html_translation.epubcheck_path` 指向官方版本。
   `warn` 找不到工具时报告跳过，`strict` 缺失则失败。导航警告放行不代替 EPUBCheck。

@@ -104,11 +104,11 @@ def _register_dispatch_commands(subparsers) -> None:
     dispatch_failure.add_argument("--temporary-cap", type=int, help="Operator cap for later dispatch groups (1-6)")
     dispatch_failure.set_defaults(func=_lazy_handler("pdf2epub.commands.dispatch_recovery", "dispatch_record_failure_command"))
 
-    dispatch_resume = subparsers.add_parser("dispatch-resume", help="Record operator-confirmed dispatch recovery")
+    dispatch_resume = subparsers.add_parser("dispatch-resume", help="Record dispatch recovery")
     dispatch_resume.add_argument("--task", required=True)
-    dispatch_resume.add_argument("--reason", required=True)
-    dispatch_resume.add_argument("--confirm-sessions-reconciled", action="store_true")
-    dispatch_resume.add_argument("--confirm-quota-available", action="store_true")
+    dispatch_resume.add_argument("--reason", default="operator_resume", help="Optional recovery reason (default: operator_resume)")
+    dispatch_resume.add_argument("--confirm-sessions-reconciled", action="store_true", help="Optional backward-compatible flag recording session reconciliation")
+    dispatch_resume.add_argument("--confirm-quota-available", action="store_true", help="Optional backward-compatible flag recording quota availability")
     dispatch_resume.set_defaults(func=_lazy_handler("pdf2epub.commands.dispatch_recovery", "dispatch_resume_command"))
 
     dispatch_plan = subparsers.add_parser(
@@ -665,7 +665,7 @@ def _register_markdown_commands(subparsers) -> None:
     )
     translate_parser.add_argument(
         "--confirm-no-active-sessions", action="store_true",
-        help="Attest that no relevant workspace Subagent session is active (required when dynamic terminology is enabled)",
+        help="Optional backward-compatible flag attesting no relevant workspace Subagent session is active",
     )
     translate_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.markdown", "translate_command"))
 
@@ -926,7 +926,7 @@ def _register_html_commands(subparsers) -> None:
     )
     html_prepare_parser.add_argument(
         "--confirm-no-active-sessions", action="store_true",
-        help="Attest that no relevant workspace Subagent session is active (required when dynamic terminology is enabled)",
+        help="Optional backward-compatible flag attesting no relevant workspace Subagent session is active",
     )
     html_prepare_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.html", "html_prepare_command"))
 
@@ -940,7 +940,10 @@ def _register_html_commands(subparsers) -> None:
         "--consistency-only-file", action="append", default=[], metavar="FILE",
         help="Prepare a consistency-only review for a retranslated file with a current single-file validation checkpoint; repeat for multiple files",
     )
-    term_review_parser.add_argument("--confirm-no-active-sessions", action="store_true")
+    term_review_parser.add_argument(
+        "--confirm-no-active-sessions", action="store_true",
+        help="Optional backward-compatible flag attesting no relevant workspace Subagent session is active",
+    )
     term_review_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.terminology_memory", "review_prepare_command"))
 
     term_publish_parser = subparsers.add_parser(
@@ -950,7 +953,10 @@ def _register_html_commands(subparsers) -> None:
     term_publish_parser.add_argument("--task", choices=["translate", "translate-html"], default="translate")
     term_publish_parser.add_argument("--wave", type=int, help="Expected dispatch wave recorded in the prepared review manifest")
     term_publish_parser.add_argument("--review", required=True, help="Reviewer-produced JSON contract path")
-    term_publish_parser.add_argument("--confirm-no-active-sessions", action="store_true")
+    term_publish_parser.add_argument(
+        "--confirm-no-active-sessions", action="store_true",
+        help="Optional backward-compatible flag attesting no relevant workspace Subagent session is active",
+    )
     term_publish_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.terminology_memory", "publish_command"))
 
     # HTML Validate subcommand (pure local validation)
@@ -1007,8 +1013,8 @@ def _register_html_commands(subparsers) -> None:
         "--allow-navigation-warnings",
         action="store_true",
         help=(
-            "Build despite NCX/nav update warnings after reviewing the navigation report "
-            "(unsafe; explicit acknowledgement required)"
+            "Optional backward-compatible flag (NCX/nav update warnings are "
+            "non-blocking and logged to the navigation report by default)"
         ),
     )
     build_html_epub_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.html", "build_html_epub_command"))

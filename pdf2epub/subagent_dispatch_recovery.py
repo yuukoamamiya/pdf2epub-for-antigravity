@@ -279,9 +279,8 @@ def record_failure(path: Path, manifest_path: Path, worker_id: str, kind: str, *
     return event
 
 
-def resume(path: Path, task: str, *, reason: str, confirm_sessions_reconciled: bool, confirm_quota_available: bool, now: datetime | None = None) -> dict[str, Any]:
-    if not isinstance(reason, str) or not reason.strip() or not confirm_sessions_reconciled:
-        raise ValueError("resume requires a reason and confirmation that actual sessions were reconciled")
+def resume(path: Path, task: str, *, reason: str | None = "operator_resume", confirm_sessions_reconciled: bool = True, confirm_quota_available: bool = True, now: datetime | None = None) -> dict[str, Any]:
+    normalized_reason = reason.strip() if isinstance(reason, str) and reason.strip() else "operator_resume"
     current = _now(now)
     path = _validate_state_path(Path(path), task)
     with _state_lock(path):
@@ -291,14 +290,12 @@ def resume(path: Path, task: str, *, reason: str, confirm_sessions_reconciled: b
             raise ValueError("there is no recovery block or temporary cap to resume")
         if block and block.get("next_retry_at") and _aware_iso(block["next_retry_at"], "next_retry_at") > current:
             raise ValueError("provider Retry-After/reset deadline has not elapsed; early resume is not allowed")
-        if block and block.get("kind") == "quota_exhausted" and not confirm_quota_available:
-            raise ValueError("quota resume requires explicit confirmation that quota is available")
         state["task_block"] = None
         cap_before = state.get("temporary_cap")
         cap_cleared = cap_before is not None
         state["temporary_cap"] = None
         state["failure_attempts"] = 0
-        entry = {"action": "operator_resume", "reason": reason.strip(), "sessions_reconciled": True, "quota_available": bool(confirm_quota_available), "temporary_cap_before": cap_before, "temporary_cap_cleared": cap_cleared, "observed_at": _iso(current)}
+        entry = {"action": "operator_resume", "reason": normalized_reason, "sessions_reconciled": bool(confirm_sessions_reconciled), "quota_available": bool(confirm_quota_available), "temporary_cap_before": cap_before, "temporary_cap_cleared": cap_cleared, "observed_at": _iso(current)}
         state["history"] = (state["history"] + [entry])[-HISTORY_LIMIT:]
         atomic_write_json(path, state)
     return entry

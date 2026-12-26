@@ -66,11 +66,12 @@ uv run pdf2epub -c <配置> dispatch-record-failure --task translate --worker-id
 `quota_exhausted` 记录 `--reset-at`，未知时保持人工阻断。可记录 `--temporary-cap`，
 降低并发仍可能耗尽小时额度。
 
-实际核对会话、lease、验证结果和可用额度后才记录恢复。额度耗尽另须确认
-`--confirm-quota-available`。下例只适用于会话已经核实的普通限速恢复。
+实际核对会话、lease、验证结果和可用额度后才记录恢复。`--reason`（默认 `operator_resume`）、
+`--confirm-sessions-reconciled` 和 `--confirm-quota-available` 均为可选向后兼容标记，
+传入结果会如实写入审计记录。
 
 ```text
-uv run pdf2epub -c <配置> dispatch-resume --task translate --reason "<核实依据>" --confirm-sessions-reconciled
+uv run pdf2epub -c <配置> dispatch-resume --task translate --reason "<核实依据>"
 ```
 
 此命令只记审计，不释放 lease、不重试网络请求、不验证稿件。仅派发当前待办。

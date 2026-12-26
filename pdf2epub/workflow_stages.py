@@ -415,7 +415,7 @@ def render_cli_epilog() -> str:
             "  # 派发额度与限流（429）恢复:",
             "  pdf2epub dispatch-status --task translate",
             "  pdf2epub dispatch-record-failure --task translate --worker-id <id> --assignment-sha256 <sha> --kind rate_limit --actual-peak-concurrency <n>",
-            "  pdf2epub dispatch-resume --task translate --reason <why> --confirm-sessions-reconciled --confirm-quota-available",
+            "  pdf2epub dispatch-resume --task translate [--reason <why>]",
             "",
             *render_stage_block("EPUB 高保真翻译", HTML_WORKFLOW_STAGES),
             "",

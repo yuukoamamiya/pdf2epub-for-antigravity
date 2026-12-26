@@ -36,9 +36,13 @@ def test_real_cli_record_status_resume_and_bad_retry_after(tmp_path, monkeypatch
     status = json.loads(capsys.readouterr().out)
     assert status["effective_cap"] == 0
     assert status["new_worker_slots"] == 0
-    monkeypatch.setattr(sys, "argv", common + ["dispatch-resume", "--task", "translate", "--reason", "sessions reconciled", "--confirm-sessions-reconciled"])
+    monkeypatch.setattr(sys, "argv", common + ["dispatch-resume", "--task", "translate"])
     assert main() == 0
-    assert json.loads(capsys.readouterr().out)["temporary_cap_before"] == 2
+    resumed = json.loads(capsys.readouterr().out)
+    assert resumed["temporary_cap_before"] == 2
+    assert resumed["reason"] == "operator_resume"
+    assert resumed["sessions_reconciled"] is False
+    assert resumed["quota_available"] is False
     monkeypatch.setattr(sys, "argv", common + ["dispatch-record-failure", "--task", "translate", "--worker-id", "worker_001", "--assignment-sha256", digest, "--kind", "rate_limit", "--retry-after", "999999999999999999999999999999999999999", "--actual-peak-concurrency", "1"])
     assert main() == 2
     assert "Retry-After" in capsys.readouterr().err

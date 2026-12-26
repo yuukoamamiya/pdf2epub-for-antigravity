@@ -125,12 +125,15 @@ def test_current_projection_api_uses_explicit_task_and_source_dir(tmp_path):
 
 
 def test_session_gate_checks_both_consumers_and_claimed_leases_read_only(tmp_path):
+    clean = session_attestation(tmp_path, "translate", confirmed=False)
+    assert clean["no_active_sessions"] is True
+    assert clean["confirmed_by_flag"] is False
     path = dispatch_lease_path(tmp_path, "translate-html")
     now = "2999-01-01T00:00:00+00:00"
     path.write_text(json.dumps({"schema_version": 1, "leases": [{"status": "claimed", "lease_expires_at": now}]}), encoding="utf-8")
     before = path.read_bytes()
     with pytest.raises(ValueError, match="active/claimed translate-html"):
-        session_attestation(tmp_path, "translate", confirmed=True)
+        session_attestation(tmp_path, "translate", confirmed=False)
     assert path.read_bytes() == before
 
 

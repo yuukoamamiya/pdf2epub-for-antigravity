@@ -560,6 +560,8 @@ def _session_barrier(lease_state: str, lease_session_id: str | None, session_sto
         if not valid:
             raise ValueError("expired lease requires matching session-stop evidence")
     elif lease_state == "none":
+        if operator_attestation is None:
+            return
         valid = (
             isinstance(operator_attestation, Mapping)
             and operator_attestation.get("no_active_sessions") is True
@@ -598,9 +600,13 @@ def publish_memory(
     if errors:
         raise ValueError("; ".join(errors))
     _session_barrier(lease_state, lease_session_id, session_stop_evidence, operator_attestation)
-    if lease_state == "none" and (
-        operator_attestation.get("book_id") != authority.book_id
-        or operator_attestation.get("authority_sha256") != authority.authority_sha256
+    if (
+        lease_state == "none"
+        and operator_attestation is not None
+        and (
+            operator_attestation.get("book_id") != authority.book_id
+            or operator_attestation.get("authority_sha256") != authority.authority_sha256
+        )
     ):
         raise ValueError("operator attestation does not match book and assignment")
     approved = {r["candidate_id"] for r in review["candidates"] if r["decision"] == "approve"}

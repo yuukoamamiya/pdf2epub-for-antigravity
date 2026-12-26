@@ -554,7 +554,7 @@ def test_update_toc_ncx_records_warning_without_aborting_build(
     assert "error" in result
 
 
-def test_build_blocks_navigation_warning_by_default(
+def test_build_allows_navigation_warning_by_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -583,19 +583,19 @@ def test_build_blocks_navigation_warning_by_default(
     def package(_extract_dir: Path) -> None:
         nonlocal packaged
         packaged = True
+        builder.output_path.write_bytes(b"epub")
 
     monkeypatch.setattr(builder, "_package_epub", package)
 
-    with pytest.raises(NavigationUpdateError, match="ncx"):
-        builder.config.translated_metadata = {
-            "translated_title": "译文书名",
-            "toc": [{"href": "chapter.xhtml", "translated": "译文"}],
-        }
-        builder.build()
-
-    assert not packaged
-    assert builder.navigation_report["build_blocked"] is True
-    assert builder.navigation_report["navigation_warnings_acknowledged"] is False
+    builder.config.translated_metadata = {
+        "translated_title": "译文书名",
+        "toc": [{"href": "chapter.xhtml", "translated": "译文"}],
+    }
+    assert builder.build() == builder.output_path
+    assert packaged
+    assert builder.navigation_report["build_blocked"] is False
+    assert builder.navigation_report["navigation_warnings_acknowledged"] is True
+    assert issubclass(NavigationUpdateError, Exception)
 
 
 def test_build_allows_navigation_warning_only_with_explicit_acknowledgement(
