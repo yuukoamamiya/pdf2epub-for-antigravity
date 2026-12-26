@@ -505,3 +505,220 @@ def test_package_receipt_uses_active_ocr_corrected_pages_and_fails_closed(
         config_path=config,
         require_build_inputs=True,
     )
+
+
+def _setup_receipt_fixture(tmp_path: Path, config_text: str) -> dict[str, Path]:
+    source_dir = tmp_path / "polished_markdown" / "validated"
+    target_dir = tmp_path / "translated" / "validated"
+    pages_dir = tmp_path / "pages"
+    (tmp_path / "ocr_markdown").mkdir()
+    source_dir.mkdir(parents=True)
+    target_dir.mkdir(parents=True)
+    pages_dir.mkdir()
+    (source_dir / "chapter_1.md").write_text("polished", encoding="utf-8")
+    (target_dir / "chapter_1.md").write_text("译文", encoding="utf-8")
+    (pages_dir / "page_001.md").write_text("page", encoding="utf-8")
+    toc = tmp_path / "toc_tree.json"
+    toc.write_text(json.dumps({"chapters": []}), encoding="utf-8")
+    translated_toc = tmp_path / "toc_tree_translated.json"
+    translated_toc.write_text(json.dumps({"chapters": []}), encoding="utf-8")
+    (tmp_path / "toc_translation_source.json").write_text(
+        json.dumps({"toc": {"chapters": []}}), encoding="utf-8"
+    )
+    config = tmp_path / "config.yaml"
+    config.write_text(config_text, encoding="utf-8")
+    (tmp_path / "ocr_markdown" / "tree_progress.json").write_text(
+        json.dumps(
+            {
+                "fingerprint": {
+                    "toc_sha256": hashlib.sha256(toc.read_bytes()).hexdigest(),
+                    "pages_sha256": _pages_fingerprint(pages_dir),
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    report_path = tmp_path / "translate_validation.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "schema_version": MARKDOWN_VALIDATION_SCHEMA_VERSION,
+                "task": "translate",
+                "scope": "full",
+                "all_passed": True,
+                "source_sha256": markdown_directory_sha256(source_dir),
+                "target_sha256": markdown_directory_sha256(target_dir),
+                "build_inputs": build_input_snapshot(tmp_path, config, translated=True),
+            }
+        ),
+        encoding="utf-8",
+    )
+    return {
+        "source_dir": source_dir,
+        "target_dir": target_dir,
+        "config": config,
+        "report_path": report_path,
+        "translated_toc": translated_toc,
+    }
+
+
+def test_non_build_config_changes_keep_receipt_current(tmp_path: Path):
+    fx = _setup_receipt_fixture(
+        tmp_path,
+        (
+            "title: Book\n"
+            "translation:\n"
+            "  source_language: English\n"
+            "  target_language: Chinese\n"
+            "proofreading:\n"
+            "  max_concurrency: 2\n"
+            "  timeout_seconds: 60\n"
+        ),
+    )
+    fx["config"].write_text(
+        (
+            "# harmless comment added\n"
+            "title: Book\n"
+            "translation:\n"
+            "  source_language: English\n"
+            "  target_language: Chinese\n"
+            "proofreading:\n"
+            "  max_concurrency: 6\n"
+            "  timeout_seconds: 180\n"
+        ),
+        encoding="utf-8",
+    )
+    assert validation_receipt_is_current(
+        fx["report_path"],
+        fx["source_dir"],
+        fx["target_dir"],
+        task="translate",
+        output_dir=tmp_path,
+        config_path=fx["config"],
+        require_build_inputs=True,
+    )
+
+    fx["config"].write_text(
+        (
+            "title: Book\n"
+            "translation:\n"
+            "  source_language: English\n"
+            "  target_language: Japanese\n"
+            "proofreading:\n"
+            "  max_concurrency: 6\n"
+            "  timeout_seconds: 180\n"
+        ),
+        encoding="utf-8",
+    )
+    assert not validation_receipt_is_current(
+        fx["report_path"],
+        fx["source_dir"],
+        fx["target_dir"],
+        task="translate",
+        output_dir=tmp_path,
+        config_path=fx["config"],
+        require_build_inputs=True,
+    )
+
+
+def test_polish_receipt_ignores_projection_version_only_drift(tmp_path: Path):
+    source_dir = tmp_path / "ocr_markdown"
+    target_dir = tmp_path / "polished_markdown"
+    source_dir.mkdir()
+    target_dir.mkdir()
+    (source_dir / "chapter.md").write_text("source text", encoding="utf-8")
+    (target_dir / "chapter.md").write_text("polished text", encoding="utf-8")
+
+    manifest_path = tmp_path / "polish_subagent_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "task": "polish",
+                "source_language": "English",
+                "target_language": "Chinese",
+                "toc_heading_contexts": {
+                    "chapter.md": {
+                        "toc_title": "Chapter 1",
+                        "projection_version": 6,
+                        "nested": [{"projection_version": 3, "label": "Section A"}],
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    receipt = tmp_path / "polish_validation.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "schema_version": markdown_validation_schema_version("polish"),
+                "task": "polish",
+                "scope": "full",
+                "all_passed": True,
+                "source_sha256": markdown_directory_sha256(source_dir),
+                "target_sha256": markdown_directory_sha256(target_dir),
+                "resume_contexts": {
+                    "chapter.md": {
+                        "unit_context_sha256": {},
+                        "boundary_context_sha256": {},
+                        "toc_heading_contexts": {
+                            "chapter.md": {
+                                "toc_title": "Chapter 1",
+                                "projection_version": 5,
+                                "nested": [
+                                    {"projection_version": 2, "label": "Section A"}
+                                ],
+                            }
+                        },
+                        "context_sha256": {},
+                        "special_unit_modes": {},
+                        "file_roles": {},
+                        "file_role_sources": {},
+                        "source_language": "English",
+                        "target_language": "Chinese",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = {"footnotes": {"mode": "disabled"}}
+    assert validation_receipt_is_current(
+        receipt, source_dir, target_dir, task="polish", output_dir=tmp_path, config=config
+    )
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["toc_heading_contexts"]["chapter.md"]["toc_title"] = "Chapter 1 Revised"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert not validation_receipt_is_current(
+        receipt, source_dir, target_dir, task="polish", output_dir=tmp_path, config=config
+    )
+
+
+def test_receipt_accepts_minor_schema_version_and_rejects_major_bump(tmp_path: Path):
+    source_dir = tmp_path / "source"
+    target_dir = tmp_path / "target"
+    source_dir.mkdir()
+    target_dir.mkdir()
+    (source_dir / "chapter.md").write_text("source", encoding="utf-8")
+    (target_dir / "chapter.md").write_text("target", encoding="utf-8")
+    major = markdown_validation_schema_version("translate")
+    receipt = tmp_path / "translate_validation.json"
+    report = {
+        "schema_version": f"{major}.1",
+        "task": "translate",
+        "scope": "full",
+        "all_passed": True,
+        "source_sha256": markdown_directory_sha256(source_dir),
+        "target_sha256": markdown_directory_sha256(target_dir),
+    }
+    receipt.write_text(json.dumps(report), encoding="utf-8")
+    assert validation_receipt_is_current(
+        receipt, source_dir, target_dir, task="translate"
+    )
+
+    report["schema_version"] = f"{major + 1}.0"
+    receipt.write_text(json.dumps(report), encoding="utf-8")
+    assert not validation_receipt_is_current(
+        receipt, source_dir, target_dir, task="translate"
+    )

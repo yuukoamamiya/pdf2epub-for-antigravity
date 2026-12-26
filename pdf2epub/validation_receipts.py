@@ -7,7 +7,11 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
-from .workflow_contracts import markdown_validation_schema_version
+from .workflow_contracts import (
+    markdown_validation_schema_version,
+    schema_major_matches,
+    sha256_text,
+)
 from .utils.fingerprints import pages_fingerprint
 
 # Compatibility alias for older diagnostic integrations.
@@ -58,6 +62,69 @@ def _current_refinement_pages_sha256(
     return pages_fingerprint(pages_dir)
 
 
+def _build_relevant_config_subset(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """Return only configuration fields that can alter validated build outputs."""
+    footnotes = (
+        config.get("footnotes") if isinstance(config.get("footnotes"), Mapping) else {}
+    )
+    translation = (
+        config.get("translation")
+        if isinstance(config.get("translation"), Mapping)
+        else {}
+    )
+    dynamic_terminology = (
+        translation.get("dynamic_terminology")
+        if isinstance(translation.get("dynamic_terminology"), Mapping)
+        else {}
+    )
+    ocr = config.get("ocr") if isinstance(config.get("ocr"), Mapping) else {}
+    metadata_enrichment = (
+        config.get("metadata_enrichment")
+        if isinstance(config.get("metadata_enrichment"), Mapping)
+        else {}
+    )
+    return {
+        "pipeline": config.get("pipeline"),
+        "title": config.get("title"),
+        "footnotes.mode": footnotes.get("mode"),
+        "translation.source_language": translation.get("source_language"),
+        "translation.target_language": translation.get("target_language"),
+        "translation.argument_map": translation.get("argument_map"),
+        "translation.dynamic_terminology.enabled": dynamic_terminology.get("enabled"),
+        "translation.glossaries": translation.get("glossaries"),
+        "translation.reference_glossaries": translation.get("reference_glossaries"),
+        "ocr.furigana_mode": ocr.get("furigana_mode"),
+        "metadata_enrichment.mode": metadata_enrichment.get("mode"),
+    }
+
+
+def _config_snapshot_sha256(
+    config_path: Path,
+    config: Mapping[str, Any] | None = None,
+) -> Optional[str]:
+    """Hash normalized build-relevant config values, falling back to raw bytes."""
+    path = Path(config_path)
+    if config is None and not path.is_file():
+        return None
+    import yaml
+
+    try:
+        from .utils.configuration import load_config
+
+        loaded = (
+            dict(config) if isinstance(config, Mapping) else load_config(str(path))
+        )
+        payload = json.dumps(
+            _build_relevant_config_subset(loaded),
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        return sha256_text(payload)
+    except (OSError, UnicodeError, TypeError, ValueError, yaml.YAMLError):
+        return _file_sha256_or_none(path)
+
+
 def build_input_snapshot(
     output_dir: Path,
     config_path: Path,
@@ -79,7 +146,7 @@ def build_input_snapshot(
         "tree_progress": _file_sha256_or_none(
             output_dir / "ocr_markdown" / "tree_progress.json"
         ),
-        "config": _file_sha256_or_none(Path(config_path)),
+        "config": _config_snapshot_sha256(Path(config_path), config=config),
     }
     if translated:
         files["toc_tree_translated"] = _file_sha256_or_none(
@@ -187,6 +254,19 @@ def _has_resume_context_evidence(value: Any) -> bool:
     )
 
 
+def _strip_projection_versions(value: Any) -> Any:
+    """Recursively remove ``projection_version`` stamps from resume contexts."""
+    if isinstance(value, Mapping):
+        return {
+            key: _strip_projection_versions(item)
+            for key, item in value.items()
+            if key != "projection_version"
+        }
+    if isinstance(value, (list, tuple)):
+        return [_strip_projection_versions(item) for item in value]
+    return value
+
+
 def _polish_resume_contexts_are_current(
     output_dir: Path, source_files: list[str], recorded_contexts: Any
 ) -> bool:
@@ -206,8 +286,10 @@ def _polish_resume_contexts_are_current(
         if not isinstance(actual, Mapping) or not isinstance(recorded, Mapping):
             return False
         try:
-            if json.dumps(actual, ensure_ascii=False, sort_keys=True, separators=(",", ":")) != json.dumps(
-                recorded, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            stripped_actual = _strip_projection_versions(actual)
+            stripped_recorded = _strip_projection_versions(recorded)
+            if json.dumps(stripped_actual, ensure_ascii=False, sort_keys=True, separators=(",", ":")) != json.dumps(
+                stripped_recorded, ensure_ascii=False, sort_keys=True, separators=(",", ":")
             ):
                 return False
         except (TypeError, ValueError):
@@ -234,7 +316,9 @@ def validation_receipt_is_current(
     if not isinstance(report, dict):
         return False
     if (
-        report.get("schema_version") != markdown_validation_schema_version(task)
+        not schema_major_matches(
+            report.get("schema_version"), markdown_validation_schema_version(task)
+        )
         or report.get("task") != task
         or report.get("scope") != "full"
         or report.get("all_passed") is not True
