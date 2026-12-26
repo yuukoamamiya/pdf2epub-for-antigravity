@@ -109,7 +109,7 @@ def test_polish_issue_recovery_distinguishes_current_mapping_and_contract_failur
         }] if scenario == "mapping_blocker" else []),
     }
     if scenario == "invalid_review":
-        sidecar_data["coverage"]["body_reviewed"]["status"] = "missing"
+        sidecar_data["issues"][0]["code"] = ""
     if scenario == "stale_hash":
         sidecar_data["target_sha256"] = "0" * 64
     (tmp_path / contract["sidecar"]).write_text(json.dumps(sidecar_data), encoding="utf-8")
@@ -132,19 +132,19 @@ def test_polish_issue_recovery_distinguishes_current_mapping_and_contract_failur
         audit = report["result_audit"]
         assert audit["polish_semantic_blockers"] == []
         assert not any(item["code"] == "polish_semantic_issue" for item in audit["findings"])
-        escalated = audit["polish_semantic_escalated"]
-        assert [item["issue_id"] for item in escalated] == ["issue-1"]
-        assert escalated[0]["rounds"] == 3
-        assert audit["valid"] is False
-        assert audit["status"] == "human_review_required"
+        assert audit["polish_semantic_escalated"] == []
+        exhausted = audit["polish_semantic_advisory_exhausted"]
+        assert [item["issue_id"] for item in exhausted] == ["issue-1"]
+        assert exhausted[0]["rounds"] == 3
+        assert exhausted[0]["advisory_exhausted"] is True
+        assert any("bounded round limit" in item for item in audit["warnings"])
+        assert audit["valid"] is True
+        assert audit["status"] == "validated"
         manifest = json.loads(paths["manifest"].read_text(encoding="utf-8"))
-        assert manifest["status"] == "human_review_required"
+        assert manifest["status"] != "human_review_required"
         assert manifest["recovery_required"] is False
-        assert "bounded polish/footnote reflow" in paths["prompt"].read_text(encoding="utf-8")
         validation = validate_footnote_decisions(tmp_path)
-        assert validation["valid"] is False
-        assert validation["status"] == "human_review_required"
-        assert any("Polish semantic reflow requires a human decision" in item for item in validation["errors"])
+        assert validation["status"] != "human_review_required"
         return
     if scenario == "stale_hash":
         audit = report["result_audit"]

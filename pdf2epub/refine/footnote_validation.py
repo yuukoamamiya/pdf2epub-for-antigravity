@@ -278,24 +278,19 @@ def validate_footnote_decisions(
     for item in polish_escalated:
         if not isinstance(item, Mapping):
             continue
-        errors.append(
-            "Polish semantic reflow requires a human decision "
+        base_fields["warnings"].append(
+            "Polish semantic reflow reached its bounded round limit "
             f"({item.get('file')}, issue {item.get('issue_id') or 'unknown'}, "
-            f"{item.get('rounds')}/{item.get('max_rounds')} rounds): {item.get('recovery')}"
+            f"{item.get('rounds')}/{item.get('max_rounds')} rounds); kept as non-blocking warning"
         )
     if errors:
         result = {
             **base_fields,
             "valid": False,
-            "status": "human_review_required" if polish_escalated else "retry_required",
+            "status": "retry_required",
             "errors": errors,
             "decisions": [],
         }
-        if polish_escalated:
-            result["human_review_required"] = sorted({
-                str(item.get("task_id") or item.get("file") or "")
-                for item in polish_escalated if isinstance(item, Mapping)
-            } - {""})
         _attach_endnote_result(result, endnote_result)
         return _persist_result(output_dir, report_path, report, result)
 

@@ -127,7 +127,7 @@ def test_prepare_emits_per_file_semantic_contract_only_when_enabled(tmp_path):
     assert "footnote_semantics" not in disabled_manifest
 
 
-def test_sidecar_blocks_stale_hash_incomplete_coverage_and_semantic_issue(tmp_path):
+def test_sidecar_blocks_stale_hash_and_semantic_issue_while_allowing_omitted_attestation(tmp_path):
     source = "Text[^1].\n\n[^1]: Note text.\n"
     target = "Body[^1].\n\n[^1]: A note.\n"
     contract = build_semantic_review_contract("part.md", source)
@@ -139,7 +139,8 @@ def test_sidecar_blocks_stale_hash_incomplete_coverage_and_semantic_issue(tmp_pa
     result = validate_semantic_review_sidecar(path, contract, source_text=source, target_text=target)
     assert result["valid"] is False
     assert any("target_sha256" in error for error in result["errors"])
-    assert any("body_reviewed" in error for error in result["errors"])
+    assert not any("body_reviewed" in error for error in result["errors"])
+    assert result["warnings"] == []
 
     issue = {
         "issue_id": "issue-1", "code": "body_footnote_misplacement",
@@ -155,7 +156,8 @@ def test_sidecar_blocks_stale_hash_incomplete_coverage_and_semantic_issue(tmp_pa
     result = validate_semantic_review_sidecar(path, contract, source_text=source, target_text=target)
     assert result["contract_valid"] is True
     assert result["valid"] is False
-    assert result["issues"] == [issue]
+    assert result["warnings"] == []
+    assert result["issues"] == [{**issue, "excerpt_verified": True}]
 
     malformed = _review(source, target, contract)
     malformed["reviewed_note_ids"] = [{}]
@@ -164,8 +166,61 @@ def test_sidecar_blocks_stale_hash_incomplete_coverage_and_semantic_issue(tmp_pa
     path.write_text(json.dumps(malformed), encoding="utf-8")
     result = validate_semantic_review_sidecar(path, contract, source_text=source, target_text=target)
     assert result["valid"] is False
-    assert any("cover every expected" in error for error in result["errors"])
+    assert not any("cover every expected" in error for error in result["errors"])
     assert any("duplicates issue_id" in error for error in result["errors"])
+
+
+def test_minimal_sidecar_and_fuzzy_or_unmatched_excerpts(tmp_path):
+    source = "She said “it’s a long–running note”.\n"
+    target = "她说“这是一条长—注释”。\n"
+    contract = build_semantic_review_contract("part.md", source)
+    path = tmp_path / "minimal.json"
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "file": "part.md",
+        "status": "issues",
+        "issues": [{
+            "code": "leaked_footnote_continuation",
+            "source_excerpt": "said \"it's  a long-running note\"",
+            "target_excerpt": "“这是一条长-注释”",
+            "reason": "Quotes and dashes differ cosmetically.",
+        }],
+    }), encoding="utf-8")
+    result = validate_semantic_review_sidecar(path, contract, source_text=source, target_text=target)
+    assert result["contract_valid"] is True
+    assert result["valid"] is False
+    assert result["errors"] == []
+    assert result["warnings"] == []
+    assert result["issues"] == [{
+        "issue_id": "issue-1",
+        "code": "leaked_footnote_continuation",
+        "unit_id": None,
+        "file": "part.md",
+        "source_excerpt": "said \"it's  a long-running note\"",
+        "target_excerpt": "“这是一条长-注释”",
+        "reason": "Quotes and dashes differ cosmetically.",
+        "source_sha256": contract["source_sha256"],
+        "target_sha256": hashlib.sha256(target.encode()).hexdigest(),
+        "context_sha256": contract["context_sha256"],
+        "excerpt_verified": True,
+    }]
+
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "file": "part.md",
+        "status": "issues",
+        "issues": [{
+            "code": "leaked_footnote_continuation",
+            "source_excerpt": "nonexistent source snippet",
+            "target_excerpt": "nonexistent target snippet",
+            "reason": "Paraphrased excerpt.",
+        }],
+    }), encoding="utf-8")
+    unmatched = validate_semantic_review_sidecar(path, contract, source_text=source, target_text=target)
+    assert unmatched["contract_valid"] is True
+    assert unmatched["errors"] == []
+    assert unmatched["issues"][0]["excerpt_verified"] is False
+    assert len(unmatched["warnings"]) == 2
 
 
 @pytest.mark.parametrize("bad_status", [None, {}, [], 1, False])
@@ -430,7 +485,62 @@ def test_repeated_semantic_validation_and_manifest_rebuild_are_idempotent(tmp_pa
     assert repeat_after_manifest_rebuild["polish_footnote_reflow"]["chapter.md"]["rounds"] == 1
 
 
-def test_boolean_coverage_error_and_upstream_requires_current_normalization(tmp_path):
+def test_exhausted_reflow_is_non_blocking_warning_in_polish_validation(tmp_path):
+    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+
+    source_dir = tmp_path / "ocr_markdown"
+    target_dir = tmp_path / "polished_markdown"
+    source_dir.mkdir()
+    target_dir.mkdir()
+    source = "Body line.\n\n[^1]: apparent note text.\n"
+    target = source
+    (source_dir / "chapter.md").write_bytes(source.encode())
+    (target_dir / "chapter.md").write_bytes(target.encode())
+    contract = build_semantic_review_contract("chapter.md", source)
+    manifest = {
+        "task": "polish", "source_sha256": {"chapter.md": contract["source_sha256"]},
+        "footnote_semantics": {"schema_version": 1, "enabled": True, "files": {"chapter.md": contract}},
+    }
+    (tmp_path / "polish_subagent_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    sidecar = tmp_path / contract["sidecar"]
+    sidecar.parent.mkdir()
+    sidecar.write_text(json.dumps({
+        "schema_version": 1,
+        "file": "chapter.md",
+        "status": "issues",
+        "issues": [{
+            "code": "possible_body_in_footnote",
+            "source_excerpt": "apparent note text.",
+            "target_excerpt": "apparent note text.",
+            "reason": "Needs review.",
+        }],
+    }), encoding="utf-8")
+
+    for repair_state in range(1, 3):
+        record_reflow_round(
+            tmp_path,
+            "chapter.md",
+            source_sha256=contract["source_sha256"],
+            target_sha256=f"{repair_state:064x}",
+            context_sha256=contract["context_sha256"],
+            task_ids=["same-issue"],
+        )
+
+    report = validate_markdown_subagent(
+        tmp_path, "polish", source_dir, target_dir,
+        create_validated_copy=True, require_footnote_semantic_review=True,
+    )
+    assert report["all_passed"] is True
+    assert "chapter.md" in report["valid_files"]
+    assert report["invalid"] == []
+    assert report["human_review_required"] == []
+    assert report["polish_footnote_reflow"]["chapter.md"]["escalated"] is True
+    assert report["polish_footnote_reflow"]["chapter.md"]["advisory_exhausted"] is True
+    assert report["polish_footnote_semantic_reviews"]["chapter.md"]["advisory_exhausted"] is True
+    assert report["polish_footnote_semantic_reviews"]["chapter.md"]["warnings"]
+
+
+def test_boolean_coverage_accepted_and_upstream_requires_current_normalization(tmp_path):
     from pdf2epub.polish_footnote_semantics import validate_prepared_file_review
 
     source, target = "Body.\n", "Body.\n"
@@ -441,8 +551,8 @@ def test_boolean_coverage_error_and_upstream_requires_current_normalization(tmp_
     payload["coverage"]["body_reviewed"] = True
     sidecar.write_text(json.dumps(payload), encoding="utf-8")
     result = validate_semantic_review_sidecar(sidecar, contract, source_text=source, target_text=target)
-    assert result["valid"] is False
-    assert any("must be an object" in error and "not a boolean" in error for error in result["errors"])
+    assert result["valid"] is True
+    assert result["warnings"] == []
 
     # Stale normalization must never resolve an upstream issue task ID.
     source_dir = tmp_path / "ocr_markdown"

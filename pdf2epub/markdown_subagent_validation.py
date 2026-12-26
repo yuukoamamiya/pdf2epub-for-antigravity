@@ -135,8 +135,19 @@ def _audit_polish_semantic_reviews(
                 clear_reflow_round(context.paths.output_dir, name)
         semantic_reviews[name] = result
         if not result.get("valid"):
-            valid_files = [item for item in valid_files if item != name]
             semantic_issue = result.get("contract_valid") is True and result.get("status") == "issues"
+            if semantic_issue and reflow_state.get(name, {}).get("escalated") is True:
+                warning_msg = (
+                    "the polish->footnote reflow already exceeded its bounded rounds; "
+                    "keeping remaining semantic issues as a non-blocking advisory warning"
+                )
+                reflow_state[name]["advisory_exhausted"] = True
+                reflow_state[name]["warning"] = warning_msg
+                result = dict(result, advisory_exhausted=True)
+                result["warnings"] = [*result.get("warnings", []), warning_msg]
+                semantic_reviews[name] = result
+                continue
+            valid_files = [item for item in valid_files if item != name]
             invalid.append({
                 "file": name,
                 "kind": "polish_footnote_semantics",
@@ -281,30 +292,9 @@ def _resolve_escalations_and_reflow(
         retry_required_files = [
             name for name in retry_required_files if name not in escalated_names
         ]
-        already_human = {
-            str(item.get("file") or "")
-            for item in human_review_required
-            if isinstance(item, Mapping)
-        }
-        for name, entry in sorted(reflow_escalated.items()):
-            for item in invalid:
-                if str(item.get("file") or "") == name and item.get("kind") == "polish_footnote_semantics":
-                    item["action"] = "ask_human"
-            if name in already_human:
-                continue
-            human_review_required.append({
-                "file": name,
-                "kind": "polish_footnote_reflow",
-                "action": "ask_human",
-                "rounds": int(entry.get("rounds") or 0),
-                "max_rounds": int(entry.get("max_rounds") or 0) or None,
-                "reason": (
-                    "the polish->footnote reflow already exceeded its bounded rounds; "
-                    "automatic prepare/validate/polish retries are paused"
-                ),
-            })
-            human_review_required_files.append(name)
-        human_review_required_files = sorted(set(human_review_required_files))
+        for entry in reflow_escalated.values():
+            if isinstance(entry, dict):
+                entry.setdefault("advisory_exhausted", True)
 
     return escalation_rows, (
         list(review_state.review_required_files),

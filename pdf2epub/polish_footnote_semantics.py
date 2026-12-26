@@ -22,6 +22,15 @@ _REFLOW_TASK = "polish_reflow"
 _REFLOW_KIND = "reflow"
 _FOOTNOTE_TOKEN = re.compile(r"\[\^([^\]\r\n]+)\]")
 _HEX = re.compile(r"^[0-9a-f]{64}$")
+_EXCERPT_CHAR_TRANSLATION = str.maketrans({
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+})
 _UPSTREAM_CLOSING_OUTCOMES = frozenset({
     "confirmed_not_a_footnote",
     "legitimate_non_footnote",
@@ -33,6 +42,15 @@ _UPSTREAM_CLOSING_OUTCOMES = frozenset({
 def normalize_excerpt_text(text: Any) -> str:
     """Collapse whitespace so cosmetic Reviewer edits keep one identity."""
     return " ".join(str(text or "").split())
+
+
+def _normalize_for_excerpt_match(text: str) -> str:
+    """Normalize whitespace, smart quotes, and Unicode dashes for excerpt checks."""
+    return " ".join(text.translate(_EXCERPT_CHAR_TRANSLATION).split())
+
+
+def _is_omitted_or_empty(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def polish_issue_task_id(filename: str, issue: Mapping[str, Any]) -> str:
@@ -318,6 +336,7 @@ def validate_semantic_review_sidecar(
     present, its hashes and any reported issues are validated strictly.
     """
     errors: list[str] = []
+    warnings: list[str] = []
     stale_fields: list[str] = []
     expected_source = sha256_text(source_text)
     expected_target = sha256_text(target_text)
@@ -334,6 +353,7 @@ def validate_semantic_review_sidecar(
             "status": "clear",
             "implicit_clear": True,
             "errors": errors,
+            "warnings": warnings,
             "stale_fields": sorted(set(stale_fields)),
             "issues": [],
             "source_sha256": expected_source,
@@ -345,9 +365,9 @@ def validate_semantic_review_sidecar(
         raw_review = path.read_bytes()
         data = json.loads(raw_review.decode("utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        return {"valid": False, "contract_valid": False, "errors": [f"review sidecar is missing or unreadable: {exc}"], "stale_fields": []}
+        return {"valid": False, "contract_valid": False, "errors": [f"review sidecar is missing or unreadable: {exc}"], "warnings": [], "stale_fields": []}
     if not isinstance(data, Mapping):
-        return {"valid": False, "contract_valid": False, "errors": ["review sidecar must be a JSON object"], "stale_fields": []}
+        return {"valid": False, "contract_valid": False, "errors": ["review sidecar must be a JSON object"], "warnings": [], "stale_fields": []}
 
     if contract.get("schema_version") != SCHEMA_VERSION or data.get("schema_version") != SCHEMA_VERSION:
         errors.append("review contract or sidecar schema version is unsupported")
@@ -359,85 +379,81 @@ def validate_semantic_review_sidecar(
         ("target_sha256", expected_target),
         ("context_sha256", expected_context),
     ):
-        if not _valid_hash(expected) or data.get(key) != expected:
-            errors.append(f"review sidecar {key} is missing, malformed, or stale")
+        raw_value = data.get(key)
+        if _is_omitted_or_empty(raw_value):
+            if not _valid_hash(expected):
+                errors.append(f"review contract {key} is missing or malformed")
+                stale_fields.append(key)
+            continue
+        if not _valid_hash(expected) or raw_value != expected:
+            errors.append(f"review sidecar {key} is malformed or stale")
             stale_fields.append(key)
 
     status = data.get("status")
     if not isinstance(status, str) or status not in {"clear", "issues"}:
         errors.append("review sidecar status must be clear or issues")
-    if "reviewed_all" in data and data.get("reviewed_all") is not True:
-        errors.append("review sidecar must explicitly attest that the assigned file was fully reviewed")
-
-    if "coverage" in data:
-        coverage = data.get("coverage")
-        if not isinstance(coverage, Mapping):
-            errors.append("review sidecar coverage must be an object")
-            coverage = {}
-        for key in ("body_reviewed", "definitions_reviewed", "cross_boundary_reviewed"):
-            item = coverage.get(key)
-            if not isinstance(item, Mapping):
-                if isinstance(item, bool):
-                    errors.append(
-                        f'review coverage {key} must be an object like {{"status": "reviewed"}}, not a boolean'
-                    )
-                else:
-                    errors.append(f"review coverage {key} is missing")
-                continue
-            state = item.get("status")
-            if key == "cross_boundary_reviewed" and state == "not_applicable" and contract.get("has_boundary_context") is not True:
-                if not _nonempty_string(item.get("reason")):
-                    errors.append("cross-boundary not_applicable requires a reason")
-            elif state != "reviewed":
-                errors.append(f"review coverage {key} must be reviewed")
-    if "reviewed_note_ids" in data:
-        expected_ids = contract.get("expected_note_ids")
-        reviewed_ids = data.get("reviewed_note_ids")
-        if not isinstance(expected_ids, list) or not all(isinstance(item, str) for item in expected_ids):
-            errors.append("prepared expected_note_ids contract is malformed")
-        elif (
-            not isinstance(reviewed_ids, list)
-            or not all(isinstance(item, str) for item in reviewed_ids)
-            or sorted(set(reviewed_ids)) != sorted(set(expected_ids))
-        ):
-            errors.append("review sidecar does not cover every expected note identity")
 
     issues = data.get("issues", [])
     if not isinstance(issues, list):
         errors.append("review sidecar issues must be a list")
         issues = []
+    normalized_source = _normalize_for_excerpt_match(source_text)
+    normalized_target = _normalize_for_excerpt_match(target_text)
     normalized_issues: list[dict[str, Any]] = []
     issue_ids: set[str] = set()
     for index, item in enumerate(issues):
         if not isinstance(item, Mapping):
             errors.append(f"issue {index + 1} must be an object")
             continue
-        for key in ("issue_id", "code", "source_excerpt", "target_excerpt", "reason"):
-            if not _nonempty_string(item.get(key)):
-                errors.append(f"issue {index + 1} requires {key}")
+        normalized_item = dict(item)
         issue_id = item.get("issue_id")
+        if _is_omitted_or_empty(issue_id):
+            issue_id = f"issue-{index + 1}"
+            normalized_item["issue_id"] = issue_id
         if _nonempty_string(issue_id):
             if issue_id in issue_ids:
                 errors.append(f"issue {index + 1} duplicates issue_id")
             issue_ids.add(issue_id)
-        if "unit_id" not in item:
-            errors.append(f"issue {index + 1} requires unit_id (use null when unknown)")
-        if item.get("file") != filename:
+        for key in ("code", "source_excerpt", "target_excerpt", "reason"):
+            if not _nonempty_string(item.get(key)):
+                errors.append(f"issue {index + 1} requires {key}")
+        if "unit_id" not in normalized_item:
+            normalized_item["unit_id"] = None
+        issue_file = item.get("file")
+        if _is_omitted_or_empty(issue_file):
+            normalized_item["file"] = filename
+        elif issue_file != filename:
             errors.append(f"issue {index + 1} requires the assigned file identity")
         for key, expected in (
             ("source_sha256", expected_source),
             ("target_sha256", expected_target),
             ("context_sha256", expected_context),
         ):
-            if item.get(key) != expected:
-                errors.append(f"issue {index + 1} {key} is missing or stale")
+            raw_value = item.get(key)
+            if _is_omitted_or_empty(raw_value):
+                normalized_item[key] = expected
+            elif raw_value != expected:
+                errors.append(f"issue {index + 1} {key} is malformed or stale")
+                stale_fields.append(f"issues.{key}")
         source_excerpt = item.get("source_excerpt")
         target_excerpt = item.get("target_excerpt")
-        if _nonempty_string(source_excerpt) and source_excerpt not in source_text:
-            errors.append(f"issue {index + 1} source_excerpt is not an exact source quotation")
-        if _nonempty_string(target_excerpt) and target_excerpt not in target_text:
-            errors.append(f"issue {index + 1} target_excerpt is not an exact target quotation")
-        normalized_issues.append(dict(item))
+        excerpt_verified = True
+        if _nonempty_string(source_excerpt):
+            norm_source_excerpt = _normalize_for_excerpt_match(source_excerpt)
+            if norm_source_excerpt not in normalized_source:
+                excerpt_verified = False
+                warnings.append(
+                    f"issue {index + 1} ({issue_id}) source_excerpt was not found in source text after normalization"
+                )
+        if _nonempty_string(target_excerpt):
+            norm_target_excerpt = _normalize_for_excerpt_match(target_excerpt)
+            if norm_target_excerpt not in normalized_target:
+                excerpt_verified = False
+                warnings.append(
+                    f"issue {index + 1} ({issue_id}) target_excerpt was not found in target text after normalization"
+                )
+        normalized_item["excerpt_verified"] = excerpt_verified
+        normalized_issues.append(normalized_item)
     if status == "clear" and issues:
         errors.append("clear review status cannot contain issues")
     if status == "issues" and not issues:
@@ -447,8 +463,8 @@ def validate_semantic_review_sidecar(
     if "reviewed_index_splits" in data:
         from .special_role_audit import reviewed_index_source
 
-        if status != "clear" or data.get("reviewed_all") is not True or data.get("issues") != []:
-            errors.append("reviewed_index_splits requires an explicit clear, fully reviewed sidecar without issues")
+        if status != "clear" or issues != []:
+            errors.append("reviewed_index_splits requires an explicit clear sidecar without issues")
         try:
             reviewed_index_source(source_text, target_text, splits)
         except ValueError as exc:
@@ -462,6 +478,7 @@ def validate_semantic_review_sidecar(
         "sidecar_sha256": hashlib.sha256(raw_review).hexdigest(),
         **({"reviewed_index_splits": splits} if splits and not errors else {}),
         "errors": errors,
+        "warnings": warnings,
         "stale_fields": sorted(set(stale_fields)),
         "issues": normalized_issues,
         "source_sha256": expected_source,

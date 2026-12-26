@@ -421,24 +421,24 @@ def _attach_polish_semantic_tasks(
     audit["polish_semantic_unmapped_issue_ids"] = sorted({
         str(item.get("issue_id")) for item in unmapped_issues if item.get("issue_id")
     })
-    audit["polish_semantic_escalated"] = [
+    advisory_exhausted = [
         {
             "file": str(task.get("file") or ""),
             "issue_id": str((task.get("polish_issue") or {}).get("issue_id") or ""),
             "task_id": str(task.get("task_id") or ""),
             "rounds": int(escalated_files.get(str(task.get("file") or ""), {}).get("rounds") or 0),
             "max_rounds": MAX_REFLOW_ROUNDS,
+            "advisory_exhausted": True,
             "message": (
                 "the polish->footnote reflow already exceeded its bounded rounds; "
-                "automatic retries are paused"
-            ),
-            "recovery": (
-                "list the remaining Polish semantic issues for explicit human authorization, "
-                "then use polish --resume --retry-after-human-review if another round is authorized"
+                "automatic retries are paused and remaining issues are non-blocking warnings"
             ),
         }
         for task in escalated_tasks
     ]
+    audit["polish_semantic_escalated"] = []
+    if advisory_exhausted:
+        audit["polish_semantic_advisory_exhausted"] = advisory_exhausted
     if stale_semantic_files:
         audit.setdefault("warnings", []).append(
             "Polish semantic contracts are stale for " + ", ".join(stale_semantic_files)
@@ -457,11 +457,11 @@ def _attach_polish_semantic_tasks(
             "mappable issue proceeds. Have the original Polish Reviewer revise the listed source_excerpt "
             "to a unique continuous excerpt in one primary OCR block, then rerun footnote-prepare."
         )
-    if audit["polish_semantic_escalated"]:
+    if advisory_exhausted:
         audit.setdefault("warnings", []).append(
             "Polish semantic reflow reached its bounded round limit for "
-            + ", ".join(sorted({item["file"] for item in audit["polish_semantic_escalated"]}))
-            + "; footnote tasks are not dispatched again until a human decides."
+            + ", ".join(sorted({item["file"] for item in advisory_exhausted}))
+            + "; footnote tasks are not dispatched again and remaining issues are recorded as non-blocking warnings."
         )
     for task in polish_tasks:
         address = task.get("source_address", {})

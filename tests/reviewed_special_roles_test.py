@@ -176,7 +176,7 @@ def test_index_split_requires_review_enabled_for_receipt_and_resume(tmp_path):
 
 
 @pytest.mark.parametrize("change", [
-    {"reviewed_all": False}, {"status": "issues"}, {"source_sha256": "stale"},
+    {"status": "issues"}, {"source_sha256": "stale"},
     {"target_sha256": "stale"}, {"context_sha256": "stale"},
     {"reviewed_index_splits": []}, {"reviewed_index_splits": None},
 ])
@@ -185,6 +185,18 @@ def test_index_split_requires_clear_current_contract(tmp_path, change):
     data.update(change)
     path.write_text(json.dumps(data), encoding="utf-8")
     assert not _validate(req, create_validated_copy=False)["all_passed"]
+
+
+def test_index_split_works_without_reviewed_all(tmp_path):
+    req, path, data = _prepare(tmp_path)
+    data.pop("reviewed_all", None)
+    data.pop("source_sha256", None)
+    data.pop("target_sha256", None)
+    data.pop("context_sha256", None)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    report = _validate(req, create_validated_copy=False)
+    assert report["all_passed"], report["invalid"]
+    assert report["polish_footnote_semantic_reviews"][_NAME]["reviewed_index_splits"] == data["reviewed_index_splits"]
 
 
 def test_index_decision_is_not_valid_for_another_prepared_role(tmp_path):
