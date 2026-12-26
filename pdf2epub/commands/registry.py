@@ -53,7 +53,11 @@ def _register_proofreading_commands(subparsers) -> None:
             parser.add_argument("--file", help="Run one unit or identify a human decision")
         if action == "validate":
             parser.add_argument("--issue-id", action="append", help="Accept only this issue ID (repeatable)")
-            parser.add_argument("--human-decision-id", help="Record explicit human acceptance on --file")
+            parser.add_argument(
+                "--accept-human-review",
+                action="store_true",
+                help="Record explicit human acceptance on --file after human authorization",
+            )
             parser.add_argument("--report-sha256", help="Exact reviewed report for the human decision")
         parser.set_defaults(func=_lazy_handler("pdf2epub.commands.proofreading", "proofread_command"))
 
@@ -552,12 +556,8 @@ def _register_markdown_commands(subparsers) -> None:
         action="store_true",
         help=(
             "One explicit human adjudication: allow another Subagent retry after "
-            "reviewing a persistent warning; requires --human-decision-id"
+            "listing escalated items and receiving explicit human authorization"
         ),
-    )
-    polish_parser.add_argument(
-        "--human-decision-id",
-        help="Opaque identifier of the explicit human decision recorded in review_escalation.json",
     )
     polish_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.markdown", "polish_command"))
 
@@ -586,13 +586,8 @@ def _register_markdown_commands(subparsers) -> None:
         action="store_true",
         help=(
             "Explicitly acknowledge residual page-furniture warnings after "
-            "Subagent or human review and stage the files anyway; requires "
-            "--human-decision-id"
+            "listing escalated items and receiving explicit human authorization"
         ),
-    )
-    polish_validate_parser.add_argument(
-        "--human-decision-id",
-        help="Opaque identifier of the explicit human decision that acknowledged the warnings",
     )
     polish_validate_parser.set_defaults(func=_lazy_handler("pdf2epub.commands.markdown", "polish_validate_command"))
 
@@ -660,12 +655,8 @@ def _register_markdown_commands(subparsers) -> None:
         action="store_true",
         help=(
             "One explicit human adjudication: allow another Subagent retry after "
-            "reviewing a persistent warning; requires --human-decision-id"
+            "listing escalated items and receiving explicit human authorization"
         ),
-    )
-    translate_parser.add_argument(
-        "--human-decision-id",
-        help="Opaque identifier of the explicit human decision recorded in review_escalation.json",
     )
     translate_parser.add_argument(
         "--skip-entities",
@@ -722,13 +713,9 @@ def _register_markdown_commands(subparsers) -> None:
         "--allow-review-warnings",
         action="store_true",
         help=(
-            "Explicitly acknowledge bilingual-review warnings after Subagent or "
-            "human review and stage the files anyway; requires --human-decision-id"
+            "Explicitly acknowledge bilingual-review warnings after listing "
+            "escalated items and receiving explicit human authorization"
         ),
-    )
-    translate_validate_parser.add_argument(
-        "--human-decision-id",
-        help="Opaque identifier of the explicit human decision that acknowledged the warnings",
     )
     translate_validate_parser.add_argument(
         "--final",

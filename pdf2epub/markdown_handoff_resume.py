@@ -826,11 +826,22 @@ def decide_resume(
 
     blocked = sorted(human_review_files & set(pending))
     if request.resume and blocked and not request.allow_human_review_retry:
+        from .review_escalation import STATE_HUMAN, load_review_escalations
+
+        escalations = load_review_escalations(output_dir)
+        details = []
+        for name in blocked:
+            kinds = sorted(
+                entry.kind
+                for (entry_task, entry_file, _kind), entry in escalations.items()
+                if entry_task == task and entry_file == name and entry.state == STATE_HUMAN
+            )
+            details.append(f"{name} ({', '.join(kinds)})" if kinds else name)
         raise ValueError(
             "Human review is required before another automatic retry for: "
-            + ", ".join(blocked)
-            + ". Ask for a decision first, then use --retry-after-human-review "
-            "and --human-decision-id only if another Subagent retry is explicitly authorized."
+            + ", ".join(details)
+            + ". List these items for explicit human authorization, then rerun "
+            "with --retry-after-human-review only if another Subagent retry is authorized."
         )
     if request.resume and blocked and request.allow_human_review_retry:
         from .review_escalation import authorize_retry
@@ -839,7 +850,6 @@ def decide_resume(
             output_dir,
             task=task,
             files=blocked,
-            human_decision_id=str(request.human_decision_id or "operator-retry-authorized"),
         )
     # Controlled bibliography/index units share the isolated-worker channel
     # with every other pending unit. Their JSON result is an audit attachment,

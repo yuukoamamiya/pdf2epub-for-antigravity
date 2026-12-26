@@ -172,7 +172,6 @@ def _reflow_projection(entry: Any) -> dict[str, Any]:
         "state": str(getattr(entry, "state", "") or ""),
         "source_sha256": str(detail.get("source_sha256") or ""),
         "task_ids": list(detail.get("task_ids") or []),
-        "human_decision_id": getattr(entry, "human_decision_id", None),
     }
 
 
@@ -239,15 +238,14 @@ def clear_reflow_round(output_dir: Path, filename: str) -> None:
     )
 
 
-def reset_reflow_round(output_dir: Path, filename: str, *, decision_id: str = "") -> None:
-    """Reset one escalated file after an explicit human decision."""
+def reset_reflow_round(output_dir: Path, filename: str) -> None:
+    """Reset one escalated file after explicit human authorization."""
     from .review_escalation import authorize_retry
 
     authorize_retry(
         output_dir,
         task=_REFLOW_TASK,
         files=[str(filename)],
-        human_decision_id=str(decision_id or "operator-retry-authorized"),
     )
 
 

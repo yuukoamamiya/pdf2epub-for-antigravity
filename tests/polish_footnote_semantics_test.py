@@ -275,7 +275,7 @@ def test_semantic_issue_is_hard_block_and_preserves_polished_evidence(tmp_path):
     report = validate_markdown_subagent(
         tmp_path, "polish", source_dir, target_dir,
         create_validated_copy=True, require_footnote_semantic_review=True,
-        allow_review_warnings=True, human_decision_id="test-human-ack",
+        allow_review_warnings=True,
     )
     assert report["all_passed"] is False
     assert any(item.get("kind") == "polish_footnote_semantics" for item in report["invalid"])
@@ -356,10 +356,10 @@ def test_reflow_rounds_are_idempotent_for_same_evidence_and_escalate_on_changes(
     assert escalated_reflow_files(tmp_path)["chapter.md"]["rounds"] == 3
     assert escalated_reflow_files(tmp_path)["chapter.md"]["source_sha256"] == "a" * 64
 
-    reset_reflow_round(tmp_path, "chapter.md", decision_id="human-1")
+    reset_reflow_round(tmp_path, "chapter.md")
     assert escalated_reflow_files(tmp_path) == {}
     state = load_reflow_state(tmp_path)
-    assert state["files"]["chapter.md"]["human_decision_id"] == "human-1"
+    assert "human_decision_id" not in state["files"]["chapter.md"]
     assert state["files"]["chapter.md"]["rounds"] == 0
 
     # After human authorization, the first observation counts even if unchanged.

@@ -110,13 +110,15 @@ uv run pdf2epub -c config.yaml proofread-status --json
 复核遗漏编号或证据无效时保持待处理。两路分歧或无法唯一对应旧问题时交给人类，
 新发现的实质性问题仍须处理。只有轻微问题的文件不会触发第二次请求。
 
-若人类确认某份当前报告的全部未决意见均无需改稿，使用该报告的完整 SHA-256 和真实决定编号。
+若某份当前报告存在需人工决定的未决意见，必须先向人类完整列出 `human_review_required.<文件>.items`
+中的待裁定内容（问题编号、严重程度、类别、原文/译文引文、说明、建议及冲突/补证状态），
+获得明确人工授权后再使用该报告的完整 SHA-256 执行放行。
 仅接受个别问题时，在下列命令中追加 `--issue-id "<问题编号>"`，可重复指定。
-未裁定的其余问题继续生效。不得由模型自行生成决定编号放行。
+未授权接受的其余问题继续生效。严禁模型在未获明确人工授权的情况下自行放行。
 
 ```bash
 uv run pdf2epub -c config.yaml proofread-validate --file chapter_1.md \
-  --report-sha256 "<当前报告的 report_sha256>" --human-decision-id "<人工决定编号>" --json
+  --report-sha256 "<当前报告的 report_sha256>" --accept-human-review --json
 ```
 
 ## 审计与恢复

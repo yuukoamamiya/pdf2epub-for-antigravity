@@ -39,7 +39,6 @@ def _coerce_validation_request(
     selected_files: Optional[Iterable[str]],
     target_language: Optional[str],
     allow_review_warnings: bool,
-    human_decision_id: Optional[str],
     protected_toc_titles: Optional[Iterable[str]],
     continuation_toc_titles: Optional[Mapping[str, Iterable[str]]],
     dynamic_terminology_config: Optional[Mapping[str, Any]],
@@ -64,7 +63,6 @@ def _coerce_validation_request(
         selected_files=selected_files,
         target_language=target_language,
         allow_review_warnings=allow_review_warnings,
-        human_decision_id=human_decision_id,
         protected_toc_titles=protected_toc_titles or (),
         continuation_toc_titles=continuation_toc_titles,
         dynamic_terminology_config=dynamic_terminology_config,
@@ -232,7 +230,6 @@ def _resolve_escalations_and_reflow(
             task=task,
             signals=review_signals,
             scope_files=[source.name for source in context.sources],
-            human_decision_id=context.human_decision_id,
             acknowledge=bool(context.allow_review_warnings),
             partial_scope=context.partial,
         )
@@ -243,7 +240,6 @@ def _resolve_escalations_and_reflow(
                 "kind": item.kind,
                 "state": item.state,
                 "retry_count": item.retry_count,
-                "human_decision_id": item.human_decision_id,
             }
             for item in recorded.values()
         ]
@@ -256,7 +252,6 @@ def _resolve_escalations_and_reflow(
                 "kind": item.kind,
                 "state": item.state,
                 "retry_count": item.retry_count,
-                "human_decision_id": item.human_decision_id,
             }
             for (signal_task, _name, _kind), item in prior.items()
             if signal_task == task
@@ -385,7 +380,6 @@ def validate_markdown_subagent(
     selected_files: Optional[Iterable[str]] = None,
     target_language: Optional[str] = None,
     allow_review_warnings: bool = False,
-    human_decision_id: Optional[str] = None,
     protected_toc_titles: Optional[Iterable[str]] = None,
     continuation_toc_titles: Optional[Mapping[str, Iterable[str]]] = None,
     dynamic_terminology_config: Optional[Mapping[str, Any]] = None,
@@ -407,7 +401,6 @@ def validate_markdown_subagent(
         selected_files=selected_files,
         target_language=target_language,
         allow_review_warnings=allow_review_warnings,
-        human_decision_id=human_decision_id,
         protected_toc_titles=protected_toc_titles,
         continuation_toc_titles=continuation_toc_titles,
         dynamic_terminology_config=dynamic_terminology_config,
@@ -479,10 +472,6 @@ def validate_markdown_subagent(
         invalid.extend(
             {"file": name, "reason": "unexpected extra target file"}
             for name in extras
-        )
-    if context.allow_review_warnings and not str(context.human_decision_id or "").strip():
-        raise ValueError(
-            "acknowledging review warnings requires an explicit --human-decision-id"
         )
 
     escalation_rows, (
@@ -558,7 +547,6 @@ def validate_markdown_subagent(
         "human_review_required_files": human_review_required_files,
         "previous_review_files": sorted(previous_review_files),
         "allow_review_warnings": bool(context.allow_review_warnings),
-        "human_decision_id": str(context.human_decision_id).strip() or None,
         "review_escalation": escalation_rows,
         "review_warnings_acknowledged": bool(
             context.allow_review_warnings and review_required

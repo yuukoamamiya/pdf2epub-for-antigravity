@@ -4,9 +4,10 @@ A review signal that survives one Subagent retry escalates to a human. The
 counter lives in ``review_escalation.json`` inside the book workspace instead of
 the hand-off manifest, so deleting and rebuilding a manifest cannot silently
 restart the retry budget. Every gate that turns ``review_required`` into
+every other gate that turns ``review_required`` into
 ``human_review_required`` records its signals here, and every explicit human
-adjudication (acknowledging warnings or authorizing one more retry) is written
-to the same receipt with its ``human_decision_id``.
+authorization (acknowledging warnings or authorizing one more retry) is written
+to the same receipt.
 """
 
 from __future__ import annotations
@@ -41,7 +42,6 @@ class ReviewEscalation:
     state: str
     last_seen_hash: str = ""
     escalate_after: int = DEFAULT_ESCALATE_AFTER
-    human_decision_id: str | None = None
     detail: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -122,7 +122,6 @@ def _coerce(task: str, filename: str, kind: str, raw: Mapping[str, Any]) -> Revi
         state=state,
         last_seen_hash=_text(raw.get("last_seen_hash")),
         escalate_after=escalate_after,
-        human_decision_id=(_text(raw.get("human_decision_id")) or None),
         detail=dict(raw.get("detail")) if isinstance(raw.get("detail"), Mapping) else {},
     )
 
@@ -158,12 +157,11 @@ def escalation_for(
 def _record_decision(
     payload: dict[str, Any],
     *,
-    decision_id: str,
     action: str,
     signals: Iterable[ReviewEscalation],
 ) -> None:
     payload["human_decisions"].append({
-        "human_decision_id": decision_id,
+        "authorized": True,
         "action": action,
         "signals": [
             {"signal_id": item.signal_id, "task": item.task, "file": item.file, "kind": item.kind}
@@ -179,7 +177,6 @@ def record_review_signals(
     task: str,
     signals: Iterable[Mapping[str, Any]],
     scope_files: Iterable[str] | None = None,
-    human_decision_id: str | None = None,
     acknowledge: bool = False,
     escalate_after: int = DEFAULT_ESCALATE_AFTER,
     increment_same_hash: bool = True,
@@ -187,15 +184,12 @@ def record_review_signals(
 ) -> dict[tuple[str, str, str], ReviewEscalation]:
     """Record the current review signals and persist their escalation state.
 
-    ``acknowledge`` resolves the signals with an explicit ``human_decision_id``
+    ``acknowledge`` resolves the signals after explicit human authorization
     (used by ``--allow-review-warnings``). Without acknowledgment a signal that
     reaches ``escalate_after`` occurrences becomes ``human_review_required``.
     ``scope_files`` marks unobserved signals for those files as resolved so a
     later recurrence starts a fresh budget.
     """
-    decision_id = _text(human_decision_id)
-    if acknowledge and not decision_id:
-        raise ValueError("acknowledging review warnings requires an explicit human_decision_id")
     payload = _read_payload(output_dir)
     seen: set[tuple[str, str, str]] = set()
     recorded: dict[tuple[str, str, str], ReviewEscalation] = {}
@@ -264,7 +258,6 @@ def record_review_signals(
             entry = replace(
                 entry,
                 state=STATE_RESOLVED,
-                human_decision_id=decision_id,
                 detail=clean_detail,
             )
         payload["signals"][key] = entry.as_dict()
@@ -272,7 +265,6 @@ def record_review_signals(
     if acknowledge:
         _record_decision(
             payload,
-            decision_id=decision_id,
             action="allow_review_warnings",
             signals=[entry for entry in recorded.values()],
         )
@@ -293,12 +285,8 @@ def authorize_retry(
     *,
     task: str,
     files: Iterable[str],
-    human_decision_id: str,
 ) -> list[ReviewEscalation]:
-    """Reset escalated signals after one explicit human retry decision."""
-    decision_id = _text(human_decision_id)
-    if not decision_id:
-        raise ValueError("authorizing another retry requires an explicit human_decision_id")
+    """Reset escalated signals after explicit human authorization."""
     payload = _read_payload(output_dir)
     authorized: list[ReviewEscalation] = []
     target_files = {_text(name) for name in files if _text(name)}
@@ -310,7 +298,6 @@ def authorize_retry(
             signal,
             retry_count=0,
             state=STATE_RETRY,
-            human_decision_id=decision_id,
             # The next observation is the first authorized retry even when it
             # reports the same evidence as the human-reviewed signal.
             last_seen_hash="",
@@ -320,7 +307,6 @@ def authorize_retry(
     if authorized:
         _record_decision(
             payload,
-            decision_id=decision_id,
             action="retry_after_human_review",
             signals=authorized,
         )
@@ -385,7 +371,6 @@ def record_footnote_adjudications(
             retry_count=0,
             state=STATE_RESOLVED,
             last_seen_hash=evidence_id,
-            human_decision_id=None,
         )
         payload["signals"][key] = entry.as_dict()
         recorded.append({

@@ -15,7 +15,7 @@ def proofread_command(args):
         summary = Review(context.output_dir, context.config, context.config_path).execute(
             action,
             file=getattr(args, "file", None),
-            decision=getattr(args, "human_decision_id", None),
+            accept_human_review=bool(getattr(args, "accept_human_review", False)),
             issue_ids=getattr(args, "issue_id", None),
             report_sha256=getattr(args, "report_sha256", None),
         )

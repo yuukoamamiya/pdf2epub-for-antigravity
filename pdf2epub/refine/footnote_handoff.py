@@ -433,8 +433,8 @@ def _attach_polish_semantic_tasks(
                 "automatic retries are paused"
             ),
             "recovery": (
-                "ask a human to decide the remaining Polish semantic issue, then use "
-                "polish --resume --retry-after-human-review with that decision"
+                "list the remaining Polish semantic issues for explicit human authorization, "
+                "then use polish --resume --retry-after-human-review if another round is authorized"
             ),
         }
         for task in escalated_tasks

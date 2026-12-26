@@ -126,9 +126,26 @@ class Review:
             if not state["issue_ids"]:
                 continue
             item = {**info, **state, "issues": len(state["issue_ids"])}
+            needs_human = not state["revision"] or count > self.options.max_revision_rounds
+            if state["needs_context"] or needs_human:
+                item["items"] = [
+                    {
+                        "issue_id": row["issue_id"],
+                        "severity": row["severity"],
+                        "category": row["category"],
+                        "source_lines": row.get("source_lines", []),
+                        "target_lines": row.get("target_lines", []),
+                        "source_quote": row.get("source_quote", ""),
+                        "target_quote": row.get("target_quote", ""),
+                        "explanation": row.get("explanation", ""),
+                        "suggestion": row.get("suggestion", ""),
+                        "conflict": row["issue_id"] in state["conflicts"],
+                    }
+                    for row in pending_issues(report, entry)
+                ]
             if state["needs_context"]:
                 context[name] = item
-            collection = human if not state["revision"] or count > self.options.max_revision_rounds else revision
+            collection = human if needs_human else revision
             collection[name] = item
         self.expected = {
             "schema_version": 2,
@@ -174,7 +191,7 @@ class Review:
         except (ValueError, OSError, TypeError, KeyError, AttributeError, RecursionError) as exc:
             return {"status": "blocked", "current": False, "error": str(exc)}
 
-    def execute(self, action, *, file=None, decision=None, report_sha256=None, issue_ids=None):
+    def execute(self, action, *, file=None, accept_human_review=False, report_sha256=None, issue_ids=None):
         if action == "status":
             return self.status()
         if not self.options.enabled:
@@ -195,7 +212,7 @@ class Review:
                 return self._run(file)
             if action != "validate":
                 raise ValueError("Unknown review operation")
-            return self._validate(file, decision, report_sha256, issue_ids)
+            return self._validate(file, accept_human_review, report_sha256, issue_ids)
 
     def _review_one(self, name):
         unit = self.units[name]
@@ -248,26 +265,27 @@ class Review:
         self._load()
         return {**self._summary(), "errors": errors}
 
-    def _validate(self, file, decision, report_sha256, issue_ids):
-        if file is not None or decision is not None or report_sha256 is not None or issue_ids is not None:
+    def _validate(self, file, accept_human_review, report_sha256, issue_ids):
+        if file is not None or accept_human_review or report_sha256 is not None or issue_ids is not None:
             entry = self.valid.get(file)
             if not (
                 entry
                 and self.reports[file]["open_issues"]
-                and isinstance(decision, str)
-                and decision.strip()
-                and len(decision) <= 200
+                and accept_human_review is True
                 and entry["report_sha256"] == report_sha256
             ):
                 raise ValueError(
-                    "Human acceptance requires --file, --human-decision-id and the current --report-sha256"
+                    "Human acceptance requires --file, --accept-human-review and the current --report-sha256"
                 )
             remaining = {row["issue_id"] for row in pending_issues(self.reports[file], entry)}
             selected = remaining if issue_ids is None else set(issue_ids)
             if not selected or not selected <= remaining:
                 raise ValueError("Human acceptance requires current open issue IDs")
             for key in sorted(selected):
-                entry.setdefault("decisions", {})[key] = {"id": decision.strip(), "report_sha256": report_sha256}
+                entry.setdefault("decisions", {})[key] = {
+                    "authorized": True,
+                    "report_sha256": report_sha256,
+                }
             self._save()
         summary = self._summary()
         for name, item in summary["revision_required"].items():

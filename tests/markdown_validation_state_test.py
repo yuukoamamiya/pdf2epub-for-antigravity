@@ -113,34 +113,43 @@ def test_escalation_receipt_survives_manifest_rebuild(tmp_path):
     assert second["review_escalation"][0]["state"] == "human_review_required"
     assert second["all_passed"] is False
 
-    # One explicit human decision acknowledges and stages the reviewed file.
+    # One explicit human authorization acknowledges and stages the reviewed file.
     acknowledged = validate_markdown_subagent(
         tmp_path, "translate", source_dir, target_dir,
         target_language="Chinese", create_validated_copy=False,
-        allow_review_warnings=True, human_decision_id="human-a1",
+        allow_review_warnings=True,
     )
     assert acknowledged["human_review_required"] == []
     assert acknowledged["review_warnings_acknowledged"] is True
-    assert acknowledged["human_decision_id"] == "human-a1"
+    assert "human_decision_id" not in acknowledged
     assert acknowledged["review_escalation"][0]["state"] == "resolved"
+    receipt = __import__("json").loads((tmp_path / "review_escalation.json").read_text(encoding="utf-8"))
+    assert receipt["human_decisions"][-1]["authorized"] is True
+    assert "human_decision_id" not in receipt["human_decisions"][-1]
 
 
-def test_allow_review_warnings_requires_human_decision_id(tmp_path):
-    import pytest
+def test_allow_review_warnings_records_authorization_without_decision_id(tmp_path):
+    import json
     from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
 
     source_dir = tmp_path / "source"
     target_dir = tmp_path / "target"
     source_dir.mkdir()
     target_dir.mkdir()
-    (source_dir / "unit.md").write_text("Body.\n", encoding="utf-8")
-    (target_dir / "unit.md").write_text("Body.\n", encoding="utf-8")
+    line = "This is a deliberately long English paragraph that remains unchanged in the output."
+    (source_dir / "unit.md").write_text(f"{line}\n{line}\n", encoding="utf-8")
+    (target_dir / "unit.md").write_text(f"{line}\n{line}\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="human-decision-id"):
-        validate_markdown_subagent(
-            tmp_path, "polish", source_dir, target_dir,
-            allow_review_warnings=True,
-        )
+    acknowledged = validate_markdown_subagent(
+        tmp_path, "translate", source_dir, target_dir,
+        target_language="Chinese", create_validated_copy=False,
+        allow_review_warnings=True,
+    )
+    assert acknowledged["review_warnings_acknowledged"] is True
+    assert "human_decision_id" not in acknowledged
+    receipt = json.loads((tmp_path / "review_escalation.json").read_text(encoding="utf-8"))
+    assert receipt["human_decisions"][-1]["action"] == "allow_review_warnings"
+    assert receipt["human_decisions"][-1]["authorized"] is True
 
 
 def test_partial_validation_consolidates_with_full_validation_and_never_normalizes_rejected_targets(tmp_path):

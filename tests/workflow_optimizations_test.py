@@ -2334,7 +2334,6 @@ def test_translate_file_command_checks_heading_before_promoting_candidate(
             file=source.name,
             check_only=check_only,
             allow_review_warnings=False,
-            human_decision_id=None,
             fix_reference_heading=False,
         ),
         "translate",

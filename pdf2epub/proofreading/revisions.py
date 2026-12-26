@@ -98,12 +98,10 @@ def pending_issues(report, entry):
     if not isinstance(decisions, dict) or not set(decisions).issubset(row["issue_id"] for row in report["open_issues"]):
         raise ValueError("Invalid human decision scope")
     for decision in decisions.values():
-        if (
-            not isinstance(decision, dict)
-            or decision.get("report_sha256") != entry["report_sha256"]
-            or not isinstance(decision.get("id"), str)
-            or not decision["id"].strip()
-        ):
+        if not isinstance(decision, dict) or decision.get("report_sha256") != entry["report_sha256"]:
+            raise ValueError("Human decision is not bound to this report")
+        legacy_id = decision.get("id")
+        if decision.get("authorized") is not True and not (isinstance(legacy_id, str) and legacy_id.strip()):
             raise ValueError("Human decision is not bound to this report")
     return [row for row in report["open_issues"] if row["issue_id"] not in decisions]
 

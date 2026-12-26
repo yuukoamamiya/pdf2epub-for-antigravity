@@ -155,10 +155,18 @@ def test_revisions_and_human_review_are_unit_scoped(book, monkeypatch):
     book.execute("run")
     summary = book.execute("validate")
     assert summary["status"] == "human_review_required" and not summary["revision_required"]
-    second = summary["human_review_required"]["a.md"]["report_sha256"]
+    human_item = summary["human_review_required"]["a.md"]
+    assert human_item["items"] and human_item["items"][0]["issue_id"] in human_item["issue_ids"]
+    assert human_item["items"][0]["category"] == "logic"
+    assert human_item["items"][0]["severity"] == "major"
+    assert human_item["items"][0]["explanation"] == "synthetic issue"
+    assert human_item["items"][0]["suggestion"] == "check meaning"
+    second = human_item["report_sha256"]
     with pytest.raises(ValueError, match="Human acceptance"):
-        book.execute("validate", file="a.md", decision="manual-1", report_sha256=first)
-    accepted = book.execute("validate", file="a.md", decision="manual-1", report_sha256=second)
+        book.execute("validate", file="a.md", report_sha256=second)
+    with pytest.raises(ValueError, match="Human acceptance"):
+        book.execute("validate", file="a.md", accept_human_review=True, report_sha256=first)
+    accepted = book.execute("validate", file="a.md", accept_human_review=True, report_sha256=second)
     assert accepted["current"] and accepted["accepted_by_human"] == ["a.md"]
     assert book.status()["current"]
     (book.root / "translation_glossaries/unit_contexts/a.md.json").write_text("{}")
@@ -464,13 +472,55 @@ def test_bound_partial_human_decision(book, monkeypatch):
     monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", backend)
     book.execute("prepare")
     record = book.execute("run")["needs_context"]["a.md"]
-    args = dict(file="a.md", decision="human-1", report_sha256=record["report_sha256"])
+    args = dict(file="a.md", accept_human_review=True, report_sha256=record["report_sha256"])
     with pytest.raises(ValueError, match="issue IDs"):
         book.execute("validate", **args, issue_ids=["unknown"])
     summary = book.execute("validate", **args, issue_ids=record["needs_context"])
     assert not summary["current"]
     handoff = read(book.root / summary["revision_required"]["a.md"]["handoff"])
     assert [row["category"] for row in handoff["issues"]] == ["logic"]
+
+
+def test_cli_accept_human_review_and_legacy_decision_entry(book, monkeypatch, capsys):
+    import argparse
+
+    from pdf2epub.commands.registry import register_command_parsers
+    from pdf2epub.proofreading.revisions import pending_issues
+
+    def review(task, payload, options):
+        data = flag(task, payload, options)
+        if data["issues"]:
+            data["issues"][0]["severity"] = "needs_context"
+        return data
+
+    monkeypatch.setitem(reviewer.BACKENDS, "codex_cli", review)
+    parser = argparse.ArgumentParser()
+    register_command_parsers(parser.add_subparsers(dest="command"))
+
+    def command(*args):
+        parsed = parser.parse_args([*args, "--json"])
+        parsed.config = str(book.config_path)
+        code = parsed.func(parsed)
+        return code, json.loads(capsys.readouterr().out)
+
+    assert command("proofread-prepare", "--resume")[0] == 0
+    assert command("proofread-run", "--resume")[0] == 0
+    code, summary = command("proofread-validate")
+    assert code == 1 and summary["status"] == "human_review_required"
+    sha = summary["human_review_required"]["a.md"]["report_sha256"]
+    assert summary["human_review_required"]["a.md"]["items"]
+    code, accepted = command(
+        "proofread-validate", "--file", "a.md", "--report-sha256", sha, "--accept-human-review"
+    )
+    assert code == 0 and accepted["current"] and accepted["accepted_by_human"] == ["a.md"]
+
+    # Legacy checkpoints storing {"id": ..., "report_sha256": ...} remain readable.
+    report = {"open_issues": [{"issue_id": "i1", "severity": "needs_context"}]}
+    entry = {"report_sha256": "abc", "decisions": {"i1": {"id": "legacy-1", "report_sha256": "abc"}}}
+    assert pending_issues(report, entry) == []
+    bad_entry = {"report_sha256": "abc", "decisions": {"i1": {"report_sha256": "abc"}}}
+    with pytest.raises(ValueError, match="not bound"):
+        pending_issues(report, bad_entry)
 
 
 def test_verification_cli_is_isolated_and_conflict_requires_human(book, monkeypatch):

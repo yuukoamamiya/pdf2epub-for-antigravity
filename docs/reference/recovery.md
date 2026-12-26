@@ -69,18 +69,19 @@ uv run pdf2epub -c <配置> translate --resume --dry-run
 同证据的单文件校验紧接全量汇总不重复扣次，持续未决按对应阶段预算升级。
 信号解决后标记 `resolved`。不要用反复运行校验替代复核。
 
-以下两种命令只在收到相应真实人工决定后择一使用。以 PDF 润色为例，
-翻译对应 `translate` 和 `translate-validate`。这两个选项不能互相替代。
+以下两种命令只在向人类完整列出升级的文件、信号类别与原因并获得明确人工授权后择一使用。
+以 PDF 润色为例，翻译对应 `translate` 和 `translate-validate`。这两个选项不能互相替代，
+严禁模型在未获明确人工授权时自行添加。
 
 ```text
-uv run pdf2epub -c <配置> polish --resume --retry-after-human-review --human-decision-id <裁决编号>
+uv run pdf2epub -c <配置> polish --resume --retry-after-human-review
 ```
 
 授权再试只重开一次复核机会。明确接受合法例外后才可用下列校验标记解决。
 不得用于缺件、哈希冲突或其他硬错误。
 
 ```text
-uv run pdf2epub -c <配置> polish-validate --allow-review-warnings --human-decision-id <裁决编号>
+uv run pdf2epub -c <配置> polish-validate --allow-review-warnings
 ```
 
 ## 保护成功版本
