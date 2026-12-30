@@ -18,6 +18,8 @@
 
 ## 修复指定书籍
 
+校对已有 EPUB 译本时，参考[既有 EPUB 译本的对照校订](docs/reference/epub-revision.md)。
+
 用户明确要求修复某本书时，可在本地[修复既有 EPUB 或旧译稿的格式](docs/maintenance.md#既有产物格式修复)，
 也可复用旧译文重建。涉及补译、改译、语义润色或全书结构判断时，按 [AGENTS.md](AGENTS.md)
 交给 Antigravity IDE 工作区 Subagent。
