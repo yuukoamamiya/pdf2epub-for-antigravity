@@ -217,7 +217,7 @@ def codex_cli(task_id: str, payload: dict, options: Options) -> dict:
             "--sandbox",
             "read-only",
             "--skip-git-repo-check",
-            "--ignore-user-config",
+            *(["--ignore-user-config"] if options.ignore_user_config else []),
             "--no-subagents",
             "--disable",
             "shell_tool",

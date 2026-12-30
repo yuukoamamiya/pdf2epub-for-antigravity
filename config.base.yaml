@@ -33,6 +33,7 @@ translation:
 proofreading:
   enabled: true
   backend: codex_cli
+  ignore_user_config: true
   model: auto
   reasoning_effort: high
   max_concurrency: 2

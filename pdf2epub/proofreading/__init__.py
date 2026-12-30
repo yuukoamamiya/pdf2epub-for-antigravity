@@ -15,6 +15,7 @@ class Options:
     mode: str = "review_only"
     max_revision_rounds: int = 2
     timeout_seconds: int = 900
+    ignore_user_config: bool = True
 
     @classmethod
     def read(cls, config: Mapping) -> "Options":
@@ -24,6 +25,8 @@ class Options:
         opts = cls(**raw)
         if type(opts.enabled) is not bool:
             raise ValueError("proofreading.enabled must be a boolean")
+        if type(opts.ignore_user_config) is not bool:
+            raise ValueError("proofreading.ignore_user_config must be a boolean")
         if opts.backend != "codex_cli" or opts.mode != "review_only":
             raise ValueError("proofreading requires backend: codex_cli and mode: review_only")
         if not isinstance(opts.model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", opts.model):

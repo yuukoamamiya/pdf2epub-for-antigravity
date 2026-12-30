@@ -52,11 +52,17 @@ proofreading:
   backend: codex_cli
   mode: review_only
   model: auto
+  ignore_user_config: true
   reasoning_effort: high
   max_concurrency: 2
   max_revision_rounds: 2
   timeout_seconds: 900
 ```
+
+默认 `ignore_user_config: true`，Codex CLI 跳过用户配置。设为 `false` 时，CLI 会读取
+`~/.codex/config.toml` 中的服务提供方（provider）、代理（proxy）和模型（model）设置。
+单书指定的模型优先于 CLI 默认模型。此开关不计入 `Options.policy()` 缓存键，
+单独切换它不会使已有校对报告失效。
 
 `model: auto` 省略模型参数，由 Codex CLI 选择默认模型。需要固定模型时填账号可用的模型 ID。
 推理强度支持 `low`、`medium`、`high`、`xhigh`，须与所选模型兼容。并发范围为 1–6，
@@ -124,8 +130,9 @@ uv run pdf2epub -c config.yaml proofread-validate --file chapter_1.md \
 
 所有校对产物位于 `output/<书名>/proofreading/`。准备阶段写 `manifest.json`，不复制整书正文。
 执行阶段在临时工作目录调用 `codex exec`，通过标准输入传入单元数据，指定只读沙箱、
-`--ephemeral`、`--ignore-user-config`、`--no-subagents`、禁用 shell 工具与搜索，并以
-`--output-schema` 约束结果。不会把原始 CLI 诊断输出写入书籍日志。这些设置不等于离线运行。
+`--ephemeral` 和 `--no-subagents`，禁用 shell 工具与搜索，并以 `--output-schema` 约束结果。
+仅当 `ignore_user_config: true` 时添加 `--ignore-user-config`，设为 `false` 只移除此参数。
+不会把原始 CLI 诊断输出写入书籍日志。这些设置不等于离线运行。
 
 每份 `reports/<任务哈希>.json` 必须匹配任务 ID、完成标志和问题格式。引文核验采用精确子串优先、
 归一化模糊匹配兜底（折叠弯引号与 Unicode 破折号、合并空白、忽略首尾省略号并支持段内省略号顺序匹配）。

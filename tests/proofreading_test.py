@@ -733,3 +733,45 @@ def test_html_allow_partial_skips_require_review(tmp_path):
     with pytest.raises(ValueError, match="Proofreading"):
         reconstructor.build(output_epub=out_epub, allow_partial=False)
     assert reconstructor.build(output_epub=out_epub, allow_partial=True) == out_epub
+
+
+def test_ignore_user_config_option_and_codex_cli_flags(tmp_path, monkeypatch):
+    default_opts = Options.read({"proofreading": {"enabled": True}})
+    assert default_opts.ignore_user_config is True
+    assert "ignore_user_config" not in default_opts.policy()
+
+    false_opts = Options.read({"proofreading": {"enabled": True, "ignore_user_config": False}})
+    assert false_opts.ignore_user_config is False
+    assert false_opts.policy() == default_opts.policy()
+
+    with pytest.raises(ValueError, match="ignore_user_config"):
+        Options.read({"proofreading": {"enabled": True, "ignore_user_config": "false"}})
+
+    captured = []
+
+    class FakeResult:
+        returncode = 0
+        stdout = json.dumps({"task_id": "t1", "completed": True, "issues": []}).encode("utf-8")
+
+    def fake_run(cmd, **kwargs):
+        captured.append(cmd)
+        return FakeResult()
+
+    monkeypatch.setattr(reviewer, "codex_command", lambda: ["codex"])
+    monkeypatch.setattr(reviewer.subprocess, "run", fake_run)
+
+    reviewer.codex_cli("t1", {"file": "a.md"}, default_opts)
+    reviewer.codex_cli("t1", {"file": "a.md"}, false_opts)
+
+    cmd_default, cmd_false = captured
+    assert "--ignore-user-config" in cmd_default
+    assert "--ignore-user-config" not in cmd_false
+    for cmd in (cmd_default, cmd_false):
+        assert "--ephemeral" in cmd
+        assert cmd[cmd.index("--sandbox") + 1] == "read-only"
+        assert "--skip-git-repo-check" in cmd
+        assert "--no-subagents" in cmd
+        assert "shell_tool" in cmd
+        assert "unified_exec" in cmd
+        assert 'web_search="disabled"' in cmd
+        assert "--output-schema" in cmd
