@@ -25,6 +25,7 @@ def validation_snapshot_changes(
     semantic_reviews: Mapping[str, Any] | None = None,
     *,
     target_texts: Mapping[str, str] | None = None,
+    config: Mapping[str, Any] | None = None,
 ) -> dict[str, tuple[str, str]]:
     """Find inputs that changed after their validation audit snapshot."""
     changes: dict[str, tuple[str, str]] = {}
@@ -71,7 +72,7 @@ def validation_snapshot_changes(
             continue
         current = validate_prepared_file_review(
             output_dir, name, source_text=source_text,
-            target_text=target_text, required=True,
+            target_text=target_text, required=True, config=config,
         )
         original_contract_valid = (
             isinstance(original_review, Mapping)
@@ -564,6 +565,7 @@ def _sync_partial_into_full_report(
         "file_role_sources",
         "polish_footnote_semantic_reviews",
         "polish_footnote_semantic_review_sha256",
+        "polish_footnote_reflow",
     ):
         existing_map = dict(full.get(map_key) or {}) if isinstance(full.get(map_key), Mapping) else {}
         partial_map = partial_report.get(map_key)
@@ -674,6 +676,7 @@ def persist_validation_report(
         report.get("source_sha256", {}),
         report.get("target_sha256", {}),
         report.get("polish_footnote_semantic_reviews", {}),
+        config=context.config,
     )
     snapshot_changes.update(resume_context_snapshot_changes(
         context.paths.output_dir,
@@ -730,6 +733,7 @@ def persist_validation_report(
             report.get("source_sha256", {}),
             report.get("target_sha256", {}),
             report.get("polish_footnote_semantic_reviews", {}),
+            config=context.config,
         )
         post_promotion_changes.update(resume_context_snapshot_changes(
             context.paths.output_dir,

@@ -333,6 +333,7 @@ def polish_semantic_issue_tasks(
     source_texts: Mapping[str, str],
     sidecar_index: Mapping[int, Mapping[str, Mapping[str, Any]]],
     page_report: Mapping[str, Any],
+    config: Mapping[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Route current polish semantic issues back to exact OCR evidence.
 
@@ -365,7 +366,7 @@ def polish_semantic_issue_tasks(
         polish_source = polish_source_path.read_text(encoding="utf-8")
         target = target_path.read_text(encoding="utf-8")
         review = validate_prepared_file_review(
-            output_dir, filename, source_text=polish_source, target_text=target, required=False,
+            output_dir, filename, source_text=polish_source, target_text=target, required=False, config=config,
         )
         if review is None or not _validate_sidecar_review(filename, review, diagnostics):
             continue

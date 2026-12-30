@@ -33,6 +33,7 @@ class MarkdownValidationRequest:
     dynamic_terminology_config: Mapping[str, Any] | None = None
     require_footnote_semantic_review: bool = False
     pre_persist_hook: Callable[[dict[str, Any]], None] | None = None
+    config: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class MarkdownValidationContext:
     allow_review_warnings: bool
     options: MarkdownAuditOptions
     review_snapshot: ManifestReviewSnapshot
+    config: Mapping[str, Any] | None = None
 
 
 def _manifest_snapshot(output_dir: Path, task: str) -> ManifestReviewSnapshot:
@@ -128,6 +130,7 @@ def load_markdown_validation_context(
     protected_toc_titles: Iterable[str] | None = (),
     continuation_toc_titles: Mapping[str, Iterable[str]] | None = None,
     require_footnote_semantic_review: bool = False,
+    config: Mapping[str, Any] | None = None,
 ) -> MarkdownValidationContext:
     if isinstance(output_dir, MarkdownValidationRequest):
         req = output_dir
@@ -147,6 +150,7 @@ def load_markdown_validation_context(
         protected_toc_titles = req.protected_toc_titles
         continuation_toc_titles = req.continuation_toc_titles
         require_footnote_semantic_review = req.require_footnote_semantic_review
+        config = req.config
     if task is None or source_dir is None or target_dir is None:
         raise ValueError("task, source_dir, and target_dir are required")
     output_dir, source_dir, target_dir = map(Path, (output_dir, source_dir, target_dir))
@@ -294,4 +298,5 @@ def load_markdown_validation_context(
     return MarkdownValidationContext(
         paths, sources, selected is not None, create_validated_copy,
         allow_review_warnings, options, _manifest_snapshot(output_dir, task),
+        config=config,
     )

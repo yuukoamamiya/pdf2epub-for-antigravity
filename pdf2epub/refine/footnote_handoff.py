@@ -388,6 +388,7 @@ def _attach_polish_semantic_tasks(
     records: list[Mapping[str, Any]],
     source_texts: Mapping[str, str],
     exact_sidecars: Mapping[Any, Any],
+    config: Mapping[str, Any] | None = None,
 ) -> None:
     """Attach polish semantic review tasks and their exact page blocks."""
     if not records:
@@ -399,7 +400,7 @@ def _attach_polish_semantic_tasks(
 
     escalated_files = escalated_reflow_files(output_dir)
     polish_tasks, polish_diagnostics = polish_semantic_issue_tasks(
-        output_dir, records, source_texts, exact_sidecars, report,
+        output_dir, records, source_texts, exact_sidecars, report, config=config,
     )
     stale_semantic_files = sorted({
         str(item.get("file")) for item in polish_diagnostics
@@ -695,6 +696,7 @@ def _resolve_result_audit(
         records=records,
         source_texts=source_texts,
         exact_sidecars=exact_sidecars,
+        config=config,
     )
     _restore_admitted_candidates(
         audit, report,

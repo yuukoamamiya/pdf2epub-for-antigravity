@@ -620,7 +620,7 @@ def _polish_semantic_checkpoint_current(
         target_text = target.read_bytes().decode("utf-8")
         semantic_review = validate_prepared_file_review(
             request.output_dir, name, source_text=source_text,
-            target_text=target_text, required=True,
+            target_text=target_text, required=True, config=request.config,
         )
         records = validation.get("files", {})
         record = records.get(name, {}) if isinstance(records, Mapping) else {}

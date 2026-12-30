@@ -485,9 +485,7 @@ def test_repeated_semantic_validation_and_manifest_rebuild_are_idempotent(tmp_pa
     assert repeat_after_manifest_rebuild["polish_footnote_reflow"]["chapter.md"]["rounds"] == 1
 
 
-def test_exhausted_reflow_is_non_blocking_warning_in_polish_validation(tmp_path):
-    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
-
+def _prepare_issue_review(tmp_path):
     source_dir = tmp_path / "ocr_markdown"
     target_dir = tmp_path / "polished_markdown"
     source_dir.mkdir()
@@ -516,6 +514,55 @@ def test_exhausted_reflow_is_non_blocking_warning_in_polish_validation(tmp_path)
         }],
     }), encoding="utf-8")
 
+    return source_dir, target_dir, contract, sidecar
+
+
+def test_upstream_issue_closure_uses_book_evidence_policy(tmp_path, monkeypatch):
+    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+    from pdf2epub.refine.pdf_evidence import build_evidence_receipt, evidence_receipt_is_current
+    from pdf2epub.validation_receipts import validation_receipt_is_current
+
+    source_dir, target_dir, contract, sidecar = _prepare_issue_review(tmp_path)
+    config = {"ocr": {"consensus": {"common_miss": {"enabled": False}}}}
+    evidence = build_evidence_receipt(tmp_path, config)
+    monkeypatch.setattr(
+        "pdf2epub.refine.footnote_status.footnote_normalization_is_current",
+        lambda root, config=None: evidence_receipt_is_current(evidence, root, config)[0],
+    )
+    issue = json.loads(sidecar.read_text(encoding="utf-8"))["issues"][0]
+    issue["source_sha256"] = contract["source_sha256"]
+    tid = polish_issue_task_id("chapter.md", issue)
+    normalization = tmp_path / "footnote_normalization.json"
+    closure = {"task_id": tid, "outcome": "legitimate_non_footnote"}
+    normalization.write_text(json.dumps({
+        "valid": True, "applied_result_audit_reviews": [closure],
+    }), encoding="utf-8")
+    report = validate_markdown_subagent(
+        tmp_path, "polish", source_dir, target_dir,
+        require_footnote_semantic_review=True, config=config,
+    )
+    assert report["all_passed"] is True
+    assert report["polish_footnote_semantic_reviews"]["chapter.md"]["resolved_issue_task_ids"] == [tid]
+
+    def current(settings):
+        return validation_receipt_is_current(
+            tmp_path / "polish_validation.json", source_dir, target_dir, task="polish", config=settings,
+        )
+
+    assert current(config)
+    assert not current({})
+    for change in ({"task_id": "unrelated"}, {"outcome": "pending"}):
+        normalization.write_text(json.dumps({
+            "valid": True, "applied_result_audit_reviews": [closure | change],
+        }), encoding="utf-8")
+        assert not current(config)
+
+
+def test_exhausted_reflow_is_non_blocking_warning_in_polish_validation(tmp_path):
+    from pdf2epub.markdown_subagent_validation import validate_markdown_subagent
+    from pdf2epub.validation_receipts import validation_receipt_is_current
+
+    source_dir, target_dir, contract, sidecar = _prepare_issue_review(tmp_path)
     for repair_state in range(1, 3):
         record_reflow_round(
             tmp_path,
@@ -538,6 +585,47 @@ def test_exhausted_reflow_is_non_blocking_warning_in_polish_validation(tmp_path)
     assert report["polish_footnote_reflow"]["chapter.md"]["advisory_exhausted"] is True
     assert report["polish_footnote_semantic_reviews"]["chapter.md"]["advisory_exhausted"] is True
     assert report["polish_footnote_semantic_reviews"]["chapter.md"]["warnings"]
+
+    report_path = tmp_path / "polish_validation.json"
+
+    def current():
+        return validation_receipt_is_current(report_path, source_dir, target_dir, task="polish")
+
+    assert current()
+    original = report_path.read_bytes()
+    for field in ("advisory_exhausted", "sidecar_sha256", "contract_valid", "status"):
+        altered = json.loads(original)
+        del altered["polish_footnote_semantic_reviews"]["chapter.md"][field]
+        report_path.write_text(json.dumps(altered), encoding="utf-8")
+        assert not current()
+    altered = json.loads(original)
+    del altered["polish_footnote_reflow"]["chapter.md"]
+    report_path.write_text(json.dumps(altered), encoding="utf-8")
+    assert not current()
+
+    # A scoped revalidation must synchronize the full receipt's reflow evidence too.
+    validate_markdown_subagent(
+        tmp_path, "polish", source_dir, target_dir,
+        selected_files=["chapter.md"], require_footnote_semantic_review=True,
+    )
+    assert current()
+    original_sidecar = sidecar.read_bytes()
+    sidecar.write_bytes(original_sidecar + b" ")
+    assert not current()
+    sidecar.write_bytes(original_sidecar)
+    assert current()
+
+    # Keep both advisory flags in the report while changing the underlying evidence.
+    ledger = tmp_path / "review_escalation.json"
+    saved = ledger.read_bytes()
+    for change in ({"retry_count": 1}, {"state": "resolved"}, {"last_seen_hash": "0" * 64}):
+        altered = json.loads(saved)
+        entry = next(row for row in altered["signals"].values() if row["task"] == "polish_reflow")
+        entry.update(change)
+        ledger.write_text(json.dumps(altered), encoding="utf-8")
+        assert not current()
+    ledger.unlink()
+    assert not current()
 
 
 def test_boolean_coverage_accepted_and_upstream_requires_current_normalization(tmp_path):

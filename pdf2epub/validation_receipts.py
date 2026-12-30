@@ -361,7 +361,9 @@ def validation_receipt_is_current(
                 semantic = manifest.get("footnote_semantics") if isinstance(manifest, Mapping) else None
                 if not isinstance(semantic, Mapping) or semantic.get("enabled") is not True or not isinstance(reviews, Mapping):
                     return False
-                from .polish_footnote_semantics import validate_prepared_file_review
+                from .polish_footnote_semantics import exhausted_reflow_is_current, validate_prepared_file_review
+
+                reflows = report.get("polish_footnote_reflow")
 
                 for source in sorted(Path(source_dir).glob("*.md")):
                     name = source.name
@@ -372,15 +374,23 @@ def validation_receipt_is_current(
                         return False
                     current_review = validate_prepared_file_review(
                         semantic_output_dir, name, source_text=source_text,
-                        target_text=target_text, required=True,
+                        target_text=target_text, required=True, config=current_config,
                     )
                     recorded_review = reviews.get(name)
                     if (
                         not isinstance(current_review, Mapping)
-                        or current_review.get("valid") is not True
                         or not isinstance(recorded_review, Mapping)
                         or recorded_review.get("sidecar_sha256") != current_review.get("sidecar_sha256")
                         or recorded_review.get("reviewed_index_splits") != current_review.get("reviewed_index_splits")
+                    ):
+                        return False
+                    if current_review.get("valid") is not True and not (
+                        recorded_review.get("advisory_exhausted") is True
+                        and recorded_review.get("contract_valid") is True
+                        and recorded_review.get("status") == "issues"
+                        and recorded_review.get("valid") is False
+                        and isinstance(reflows, Mapping)
+                        and exhausted_reflow_is_current(semantic_output_dir, name, current_review, reflows.get(name))
                     ):
                         return False
             source_files = sorted(path.name for path in Path(source_dir).glob("*.md"))

@@ -44,6 +44,7 @@ def _coerce_validation_request(
     dynamic_terminology_config: Optional[Mapping[str, Any]],
     require_footnote_semantic_review: bool,
     pre_persist_hook: Optional[Callable[[Dict[str, Any]], None]],
+    config: Mapping[str, Any] | None,
 ) -> MarkdownValidationRequest:
     if isinstance(output_dir_or_request, MarkdownValidationRequest):
         return output_dir_or_request
@@ -68,6 +69,7 @@ def _coerce_validation_request(
         dynamic_terminology_config=dynamic_terminology_config,
         require_footnote_semantic_review=require_footnote_semantic_review,
         pre_persist_hook=pre_persist_hook,
+        config=config,
     )
 
 
@@ -84,8 +86,8 @@ def _audit_polish_semantic_reviews(
 
     from .polish_footnote_semantics import (
         clear_reflow_round,
-        polish_issue_task_id,
         record_reflow_round,
+        review_reflow_inputs,
         validate_prepared_file_review,
     )
 
@@ -111,6 +113,7 @@ def _audit_polish_semantic_reviews(
                 source_text=source_text,
                 target_text=target_text,
                 required=True,
+                config=context.config,
             ) or {
                 "valid": False,
                 "contract_valid": False,
@@ -122,14 +125,7 @@ def _audit_polish_semantic_reviews(
                 reflow_state[name] = record_reflow_round(
                     context.paths.output_dir,
                     name,
-                    source_sha256=str(result.get("source_sha256") or ""),
-                    target_sha256=str(result.get("target_sha256") or ""),
-                    context_sha256=str(result.get("context_sha256") or ""),
-                    task_ids=[
-                        polish_issue_task_id(name, issue)
-                        for issue in result.get("issues", [])
-                        if isinstance(issue, Mapping)
-                    ],
+                    **review_reflow_inputs(name, result),
                 )
             elif result.get("valid") is True:
                 clear_reflow_round(context.paths.output_dir, name)
@@ -327,6 +323,7 @@ def _apply_snapshot_change_guards(
             audit_target_sha256,
             semantic_reviews,
             target_texts=normalized_targets,
+            config=context.config,
         )
         if context.create_validated_copy
         else {}
@@ -374,6 +371,7 @@ def validate_markdown_subagent(
     dynamic_terminology_config: Optional[Mapping[str, Any]] = None,
     require_footnote_semantic_review: bool = False,
     pre_persist_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
+    config: Mapping[str, Any] | None = None,
 ) -> Dict:
     """Validate a Subagent markdown hand-off and optionally stage it."""
     request = _coerce_validation_request(
@@ -395,6 +393,7 @@ def validate_markdown_subagent(
         dynamic_terminology_config=dynamic_terminology_config,
         require_footnote_semantic_review=require_footnote_semantic_review,
         pre_persist_hook=pre_persist_hook,
+        config=config,
     )
     context = load_markdown_validation_context(request)
     task_name = context.options.task

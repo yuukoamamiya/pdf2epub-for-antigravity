@@ -645,7 +645,7 @@ def audit_markdown_files(context: MarkdownValidationContext) -> MarkdownAuditBat
             else:
                 index_reviews[file.name] = validate_prepared_file_review(
                     context.paths.output_dir, file.name, source_text=source_text,
-                    target_text=target_text, required=True,
+                    target_text=target_text, required=True, config=context.config,
                 )
         result = audit_markdown_file(file, context.options, index_review=index_reviews.get(file.name))
         for name, value in vars(result).items():

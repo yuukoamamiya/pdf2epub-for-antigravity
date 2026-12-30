@@ -72,6 +72,7 @@ def _upstream_resolved_issue_task_ids(
     output_dir: Path,
     filename: str,
     issues: list[Mapping[str, Any]],
+    config: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Return upstream-closed task IDs when a current footnote_normalization closed every issue."""
     if not issues:
@@ -79,7 +80,7 @@ def _upstream_resolved_issue_task_ids(
     root = Path(output_dir)
     from .refine.footnote_status import footnote_normalization_is_current
 
-    if not footnote_normalization_is_current(root):
+    if not footnote_normalization_is_current(root, config=config):
         return []
     attempt_path = root / "footnote_normalization_attempt.json"
     try:
@@ -182,6 +183,16 @@ def _reflow_signals(
     }
 
 
+def review_reflow_inputs(filename: str, review: Mapping[str, Any]) -> dict[str, Any]:
+    """Use the same evidence when recording a round and rechecking its receipt."""
+    return {
+        "source_sha256": review["source_sha256"],
+        "target_sha256": review["target_sha256"],
+        "context_sha256": review["context_sha256"],
+        "task_ids": [polish_issue_task_id(filename, issue) for issue in review["issues"]],
+    }
+
+
 def _reflow_projection(entry: Any) -> dict[str, Any]:
     detail = getattr(entry, "detail", {}) or {}
     return {
@@ -191,6 +202,38 @@ def _reflow_projection(entry: Any) -> dict[str, Any]:
         "source_sha256": str(detail.get("source_sha256") or ""),
         "task_ids": list(detail.get("task_ids") or []),
     }
+
+
+def exhausted_reflow_is_current(
+    output_dir: Path,
+    filename: str,
+    review: Mapping[str, Any],
+    recorded_reflow: Any,
+) -> bool:
+    """Verify the advisory against the persisted round without advancing it."""
+    from .review_escalation import escalation_for
+
+    if (
+        review.get("contract_valid") is not True
+        or review.get("status") != "issues"
+        or not review.get("sidecar_sha256")
+        or not isinstance(recorded_reflow, Mapping)
+        or recorded_reflow.get("advisory_exhausted") is not True
+    ):
+        return False
+    entry = escalation_for(output_dir, task=_REFLOW_TASK, file=filename, kind=_REFLOW_KIND)
+    if (
+        entry is None or not entry.is_human_required
+        or entry.retry_count <= MAX_REFLOW_ROUNDS
+        or (entry.task, entry.file, entry.kind) != (_REFLOW_TASK, filename, _REFLOW_KIND)
+    ):
+        return False
+    expected = _reflow_signals(filename, **review_reflow_inputs(filename, review))
+    return (
+        entry.last_seen_hash == expected["evidence_hash"]
+        and entry.detail == expected["detail"]
+        and all(recorded_reflow.get(key) == value for key, value in _reflow_projection(entry).items())
+    )
 
 
 def load_reflow_state(output_dir: Path) -> dict[str, Any]:
@@ -494,6 +537,7 @@ def validate_prepared_file_review(
     source_text: str,
     target_text: str,
     required: bool,
+    config: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Load and verify the prepared manifest contract for one polish file."""
     manifest_path = Path(output_dir) / "polish_subagent_manifest.json"
@@ -571,7 +615,7 @@ def validate_prepared_file_review(
         result["contract_valid"] = False
     elif result.get("contract_valid") is True and result.get("status") == "issues":
         resolved_ids = _upstream_resolved_issue_task_ids(
-            root, filename, result.get("issues", [])
+            root, filename, result.get("issues", []), config=config,
         )
         if resolved_ids:
             result["valid"] = True
@@ -586,10 +630,10 @@ def validate_prepared_file_review(
 __all__ = [
     "MAX_REFLOW_ROUNDS", "REFLOW_FILENAME", "REFLOW_SCHEMA_VERSION",
     "SCHEMA_VERSION", "SIDECAR_DIRECTORY", "build_semantic_review_contract",
-    "clear_reflow_round", "escalated_reflow_files",
+    "clear_reflow_round", "escalated_reflow_files", "exhausted_reflow_is_current",
     "footnote_identities", "load_reflow_state", "normalize_excerpt_text",
     "polish_issue_task_id", "record_reflow_round", "reset_reflow_round",
-    "semantic_context_sha256", "sha256_text",
+    "review_reflow_inputs", "semantic_context_sha256", "sha256_text",
     "validate_semantic_review_sidecar",
     "validate_prepared_file_review",
 ]

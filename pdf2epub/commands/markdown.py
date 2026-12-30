@@ -576,6 +576,7 @@ def _validate_pdf_markdown_task_impl(args, task: str, *, context=None):
                 getattr(args, "allow_review_warnings", False)
             ),
             dynamic_terminology_config=config if task == "translate" else None,
+            config=config,
             require_footnote_semantic_review=(task == "polish" and footnote_validation_enabled),
             pre_persist_hook=(
                 lambda candidate_report: _apply_local_toc_heading_binding(
