@@ -1,4 +1,5 @@
 from pdf2epub.special_role_audit import (
+    _canonicalize_bibliography_dates_and_issues,
     _index_entry_groups,
     validate_special_role_markers,
 )
@@ -204,6 +205,20 @@ def test_bibliography_accepts_natural_chinese_dates_and_issues_and_rejects_misma
         "《普罗米修斯》，1952年第6期，第10页\n",
         "bibliography",
     )
+
+
+def test_bibliography_recognizes_french_ordinals_without_rewriting_identifiers():
+    for source, target in (
+        ("Le marxisme du 20e siècle", "《20世纪的马克思主义》"),
+        ("19ème édition", "第19版"),
+        ("1er volume", "第1卷"),
+        ("20th century", "20世纪"),
+    ):
+        assert not validate_special_role_markers(source, target, "bibliography")
+    identifiers = "1e5 2e-3 3E+8 0x20e A20e X-20e v1.20e 20e_B 20e-XL 1erCode"
+    assert _canonicalize_bibliography_dates_and_issues(identifiers) == identifiers
+    assert validate_special_role_markers("20e siècle", "21世纪", "bibliography")
+    assert validate_special_role_markers("20e siècle", "20世纪第2卷", "bibliography")
 
 
 def test_long_bibliography_mismatch_reports_source_and_target_line_numbers():

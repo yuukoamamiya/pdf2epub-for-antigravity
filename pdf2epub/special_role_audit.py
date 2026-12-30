@@ -51,6 +51,10 @@ _WESTERN_DECADE_RE = re.compile(rf"\b({_YEAR_4})s\b", re.IGNORECASE)
 _CJK_CENTURY_DECADE_RE = re.compile(r"(1[789]|20)\s*世纪\s*(\d)0\s*年代")
 _CJK_YEAR_DECADE_RE = re.compile(rf"({_YEAR_4})\s*年代")
 _ORDINAL_NUMBER_RE = re.compile(r"\b(\d{1,3})(?:st|nd|rd|th)\b", re.IGNORECASE)
+# A bare French "e" can also introduce an exponent or belong to a model number.
+_FRENCH_ORDINAL_RE = re.compile(
+    r"(?<![\w./+-])(\d{1,3})(?:ème|(?<=\b1)er|e)\b(?![+−/-]|\.\w)"
+)
 
 
 def _parse_month(token: str) -> int | None:
@@ -116,6 +120,7 @@ def _canonicalize_bibliography_dates_and_issues(text: str) -> str:
     updated = _CJK_CENTURY_DECADE_RE.sub(lambda m: f"{int(m.group(1)) - 1}{m.group(2)}0", updated)
     updated = _CJK_YEAR_DECADE_RE.sub(r"\1", updated)
     updated = _ORDINAL_NUMBER_RE.sub(r"\1", updated)
+    updated = _FRENCH_ORDINAL_RE.sub(r"\1", updated)
     return updated
 
 
