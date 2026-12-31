@@ -10,7 +10,12 @@ from pdf2epub.refine.footnote_apply import apply_footnote_normalization
 from pdf2epub.refine.footnote_handoff import prepare_footnote_subagent
 from pdf2epub.refine.footnote_status import footnote_normalization_status
 from pdf2epub.refine.footnote_validation import validate_footnote_decisions
-from pdf2epub.refine.footnote_result_review import validate_applied_result_audit_reviews
+from pdf2epub.refine.footnote_result_review import (
+    resolve_audit_target_dir,
+    validate_applied_result_audit_reviews,
+    validate_result_audit_reviews,
+)
+from pdf2epub.refine.footnote_versions import VERSION_DIR, _version_id, capture_last_good
 from pdf2epub.workflow_contracts import sha256_file
 from pdf2epub.refine.footnote_source import markdown_inventory
 
@@ -440,3 +445,159 @@ def test_mid_apply_evidence_change_cannot_commit_success_receipt(
     )
     assert receipt["valid"] is False
     assert footnote_normalization_status(tmp_path)["current"] is False
+
+
+def test_result_audit_reviews_allow_previous_validated_version_snapshot_only_when_opted_in(tmp_path):
+    _, _, tasks = _prepare_review_case(tmp_path)
+    task = dict(next(item for item in tasks if isinstance(item.get("source_address"), dict)))
+    task["evidence_origin"] = "normalized_target"
+    task["code"] = "possible_body_note_boundary_contamination"
+    task["file"] = "chapter_1.md"
+
+    norm_dir = tmp_path / "footnote_normalized"
+    norm_dir.mkdir(exist_ok=True)
+    target_path = norm_dir / "chapter_1.md"
+    old_text = "Old normalized text before reflow.\n"
+    new_text = "Updated normalized text after reflow.\n"
+    target_path.write_text(old_text, encoding="utf-8")
+    old_sha = sha256_file(target_path)
+    task["evidence_target_sha256"] = old_sha
+
+    (tmp_path / "footnote_normalization.json").write_text(json.dumps({
+        "valid": True, "status": "validated", "target_sha256": {target_path.name: old_sha},
+    }), encoding="utf-8")
+    prev_id = capture_last_good(tmp_path)
+    assert prev_id
+    prev_dir = tmp_path / VERSION_DIR / prev_id
+    target_path.write_text(new_text, encoding="utf-8")
+    (tmp_path / "footnote_normalization.json").write_text(
+        json.dumps({"valid": True, "status": "validated", "previous_version_id": prev_id}),
+        encoding="utf-8",
+    )
+    review = {
+        "task_id": task["task_id"],
+        "evidence_sha256": task["evidence_sha256"],
+        "outcome": "legitimate_non_footnote",
+        "reason": "Verified visually against the page image.",
+        "evidence_pages": list(task["pages"]),
+    }
+
+    # Default stays strict (rejected when active normalized target changed)
+    _, default_errors = validate_result_audit_reviews(tmp_path, [task], [review])
+    assert any("normalized target changed" in err for err in default_errors)
+
+    # Opt-in accepts the validated previous_version_id snapshot
+    ok_reviews, ok_errors = validate_result_audit_reviews(
+        tmp_path, [task], [review], allow_previous_version=True
+    )
+    assert ok_errors == []
+    assert ok_reviews == [review]
+    h_reviews, h_tasks, h_errors = validate_applied_result_audit_reviews(
+        tmp_path, [review], [task], current_tasks=[task], allow_previous_version=True
+    )
+    assert h_errors == []
+    assert h_reviews == [review]
+    assert h_tasks == [task]
+
+    # Without a validated previous receipt, opt-in still rejects
+    (prev_dir / "receipt.json").write_text(
+        json.dumps({"valid": False, "status": "failed"}), encoding="utf-8"
+    )
+    _, bad_errors = validate_result_audit_reviews(
+        tmp_path, [task], [review], allow_previous_version=True
+    )
+    assert any("normalized target changed" in err for err in bad_errors)
+
+
+def _apply_reflow(root, report, task, round_number):
+    target = root / "footnote_normalized" / "chapter_1.md"
+    original = sha256_file(target)
+    previous = capture_last_good(root)
+    assert previous
+    task.update(evidence_origin="normalized_target", file=target.name,
+                evidence_target_sha256=original, code="possible_body_note_boundary_contamination")
+    audit = report["result_audit"]
+    audit["findings"] = [row for row in audit["findings"] if row["task_id"] != task["task_id"]]
+    audit["reviewed_candidate_tasks"] = [task]
+    decisions = json.loads((root / "footnote_decisions.json").read_text(encoding="utf-8"))
+    audit["applied_result_audit_review_tasks"] = [task]
+    audit["applied_result_audit_reviews"] = [
+        review for review in decisions["result_audit_reviews"] if review["task_id"] == task["task_id"]
+    ]
+    (root / "footnote_candidates.json").write_text(json.dumps(report), encoding="utf-8")
+    source = root / "ocr_markdown" / target.name
+    source.write_text(f"Reflow round {round_number}.\n\n" + source.read_text(encoding="utf-8"), encoding="utf-8")
+    validation = validate_footnote_decisions(root)
+    assert validation["valid"], validation["errors"]
+    applied = apply_footnote_normalization(root)
+    assert applied["valid"], applied.get("errors")
+    assert sha256_file(target) != original
+    status = footnote_normalization_status(root)
+    assert status["current"] is True, status["failures"]
+    saved = json.loads((root / "footnote_result_audit.json").read_text(encoding="utf-8"))
+    snapshot = next(row for row in saved["reviewed_candidate_tasks"] if row.get("task_id") == task["task_id"])
+    assert snapshot["evidence_target_sha256"] == original
+    for field in ("applied_result_audit_review_tasks", "applied_result_audit_reviews"):
+        assert all(row.get("task_id") != task["task_id"] for row in saved[field])
+    version = root / VERSION_DIR / previous
+    assert _version_id(json.loads((version / "receipt.json").read_text(encoding="utf-8"))) == previous
+    return version
+
+
+@pytest.mark.parametrize("tamper", ["active", "snapshot", "receipt"])
+def test_reflow_status_checks_original_target_and_live_output(tmp_path, tamper):
+    _, report, tasks = _validate_ready_case(tmp_path)
+    assert apply_footnote_normalization(tmp_path)["valid"]
+    task = next(item for item in tasks if isinstance(item.get("source_address"), dict))
+    version = _apply_reflow(tmp_path, report, task, 1)
+    if tamper == "receipt":
+        path = version / "receipt.json"
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        receipt["moved_count"] += 1  # Still validated, with unchanged target hashes.
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+    else:
+        directory = version / "files" if tamper == "snapshot" else tmp_path / "footnote_normalized"
+        (directory / task["file"]).write_text("Tampered.\n", encoding="utf-8")
+    status = footnote_normalization_status(tmp_path)
+    assert status["current"] is False
+    expected = "normalized_output_changed" if tamper == "active" else "result_audit_review_stale"
+    assert expected in {error["code"] for error in status["failures"]}
+
+
+def test_two_reflows_preserve_verified_ancestry(tmp_path):
+    _, report, tasks = _validate_ready_case(tmp_path)
+    assert apply_footnote_normalization(tmp_path)["valid"]
+    task = next(item for item in tasks if isinstance(item.get("source_address"), dict))
+    first = _apply_reflow(tmp_path, report, task, 1)
+    hashes = markdown_inventory(first / "files")
+    second = _apply_reflow(tmp_path, report, task, 2)
+    active = tmp_path / "footnote_normalized"
+    assert resolve_audit_target_dir(tmp_path, hashes) == active
+    assert resolve_audit_target_dir(tmp_path, hashes, allow_previous_version=True) == first / "files"
+    assert resolve_audit_target_dir(
+        tmp_path, {"other.md": "x"}, file_name=task["file"],
+        expected_file_sha256=hashes[task["file"]], allow_previous_version=True,
+    ) == active
+    path = second / "receipt.json"
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    assert receipt["previous_version_id"] == first.name
+    receipt["previous_version_id"] = second.name
+    path.write_text(json.dumps(receipt), encoding="utf-8")
+    assert resolve_audit_target_dir(tmp_path, hashes, allow_previous_version=True) == active
+    assert footnote_normalization_status(tmp_path)["current"] is False
+
+
+def test_reprepare_retires_old_target_review_after_reflow(tmp_path):
+    _, report, tasks = _validate_ready_case(tmp_path)
+    assert apply_footnote_normalization(tmp_path)["valid"]
+    task = next(item for item in tasks if isinstance(item.get("source_address"), dict))
+    decisions_path = tmp_path / "footnote_decisions.json"
+    decisions = json.loads(decisions_path.read_text(encoding="utf-8"))
+    review = next(row for row in decisions["result_audit_reviews"] if row["task_id"] == task["task_id"])
+    # This baseline-only task is not regenerated from the raw sidecar.
+    task["task_id"] = review["task_id"] = "prior-target-only"
+    decisions_path.write_text(json.dumps(decisions), encoding="utf-8")
+    _apply_reflow(tmp_path, report, task, 1)
+    prepare_footnote_subagent(tmp_path, book_title="Freshness Review")
+    saved = json.loads(decisions_path.read_text(encoding="utf-8"))
+    assert task["task_id"] not in {row["task_id"] for row in saved["result_audit_reviews"]}

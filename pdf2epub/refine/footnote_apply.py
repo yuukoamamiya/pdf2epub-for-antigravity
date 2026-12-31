@@ -183,6 +183,13 @@ def _expected_notes(
     ]
     return expected_notes
 
+def _audit_target_current(task: Mapping[str, Any], target_hashes: Mapping[str, Any]) -> bool:
+    if task.get("evidence_origin") != "normalized_target":
+        return True
+    expected = task.get("evidence_target_sha256")
+    return bool(expected) and target_hashes.get(str(task.get("file") or "")) == expected
+
+
 def _merge_reviewed_audit_tasks(
     prepared_audit: Mapping[str, Any],
     validation: Mapping[str, Any],
@@ -227,16 +234,9 @@ def _merge_reviewed_audit_tasks(
     current_exception_reviews: list[dict[str, Any]] = []
     for review in reviewed_audit_tasks:
         review_task = review_task_by_id.get(str(review.get("task_id") or ""))
-        target_unchanged = (
-            review_task is None
-            or review_task.get("evidence_origin") != "normalized_target"
-            or str(review_task.get("evidence_target_sha256") or "")
-            == str(target_hashes.get(str(review_task.get("file") or "")) or "")
-        )
-        if target_unchanged:
+        if review_task is not None and _audit_target_current(review_task, target_hashes):
             current_exception_reviews.append(review)
-    reviewed_audit_tasks = current_exception_reviews
-    return reviewed_audit_tasks, review_task_by_id
+    return current_exception_reviews, review_task_by_id
 
 def _bind_admitted_candidates(
     result_audit: dict[str, Any],
@@ -280,7 +280,9 @@ def _bind_admitted_candidates(
                     "evidence_sha256": str(task.get("evidence_sha256") or ""),
                     "detail": "The reviewed note candidate was not found in the applied edit plan; it must remain unresolved.",
                 })
-    prior_reviewed_tasks = prepared_audit.get("reviewed_candidate_tasks", []) if isinstance(prepared_audit, Mapping) else []
+    prior_reviewed_tasks = prepared_audit.get("reviewed_candidate_tasks", [])
+    if not isinstance(prior_reviewed_tasks, list):
+        prior_reviewed_tasks = []
     newly_admitted = [
         {
             **dict(task),
@@ -379,10 +381,18 @@ def _bind_admitted_candidates(
         task = task_by_address.get((page, source, block), {})
         item.setdefault("task_id", str(task.get("task_id") or ""))
         item.setdefault("file", str(task.get("file") or ""))
-    result_audit["reviewed_candidate_tasks"] = [
-        *(prior_reviewed_tasks if isinstance(prior_reviewed_tasks, list) else []),
-        *newly_admitted,
-    ]
+    # These are task snapshots, not reusable exceptions. On the next prepare,
+    # _reconcile_reviewed_candidate_tasks needs the old target hash and ID to
+    # retire the corresponding decision. Status reads the pre-apply candidates.
+    snapshots = {
+        str(task["task_id"]): task
+        for task in [*prior_reviewed_tasks, *newly_admitted]
+        if isinstance(task, Mapping) and task.get("task_id") and not task.get("preserved_candidate_only")
+    }
+    for task_id, task in review_task_by_id.items():
+        if not _audit_target_current(task, result_audit["target_sha256"]):
+            snapshots.setdefault(task_id, task)
+    result_audit["reviewed_candidate_tasks"] = list(snapshots.values())
     result_audit["admitted_candidates"] = newly_admitted
     result_audit["applied_result_audit_reviews"] = list(reviewed_audit_tasks) if isinstance(reviewed_audit_tasks, list) else []
     result_audit["applied_result_audit_review_tasks"] = [

@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,54 @@ from ..footnote_markdown import collect_footnote_definition_blocks
 from ..workflow_contracts import sha256_file
 from .footnote_result_audit import _sha, _visible
 from .footnote_source import markdown_inventory
-from .footnote_versions import _is_link, _safe_workspace_path
+from .footnote_versions import VERSION_DIR, _is_link, _read, _safe_workspace_path, _version_id
+
+
+def _previous_targets(root: Path) -> Iterator[tuple[Path, Mapping[str, str]]]:
+    """Walk only validated, content-bound snapshots in the active lineage."""
+    path = _safe_workspace_path(root, "footnote_normalization.json")
+    if path is None:
+        return
+    receipt = _read(path)
+    if receipt.get("valid") is not True or receipt.get("status") != "validated":
+        return
+    current = _version_id(receipt)
+    if receipt.get("version_id", current) != current:
+        return
+    seen = {current}
+    for _ in range(16):
+        vid = receipt.get("previous_version_id")
+        if not isinstance(vid, str) or not re.fullmatch(r"[0-9a-f]{64}", vid) or vid in seen:
+            return
+        seen.add(vid)
+        path = _safe_workspace_path(root, f"{VERSION_DIR}/{vid}/receipt.json")
+        if path is None:
+            return
+        receipt = _read(path)
+        hashes = receipt.get("target_sha256")
+        if (
+            receipt.get("valid") is not True
+            or receipt.get("status") != "validated"
+            or receipt.get("version_id", vid) != vid
+            or _version_id(receipt) != vid
+            or not isinstance(hashes, Mapping)
+        ):
+            return
+        # Link fields are intentionally excluded from _version_id. Reject
+        # malformed parents and back edges even on a matching snapshot.
+        parent = receipt.get("previous_version_id")
+        if parent is not None and (
+            not isinstance(parent, str) or not re.fullmatch(r"[0-9a-f]{64}", parent) or parent in seen
+        ):
+            return
+        files = path.parent / "files"
+        if (
+            not files.is_dir() or _is_link(files)
+            or any(_is_link(file) for file in files.glob("*.md"))
+            or markdown_inventory(files) != hashes
+        ):
+            return
+        yield files, hashes
 
 
 def resolve_audit_target_dir(
@@ -21,8 +68,9 @@ def resolve_audit_target_dir(
     *,
     file_name: str | None = None,
     expected_file_sha256: str | None = None,
+    allow_previous_version: bool = False,
 ) -> Path:
-    """Resolve the active or preserved-attempt normalized directory matching expected hashes."""
+    """Resolve live or attempt evidence, optionally including validated ancestors."""
     root = Path(output_dir).resolve()
     default_dir = root / "footnote_normalized"
 
@@ -66,6 +114,16 @@ def resolve_audit_target_dir(
             attempt_target = attempt_dir / "footnote_normalized"
             if _matches(attempt_target):
                 return attempt_target
+    if allow_previous_version and (expected_target_sha256 is not None or (file_name and expected_file_sha256)):
+        try:
+            for files, hashes in _previous_targets(root):
+                if expected_target_sha256 is not None and hashes != expected_target_sha256:
+                    continue
+                if file_name and (not expected_file_sha256 or hashes.get(file_name) != expected_file_sha256):
+                    continue
+                return files
+        except (OSError, ValueError, TypeError):
+            pass  # Broken history cannot substitute for the active target.
     return default_dir
 
 
@@ -264,6 +322,8 @@ def _validate_review_normalized_target(
     task_id: str,
     task: Mapping[str, Any],
     source_address: Any,
+    *,
+    allow_previous_version: bool = False,
 ) -> str | None:
     if task.get("evidence_origin") != "normalized_target":
         return None
@@ -272,6 +332,7 @@ def _validate_review_normalized_target(
         root,
         file_name=name,
         expected_file_sha256=str(task.get("evidence_target_sha256") or "") or None,
+        allow_previous_version=allow_previous_version,
     )
     target_path = target_root / name
     if not name or Path(name).name != name or not target_path.is_file() or sha256_file(target_path) != task.get("evidence_target_sha256"):
@@ -384,6 +445,8 @@ def _validate_single_result_audit_review(
     task_index: Mapping[str, Mapping[str, Any]],
     seen: set[str],
     decision_addresses: Mapping[tuple[int, str, int], Mapping[str, Any]],
+    *,
+    allow_previous_version: bool = False,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     if not isinstance(review, Mapping):
         return None, ["each result audit review must be an object"]
@@ -400,7 +463,9 @@ def _validate_single_result_audit_review(
         return None, [source_error]
 
     source_address = task.get("source_address")
-    target_error = _validate_review_normalized_target(root, task_id, task, source_address)
+    target_error = _validate_review_normalized_target(
+        root, task_id, task, source_address, allow_previous_version=allow_previous_version
+    )
     if target_error:
         return None, [target_error]
 
@@ -485,6 +550,7 @@ def validate_result_audit_reviews(
     raw_reviews: Any,
     *,
     ordinary_decisions: Sequence[Mapping[str, Any]] = (),
+    allow_previous_version: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Validate visual review results against exact prepared task evidence."""
     root = Path(output_dir)
@@ -510,7 +576,12 @@ def validate_result_audit_reviews(
     normalized: list[dict[str, Any]] = []
     for review in raw_reviews:
         record, item_errors = _validate_single_result_audit_review(
-            root, review, task_index, seen, decision_addresses
+            root,
+            review,
+            task_index,
+            seen,
+            decision_addresses,
+            allow_previous_version=allow_previous_version,
         )
         if item_errors:
             errors.extend(item_errors)
@@ -528,6 +599,7 @@ def validate_applied_result_audit_reviews(
     *,
     current_tasks: Sequence[Mapping[str, Any]] = (),
     ordinary_decisions: Sequence[Mapping[str, Any]] = (),
+    allow_previous_version: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
     """Revalidate carried exceptions against their original and current evidence."""
     if raw_reviews in (None, []) and raw_tasks in (None, []):
@@ -563,7 +635,11 @@ def validate_applied_result_audit_reviews(
         if review.get("outcome") not in {"legitimate_non_footnote", "truncated_source_exception", "confirmed_footnote"}:
             continue
         original_result, original_errors = validate_result_audit_reviews(
-            output_dir, [original], [review], ordinary_decisions=ordinary_decisions
+            output_dir,
+            [original],
+            [review],
+            ordinary_decisions=ordinary_decisions,
+            allow_previous_version=allow_previous_version,
         )
         if original_errors or not original_result:
             errors.extend(original_errors or [f"applied result audit review {task_id} is stale"])
@@ -571,7 +647,11 @@ def validate_applied_result_audit_reviews(
         current = current_index.get(task_id)
         snapshot = {**original, **current} if current is not None else original
         current_result, current_errors = validate_result_audit_reviews(
-            output_dir, [snapshot], [review], ordinary_decisions=ordinary_decisions
+            output_dir,
+            [snapshot],
+            [review],
+            ordinary_decisions=ordinary_decisions,
+            allow_previous_version=allow_previous_version,
         )
         if current_errors or not current_result:
             errors.extend(current_errors or [f"applied result audit review {task_id} is stale"])

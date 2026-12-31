@@ -106,6 +106,7 @@ def _check_audit_and_evidence_freshness(
         current_audit_tasks,
         validation.get("result_audit_reviews", []),
         ordinary_decisions=validation.get("decisions", []),
+        allow_previous_version=True,
     )
     if audit_errors or audit_reviews != validation.get("result_audit_reviews", []):
         fail(
@@ -119,6 +120,7 @@ def _check_audit_and_evidence_freshness(
         prepared_audit.get("applied_result_audit_review_tasks"),
         current_tasks=current_audit_tasks,
         ordinary_decisions=validation.get("decisions", []),
+        allow_previous_version=True,
     )
     if history_errors or history_reviews != prepared_audit.get("applied_result_audit_reviews", []):
         fail(

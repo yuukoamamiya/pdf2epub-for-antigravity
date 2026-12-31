@@ -67,7 +67,7 @@ def _safe_workspace_path(output_dir: Path, relative: str) -> Path | None:
     return candidate
 
 
-def capture_last_good(output_dir: Path) -> str | None:
+def capture_last_good(output_dir: Path, *, previous_version: str | None = None) -> str | None:
     """Snapshot a receipt-bound normalized tree; return its stable version id."""
     output_dir = Path(output_dir)
     receipt_path = output_dir / "footnote_normalization.json"
@@ -100,6 +100,11 @@ def capture_last_good(output_dir: Path) -> str | None:
                 dest = staging / "files" / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(target / name, dest)
+            # publish_success links the live receipt after capture. Store the
+            # same parent in the immutable snapshot before publishing it.
+            if previous_version and previous_version != version_id:
+                receipt["previous_version_id"] = previous_version
+                receipt["version_id"] = version_id
             atomic_write_json(staging / "receipt.json", receipt)
             staging.replace(directory)
         return version_id
@@ -298,7 +303,7 @@ def _exact_block_edit(text: str, old: str, new: str) -> tuple[str, str]:
 def publish_success(output_dir: Path, previous_version: str | None) -> str | None:
     """Snapshot a newly successful apply and append a source-bound delta journal."""
     output_dir = Path(output_dir)
-    current = capture_last_good(output_dir)
+    current = capture_last_good(output_dir, previous_version=previous_version)
     if not current:
         return None
     if not previous_version or previous_version == current:
