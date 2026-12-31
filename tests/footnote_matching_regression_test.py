@@ -242,3 +242,111 @@ def test_cross_part_polish_semantic_issue_binds_owner_source_file_sha256(tmp_pat
     }])
     assert errs == []
     assert len(reviews) == 1
+
+
+@pytest.mark.parametrize("corrected_name", ["ALT2", "ALTX"], ids=["delete", "replace"])
+def test_corrected_block_text_snaps_cross_paragraph_duplicate(tmp_path, corrected_name):
+    import json
+    from pdf2epub.workflow_contracts import sha256_file
+
+    pages_dir = tmp_path / "pages"
+    cor_dir = tmp_path / "ocr_corrected_pages" / "validated"
+    pages_dir.mkdir(parents=True)
+    cor_dir.mkdir(parents=True)
+    raw_page = (
+        "Body prose ending with note.[^111]\n\n"
+        "[^110]: On this topic, see Bonvecchio 2012.\n\n"
+        "[^111]: ALT2. A14-O2.O3, p. 42.\n\n"
+        "[^111]: AL12. A14-02.03, p. 42. \n\n"
+        "[^112]: A first version of the final plan. I que from ALT2. A14-01.07, p. 2: IVE PARTIE: ABREGE\n"
+    )
+    cor_page = (
+        "Body prose ending with note.[^111]\n\n"
+        "[^110]: On this topic, see Bonvecchio 2012.\n\n"
+        f"[^111]: {corrected_name}. A14-02.03, p. 42.\n\n"
+        "[^112]: A first version of the final plan. I quote from ALT2. A14-01.07, p. 2: IVe PARTIE: ABREGE\n"
+    )
+    raw_file = pages_dir / "page_192.md"
+    cor_file = cor_dir / "page_192.md"
+    raw_file.write_text(raw_page, encoding="utf-8")
+    cor_file.write_text(cor_page, encoding="utf-8")
+    (tmp_path / "ocr-correct_validation.json").write_text(json.dumps({
+        "all_passed": True,
+        "source_sha256": {"page_192.md": sha256_file(raw_file)},
+        "target_sha256": {"page_192.md": sha256_file(cor_file)},
+    }), encoding="utf-8")
+
+    b6_variants = block_text_variants(tmp_path, 192, {"html": "<p>111 ALT2. A14-O2.O3, p. 42.</p>"})
+    b7_variants = block_text_variants(tmp_path, 192, {
+        "html": "<p>111 AL12. A14-02.03, p. 42. 112 A first version of the final plan. I que from ALT2. A14-01.07, p. 2: IVE PARTIE: ABREGE</p>"
+    })
+    assert f"111 {corrected_name}. A14-02.03, p. 42." in b6_variants
+    assert "111 ALT2. A14-" not in b6_variants
+    expected_b7 = "112 A first version of the final plan. I quote from ALT2. A14-01.07, p. 2: IVe PARTIE: ABREGE"
+    assert expected_b7 in b7_variants
+    assert all("02.03, p. 42." not in v or "AL12" in v for v in b7_variants)
+
+
+def test_locate_block_skips_raw_variant_missing_required_segment():
+    source = "Intro sentence.\n\n[^26]: Ibid.\n\nNext page paragraph."
+    variants = [
+        "Intro sentence.",
+        "Intro sentence. 26 Ibid.",
+    ]
+    records = [{"name": "ch.md", "start_page": 25, "end_page": 26}]
+    record, (start, end) = _locate_block(
+        {"ch.md": source},
+        records,
+        25,
+        variants,
+        required_segment="[^26]: Ibid.",
+    )
+    assert record["name"] == "ch.md"
+    assert source[start:end] == "Intro sentence.\n\n[^26]: Ibid."
+
+
+@pytest.mark.parametrize("join", ["", "and "], ids=["delete", "replace"])
+def test_corrected_block_keeps_both_sides_of_legitimate_merge(tmp_path, join):
+    import json
+    from pdf2epub.refine.footnote_matching import _corrected_block_text
+    from pdf2epub.workflow_contracts import sha256_file
+
+    raw = tmp_path / "pages" / "page_001.md"
+    corrected = tmp_path / "ocr_corrected_pages" / "validated" / raw.name
+    raw.parent.mkdir()
+    corrected.parent.mkdir(parents=True)
+    raw.write_text("First part zzz\n \nyyy second part.\n\nOther.", encoding="utf-8")
+    corrected.write_text(f"First part {join}second part.\n\nOther.", encoding="utf-8")
+    (tmp_path / "ocr-correct_validation.json").write_text(json.dumps({
+        "all_passed": True,
+        "source_sha256": {raw.name: sha256_file(raw)},
+        "target_sha256": {raw.name: sha256_file(corrected)},
+    }), encoding="utf-8")
+    assert _corrected_block_text(tmp_path, 1, "First part zzz") == f"First part {join}".strip()
+    assert _corrected_block_text(tmp_path, 1, "yyy second part. Other.") == "second part. Other."
+    assert _corrected_block_text(tmp_path, 1, "First part zzz yyy second part.") == f"First part {join}second part."
+
+
+def test_segment_container_excludes_claimed_edits_and_does_not_break_ties(tmp_path):
+    block = "A repeated lengthy note container."
+    text = block + "\n\n" + block
+    records = [{"name": "ch.md", "start_page": 1, "end_page": 1}]
+    (tmp_path / "page_001.md").write_text(block, encoding="utf-8")
+    with pytest.raises(ValueError, match="multiple source spans"):
+        _locate_block({"ch.md": text}, records, 1, [block], pages_dir=tmp_path, required_segment="lengthy note")
+    span = _locate_block(
+        {"ch.md": text}, records, 1, [block], required_segment="lengthy note",
+        allow_segment_container=True, claimed_spans={("ch.md", text.index("note"), text.index("note") + 4)},
+    )[1]
+    assert span == (len(block) + 2, len(text))
+
+
+def test_longer_corrected_variant_can_identify_one_of_two_raw_matches():
+    block = "25. Initial note."
+    tail = "26 Ibid."
+    source = f"{block}\n\n{block}\n\n{tail}"
+    records = [{"name": "ch.md", "start_page": 1, "end_page": 1}]
+    _, span = _locate_block(
+        {"ch.md": source}, records, 1, [block, f"{block} {tail}"], required_segment=block,
+    )
+    assert span == (len(block) + 2, len(source))

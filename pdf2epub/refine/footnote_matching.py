@@ -10,6 +10,7 @@ import html
 import json
 import re
 import string
+from bisect import bisect_left
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
@@ -498,6 +499,56 @@ def _map_signature_boundary(
     return target_length
 
 
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
+
+
+def _align_paragraph_boundary(
+    index: int,
+    mapped: int,
+    *,
+    end: bool,
+    opcodes: list[tuple[str, int, int, int, int]],
+    raw: str,
+    raw_map: list[int],
+    corrected: str,
+    corrected_map: list[int],
+) -> int:
+    """Keep a corrected duplicate with its first block, without swallowing a merge."""
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag not in {"delete", "replace"} or not (0 <= i1 < index < i2 <= len(raw_map)):
+            continue
+        # Only snap an actual paragraph edge, not an interior block boundary
+        # which happens to lie inside the same edit.
+        for gap in _PARAGRAPH_BREAK.finditer(raw, raw_map[i1], raw_map[i2 - 1] + 1):
+            edge = bisect_left(raw_map, gap.start() if end else gap.end())
+            if edge != index:
+                continue
+            # A replacement can retain the break, in which case the two
+            # blocks must end/start on opposite sides of that same break.
+            for split in _PARAGRAPH_BREAK.finditer(corrected):
+                left = bisect_left(corrected_map, split.start())
+                right = bisect_left(corrected_map, split.end())
+                if j1 <= left and right <= j2:
+                    return left if end else right
+            before = _PARAGRAPH_BREAK.split(raw[:gap.start()])[-1].split()
+            after = _PARAGRAPH_BREAK.split(raw[gap.end():], maxsplit=1)[0].split()
+            # A repeated note label or matching first and last words distinguish
+            # a duplicate from two distinct paragraphs joined by correction.
+            duplicate = before and after and before[0] == after[0] and (
+                re.fullmatch(r"\[\^[^\]]+\]:|\d+[.)]?", before[0]) or before[-1] == after[-1]
+            )
+            if not duplicate:
+                # A genuine join has one shared cut. Assign replacement text
+                # once, leaving the surviving suffix in the second block.
+                return j2
+            for split in _PARAGRAPH_BREAK.finditer(corrected):
+                left = bisect_left(corrected_map, split.start())
+                if left >= j2:
+                    return left if end else bisect_left(corrected_map, split.end())
+            return len(corrected_map)
+    return mapped
+
+
 def _corrected_block_text(
     output_dir: Path,
     page: int,
@@ -531,22 +582,29 @@ def _corrected_block_text(
     matches = signature_matches(raw_page, block_text)
     if not block_signature or len(matches) != 1:
         return None
-    corrected_signature, _ = signature_with_map(corrected_page)
+    raw_signature, raw_map = signature_with_map(raw_page)
+    corrected_signature, corrected_map = signature_with_map(corrected_page)
     if not corrected_signature:
         return None
     opcodes = SequenceMatcher(
         None,
-        signature_with_map(raw_page)[0],
+        raw_signature,
         corrected_signature,
         autojunk=False,
     ).get_opcodes()
     start, stop = matches[0]
-    mapped_start = _map_signature_boundary(
-        opcodes, start, end=False, target_length=len(corrected_signature)
-    )
-    mapped_stop = _map_signature_boundary(
-        opcodes, stop, end=True, target_length=len(corrected_signature)
-    )
+
+    def boundary(index: int, *, end: bool) -> int:
+        mapped = _map_signature_boundary(
+            opcodes, index, end=end, target_length=len(corrected_signature)
+        )
+        return _align_paragraph_boundary(
+            index, mapped, end=end, opcodes=opcodes, raw=raw_page, raw_map=raw_map,
+            corrected=corrected_page, corrected_map=corrected_map,
+        )
+
+    mapped_start = boundary(start, end=False)
+    mapped_stop = boundary(stop, end=True)
     if not 0 <= mapped_start < mapped_stop <= len(corrected_signature):
         return None
     return corrected_signature[mapped_start:mapped_stop].strip()
