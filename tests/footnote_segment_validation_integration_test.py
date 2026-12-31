@@ -280,3 +280,68 @@ def test_mixed_inline_html_block_segments_validate_and_apply(tmp_path, monkeypat
     assert "*Phänomenologie*[^25]" in normalized
     assert "[^24]: Vgl. beispielsweise I 97<sub>3</sub>/117: Das Ganze der Einheit bleibt gesetzt." in normalized
     assert "[^25]: Auf diese Beziehung komme ich später zurück." in normalized
+
+
+def test_corrected_tail_and_original_note_share_block_with_cross_page_continuation(tmp_path, monkeypatch):
+    from pdf2epub.workflow_contracts import sha256_file
+
+    helper = runpy.run_path(str(Path(__file__).with_name("footnote_result_recovery_test.py")))
+    helper["_write_recovery_book"](tmp_path, monkeypatch)
+    source = tmp_path / "ocr_markdown" / "chapter_1.md"
+    progress_path = source.parent / "tree_progress.json"
+    progress = json.loads(progress_path.read_text(encoding="utf-8"))
+    progress["units"][0]["page_range"] = [1, 2]
+    progress_path.write_text(json.dumps(progress), encoding="utf-8")
+
+    first_note = "25. First definition ends here."
+    body = "Body between the notes remains intact."
+    restored = "[^26]: Ibid."
+    continuation = "See also the discussion on the next page."
+    last_body = "Final body paragraph stays in the chapter."
+    raw = f"{first_note} {body}"
+    corrected = f"{raw}\n\n{restored}"
+    source.write_text(
+        "Two references <sup>25</sup> and <sup>26</sup>.\n\n"
+        f"{corrected}\n\n{last_body}\n\n{continuation}\n", encoding="utf-8",
+    )
+    pages = tmp_path / "pages"
+    validated = tmp_path / "ocr_corrected_pages" / "validated"
+    validated.mkdir(parents=True)
+    for page, block in [(1, raw), (2, continuation)]:
+        sidecar = {
+            "schema_version": 1, "page_number": page, "backend": "synthetic",
+            "page_box": [0, 0, 1000, 1000],
+            "blocks": [{"order": 0, "label": "Footnote", "bbox": [80, 820, 920, 870], "text": block}],
+        }
+        (pages / f"page_{page:03d}.ocr.json").write_text(json.dumps(sidecar), encoding="utf-8")
+        (pages / f"page_{page:03d}.md").write_text(block, encoding="utf-8")
+        (validated / f"page_{page:03d}.md").write_text(corrected if page == 1 else block, encoding="utf-8")
+    (tmp_path / "ocr-correct_validation.json").write_text(json.dumps({
+        "all_passed": True,
+        "source_sha256": {p.name: sha256_file(p) for p in pages.glob("*.md")},
+        "target_sha256": {p.name: sha256_file(p) for p in validated.glob("*.md")},
+    }), encoding="utf-8")
+    report = prepare_footnote_candidates(tmp_path)
+    (tmp_path / "footnote_decisions.json").write_text(json.dumps({
+        "schema_version": report["schema_version"],
+        "decisions": [
+            {"page": 1, "block": 0, "role": "body", "override": True, "segments": [
+                {"text": restored, "role": "footnote_definition", "key": "26", "marker_label": "26"},
+                {"text": body, "role": "body"},
+                {"text": first_note, "role": "footnote_start", "key": "25", "marker_label": "25"},
+            ]},
+            {"page": 2, "block": 0, "role": "footnote_continuation", "key": "26"},
+        ],
+    }), encoding="utf-8")
+    validation = validate_footnote_decisions(tmp_path)
+    assert validation["valid"], validation["errors"]
+    assert [s["text"] for s in validation["decisions"][0]["segments"]] == [first_note, body, restored]
+    applied = apply_footnote_normalization(tmp_path)
+    assert applied["valid"], applied.get("errors")
+    text = (tmp_path / "footnote_normalized" / source.name).read_text(encoding="utf-8")
+    assert text.count("[^26]:") == text.count("Ibid.") == text.count(continuation) == 1
+    assert re.search(r"\[\^26\]: Ibid\.\s+" + re.escape(continuation), text)
+    assert " ".join(text.split()) == (
+        f"Two references [^25] and [^26]. {body} {last_body} "
+        f"[^25]: First definition ends here. {restored} {continuation}"
+    )

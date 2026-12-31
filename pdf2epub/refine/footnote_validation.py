@@ -23,7 +23,7 @@ from .footnote_validation_audit import (
     validate_continuation_traceability,
 )
 from .footnote_validation_evidence import (
-    load_candidate_full_texts,
+    hydrate_segment_candidates,
     load_visual_audit_manifest,
     validate_candidate_evidence,
 )
@@ -409,39 +409,10 @@ def validate_footnote_decisions(
     errors.extend(region_errors)
     decisions = merge_region_and_flat_decisions(nested_decisions, decisions)
 
-    candidates = candidate_index(report)
-    if any(
-        isinstance(decision, Mapping) and decision.get("segments") is not None
-        for decision in decisions
-    ):
-        segment_addresses = {
-            (int(decision["page"]), str(decision.get("source") or "primary").strip().lower(), int(decision["block"]))
-            for decision in decisions
-            if isinstance(decision, Mapping)
-            and decision.get("segments") is not None
-            and str(decision.get("page", "")).lstrip("-").isdigit()
-            and str(decision.get("block", "")).lstrip("-").isdigit()
-        }
-        hydrate_addresses = set()
-        for address in segment_addresses & candidates.keys():
-            candidate = candidates[address]
-            block_indices = candidate.get("block_indices")
-            if isinstance(block_indices, list) and len(block_indices) > 1:
-                errors.append(
-                    "segmented excerpts are not supported for an aggregated multi-block OCR candidate: "
-                    f"{address[0]}:{address[1]}:{address[2]}"
-                )
-                continue
-            hydrate_addresses.add(address)
-        full_texts, full_text_errors = load_candidate_full_texts(
-            output_dir, report, hydrate_addresses
-        )
-        errors.extend(full_text_errors)
-        for address, full_text in full_texts.items():
-            if address in candidates:
-                # Keep compact report previews intact; only this validation-time
-                # projection receives full text from the current sidecar evidence.
-                candidates[address]["text"] = full_text
+    candidates, hydration_errors = hydrate_segment_candidates(
+        output_dir, report, candidate_index(report), decisions
+    )
+    errors.extend(hydration_errors)
     normalized, decision_errors, decision_review, seen = normalize_decisions(
         decisions, candidates
     )

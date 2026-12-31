@@ -63,6 +63,10 @@ def _candidate_decisions(
     for decision in decisions:
         segments = decision.get("segments")
         if isinstance(segments, list):
+            moved = tuple(
+                str(segment["text"]) for segment in segments
+                if isinstance(segment, Mapping) and segment.get("role") in _MOVED_ROLES and segment.get("text")
+            )
             for segment in segments:
                 if not isinstance(segment, Mapping):
                     continue
@@ -72,6 +76,7 @@ def _candidate_decisions(
                     "key": segment.get("key", decision.get("key")),
                     "marker_label": segment.get("marker_label", decision.get("marker_label")),
                     "segment_text": str(segment.get("text") or ""),
+                    "moved_segments": moved,
                     "marker_context": segment.get("marker_context", decision.get("marker_context")),
                 })
         else:
@@ -85,6 +90,74 @@ def _records_for_page(records: list[dict[str, Any]], page: int) -> list[dict[str
         if record["start_page"] <= page <= record["end_page"]
     ]
 
+def _page_anchors(pages_dir: Path, page: int) -> list[str]:
+    try:
+        lines = (pages_dir / f"page_{page:03d}.md").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return []
+    return [
+        line.strip()[:20] for line in lines
+        if len(line.strip()) > 15 and not line.startswith(("#", *"①②③④⑤⑥⑦⑧⑨⑩"))
+    ]
+
+
+def _narrow_block_matches(matches, source_texts, pages_dir, page, claimed_spans):
+    anchors = _page_anchors(pages_dir, page)
+    if not anchors:
+        return matches
+    adjacent = [
+        (neighbour, _page_anchors(pages_dir, neighbour))
+        for neighbour in (page + 1, page - 1) if neighbour > 0
+    ]
+    # Score each file once, even when it contains several candidate spans.
+    for clues in (anchors[:5], [a for _, lines in adjacent for a in lines[:5]]):
+        names = {record["name"] for record, _ in matches}
+        if len(names) == 1:
+            break
+        scores = {name: sum(a in source_texts[name] for a in clues) for name in names}
+        best = max(scores.values())
+        matches = [m for m in matches if scores[m[0]["name"]] == best]
+    if len(matches) == 1 or len({record["name"] for record, _ in matches}) != 1:
+        return matches
+    name = matches[0][0]["name"]
+    text = source_texts[name]
+
+    def unique_positions(lines):
+        return [text.index(a) for a in lines if text.count(a) == 1]
+
+    positions = unique_positions(anchors) or [
+        start for file, start, _ in claimed_spans or () if file == name
+    ]
+    direction = 0
+    if not positions:
+        for neighbour, lines in adjacent:
+            positions = unique_positions(lines)
+            if positions:
+                direction = neighbour - page
+                break
+    if not positions:
+        return matches
+    center = sum(positions) / len(positions)
+
+    def distance(match):
+        delta = match[1][0] - center
+        return (direction * delta > 0, abs(delta))
+
+    best_distance = min(map(distance, matches))
+    return [match for match in matches if distance(match) == best_distance]
+
+
+def _segment_spans(container: str, excerpts: tuple[str, ...]) -> list[tuple[int, int]]:
+    """All moved segments must share one container in validated source order."""
+    spans = []
+    for excerpt in excerpts:
+        found = _find_exact_segment_spans(container, excerpt)
+        if len(found) != 1 or (spans and found[0][0] < spans[-1][1]):
+            return []
+        spans.append(found[0])
+    return spans
+
+
 def _locate_block(
     source_texts: Mapping[str, str],
     records: list[dict[str, Any]],
@@ -94,13 +167,15 @@ def _locate_block(
     claimed_spans: Optional[set[tuple[str, int, int]]] = None,
     pages_dir: Optional[Path] = None,
     allow_segment_container: bool = False,
+    required_segment: str | tuple[str, ...] | None = None,
 ) -> tuple[dict[str, Any], tuple[int, int]]:
+    excerpts = (required_segment,) if isinstance(required_segment, str) else required_segment or ()
     expected = _records_for_page(records, page)
     if not expected:
         raise ValueError(f"no refinement unit covers OCR page {page}")
     matches: list[tuple[dict[str, Any], tuple[int, int]]] = []
-    seen: set[tuple[str, int, int]] = set()
     for block_text in block_texts:
+        variant_matches = {}
         structured_kind = None
         if block_text.startswith("\x00ordered-list\x00"):
             structured_kind = "ordered"
@@ -114,98 +189,41 @@ def _locate_block(
                     source_texts[record["name"]], span, structured_kind
                 ):
                     continue
+                segments = []
+                if excerpts:
+                    segments = _segment_spans(source_texts[record["name"]][span[0]:span[1]], excerpts)
+                    if not segments:
+                        continue
                 identity = (record["name"], span[0], span[1])
                 if claimed_spans and any(
                     rec_name == record["name"]
                     and (s < span[1] and span[0] < e)
-                    and not (allow_segment_container and span[0] <= s and e <= span[1])
+                    and not (
+                        allow_segment_container and segments and span[0] <= s and e <= span[1]
+                        and all(span[0] + end <= s or e <= span[0] + start for start, end in segments)
+                    )
                     for rec_name, s, e in claimed_spans
                 ):
                     continue
-                if identity not in seen:
-                    seen.add(identity)
-                    matches.append((record, span))
-        if matches:
+                variant_matches[identity] = (record, span)
+        if not variant_matches:
+            continue
+        if not matches:
+            matches = list(variant_matches.values())
+        elif len(variant_matches) == 1:
+            # A longer corrected container can disambiguate repeated raw
+            # blocks only if it contains exactly one of those occurrences.
+            record, (start, stop) = next(iter(variant_matches.values()))
+            contained = [
+                match for match in matches
+                if match[0]["name"] == record["name"] and start <= match[1][0] and match[1][1] <= stop
+            ]
+            if len(contained) == 1:
+                matches = list(variant_matches.values())
+        if not excerpts or len(matches) == 1:
             break
-    if len(matches) > 1:
-        if pages_dir is not None:
-            page_md = Path(pages_dir) / f"page_{page:03d}.md"
-            if page_md.is_file():
-                try:
-                    other_lines = [
-                        l.strip()
-                        for l in page_md.read_text(encoding="utf-8").splitlines()
-                        if len(l.strip()) > 15
-                        and not l.startswith("#")
-                        and not l.startswith(("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"))
-                    ]
-                except (OSError, UnicodeDecodeError):
-                    other_lines = []
-                if other_lines:
-                    file_scores: dict[str, int] = {}
-                    for r, _span in matches:
-                        fn = r["name"]
-                        st = source_texts[fn]
-                        file_scores[fn] = sum(1 for l in other_lines[:5] if l[:20] in st)
-                    max_s = max(file_scores.values()) if file_scores else 0
-                    if max_s > 0:
-                        matches = [m for m in matches if file_scores[m[0]["name"]] == max_s]
-                    if len(matches) > 1 and len({m[0]["name"] for m in matches}) > 1:
-                        adjacent_scores: dict[str, int] = {m[0]["name"]: 0 for m in matches}
-                        for adj_page in (page + 1, page - 1):
-                            if adj_page > 0:
-                                adj_md = Path(pages_dir) / f"page_{adj_page:03d}.md"
-                                if adj_md.is_file():
-                                    try:
-                                        adj_lines = [
-                                            l.strip()
-                                            for l in adj_md.read_text(encoding="utf-8").splitlines()
-                                            if len(l.strip()) > 15
-                                            and not l.startswith("#")
-                                            and not l.startswith(("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"))
-                                        ]
-                                    except (OSError, UnicodeDecodeError):
-                                        adj_lines = []
-                                    for r, _span in matches:
-                                        fn = r["name"]
-                                        st = source_texts[fn]
-                                        adjacent_scores[fn] += sum(1 for l in adj_lines[:5] if l[:20] in st)
-                        max_adj = max(adjacent_scores.values()) if adjacent_scores else 0
-                        if max_adj > 0:
-                            matches = [m for m in matches if adjacent_scores[m[0]["name"]] == max_adj]
-                    if len(matches) > 1 and all(m[0]["name"] == matches[0][0]["name"] for m in matches):
-                        target_text = source_texts[matches[0][0]["name"]]
-                        page_positions = [target_text.find(l[:20]) for l in other_lines if target_text.find(l[:20]) != -1]
-                        if page_positions:
-                            avg_pos = sum(page_positions) / len(page_positions)
-                            matches.sort(key=lambda m: abs(m[1][0] - avg_pos))
-                            matches = [matches[0]]
-                        elif claimed_spans and any(s[0] == matches[0][0]["name"] for s in claimed_spans):
-                            same_file_spans = [s[1] for s in claimed_spans if s[0] == matches[0][0]["name"]]
-                            avg_pos = sum(same_file_spans) / len(same_file_spans)
-                            matches.sort(key=lambda m: abs(m[1][0] - avg_pos))
-                            matches = [matches[0]]
-                        else:
-                            for adj_page in (page + 1, page - 1):
-                                if adj_page > 0:
-                                    adj_p = Path(pages_dir) / f"page_{adj_page:03d}.md"
-                                    if adj_p.is_file():
-                                        try:
-                                            adj_lines = [
-                                                al.strip()
-                                                for al in adj_p.read_text(encoding="utf-8").splitlines()
-                                                if len(al.strip()) > 15
-                                                and not al.startswith("#")
-                                                and not al.startswith(("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"))
-                                            ]
-                                        except (OSError, UnicodeDecodeError):
-                                            adj_lines = []
-                                        adj_positions = [target_text.find(al[:20]) for al in adj_lines if target_text.find(al[:20]) != -1]
-                                        if adj_positions:
-                                            avg_adj = sum(adj_positions) / len(adj_positions)
-                                            matches.sort(key=lambda m: (m[1][0] > avg_adj if adj_page > page else m[1][0] < avg_adj, abs(m[1][0] - avg_adj)))
-                                            matches = [matches[0]]
-                                            break
+    if len(matches) > 1 and pages_dir is not None:
+        matches = _narrow_block_matches(matches, source_texts, pages_dir, page, claimed_spans)
     if len(matches) != 1:
         if not matches:
             raise ValueError(f"could not locate OCR block text on page {page}")
@@ -254,6 +272,8 @@ def resolve_page_decisions(
     scheduled_secondary_primary_removals: set[tuple[int, int]] = set()
     claimed_primary_spans: set[tuple[str, int, int]] = set()
 
+    located_segments: dict[tuple[int, int], tuple[dict[str, Any], tuple[int, int]]] = {}
+
     for decision in decisions:
         role = str(decision.get("role") or "").strip()
         source = str(decision.get("source") or "primary").strip().lower()
@@ -291,23 +311,32 @@ def resolve_page_decisions(
         if source == "primary":
             try:
                 block = _load_sidecar_block(output_dir, page, block_index, sidecar_cache)
-                block_texts = _block_text_variants(output_dir, page, block)
-                if not block_texts:
-                    raise ValueError("OCR block is empty")
+                address = (page, block_index)
+                excerpts = decision.get("moved_segments", ())
+                block_texts = []
                 try:
-                    record, block_span = _locate_block(
-                        source_texts,
-                        records,
-                        page,
-                        block_texts,
-                        claimed_spans=claimed_primary_spans,
-                        pages_dir=output_dir / "pages",
-                        allow_segment_container=bool(decision.get("segment_text")),
-                    )
+                    if excerpts and address in located_segments:
+                        record, block_span = located_segments[address]
+                    else:
+                        block_texts = _block_text_variants(output_dir, page, block)
+                        if not block_texts:
+                            raise ValueError("OCR block is empty")
+                        record, block_span = _locate_block(
+                            source_texts,
+                            records,
+                            page,
+                            block_texts,
+                            claimed_spans=claimed_primary_spans,
+                            pages_dir=output_dir / "pages",
+                            allow_segment_container=bool(excerpts),
+                            required_segment=excerpts,
+                        )
+                        if excerpts:
+                            located_segments[address] = record, block_span
                 except ValueError:
                     if (
                         str(block.get("label") or "").strip().casefold() == "page-footer"
-                        and not decision.get("segment_text")
+                        and block_texts and not decision.get("segment_text")
                     ):
                         page_records = _records_for_page(records, page)
                         chapter_ids = {str(item.get("chapter_id") or "") for item in page_records if str(item.get("chapter_id") or "")}

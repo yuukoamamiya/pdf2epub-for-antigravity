@@ -5,7 +5,8 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from ..footnote_keys import canonical_numeric_label
+from ..footnote_keys import canonical_numeric_label, is_valid_footnote_key
+from .footnote_matching import find_exact_signature_spans, signature_with_map
 from .footnote_contracts import DECISION_ROLES, MOVED_ROLES
 from .footnote_effective_decisions import candidate_index as candidate_index
 
@@ -106,6 +107,84 @@ def merge_region_and_flat_decisions(
     return merged
 
 
+def _normalize_segments(
+    item: Mapping[str, Any], candidate: Mapping[str, Any], location: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Validate structure once, before attempting any text variant."""
+    segments = []
+    errors = []
+    identity = candidate.get("marker_identity")
+    printed = candidate.get("marker_label")
+    numeric = isinstance(identity, Mapping) and identity.get("kind") == "numeric"
+    for index, segment in enumerate(item["segments"]):
+        if not isinstance(segment, Mapping):
+            errors.append(f"segment {index} must be an object for {location}")
+            continue
+        excerpt = segment.get("text")
+        role = str(segment.get("role") or "").strip()
+        if (
+            not isinstance(excerpt, str) or not excerpt.strip()
+            or role not in DECISION_ROLES - {"review_required"}
+        ):
+            errors.append(f"segment {index} needs exact text and a resolved role for {location}")
+            continue
+        row = {**segment, "role": role}
+        if role in MOVED_ROLES:
+            key = str(segment.get("key") or item.get("key") or "").strip()
+            if not key:
+                errors.append(f"moved segment {index} is missing a key for {location}")
+                continue
+            key = canonical_numeric_label(key) or key
+            if not is_valid_footnote_key(key):
+                errors.append(f"segment {index} has an invalid footnote key for {location}")
+                continue
+            row["key"] = key
+        if role in {"footnote_start", "footnote_definition"}:
+            definition = re.match(r"^\s*\[\^([A-Za-z0-9_-]+)\]\s*:", excerpt)
+            if definition and definition[1] != row["key"]:
+                errors.append(f"segment {index} definition key does not match its text for {location}")
+                continue
+            if printed and not numeric and segment.get("marker_label") != printed:
+                errors.append(f"segment {index} must preserve the printed marker label for {location}")
+                continue
+            if candidate.get("requires_marker_context") and not str(
+                segment.get("marker_context") or item.get("marker_context") or ""
+            ).strip():
+                errors.append(f"segment {index} requires an exact marker_context for {location}")
+                continue
+        segments.append(row)
+    return segments, errors
+
+
+def _match_segments(
+    text: str, segments: list[dict[str, Any]], location: str, *, variant: bool
+) -> tuple[list[dict[str, Any]], str | None]:
+    matches = []
+    for index, segment in enumerate(segments):
+        excerpt = segment["text"]
+        first = text.find(excerpt)
+        repeated = first >= 0 and text.find(excerpt, first + 1) >= 0
+        spans = []
+        if variant and not repeated:
+            # Do not compact away word boundaries as the apply-time HTML
+            # matcher can. A short or punctuation-only signature is not
+            # enough to identify a restored excerpt.
+            signature, _ = signature_with_map(excerpt)
+            literal = first >= 0 and any(ch.isalnum() for ch in signature)
+            if literal or sum(ch.isalnum() for ch in signature) >= 3:
+                spans = find_exact_signature_spans(text, excerpt)
+        elif first >= 0 and not repeated:
+            spans = [(first, first + len(excerpt))]
+        if len(spans) != 1:
+            return [], f"segment {index} text must occur exactly once in its OCR candidate for {location}"
+        span = spans[0]
+        matches.append((*span, segment))
+    matches.sort(key=lambda match: match[0])
+    if any(left[1] > right[0] for left, right in zip(matches, matches[1:])):
+        return [], f"segmented decision has overlapping excerpts for {location}"
+    return [segment for _, _, segment in matches], None
+
+
 def normalize_decisions(
     decisions: Sequence[Any], candidates: Mapping[Address, Mapping[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[str], list[str], set[Address]]:
@@ -172,62 +251,24 @@ def normalize_decisions(
             if not isinstance(raw_segments, list) or not raw_segments:
                 errors.append(f"segmented decision needs a non-empty segments array for {address[0]}:{address[2]}")
                 continue
-            candidate_text = str(candidate.get("text") or "")
-            segment_spans: list[tuple[int, int]] = []
-            normalized_segments: list[tuple[int, dict[str, Any]]] = []
-            invalid_segment = False
-            for segment_index, segment in enumerate(raw_segments):
-                if not isinstance(segment, Mapping):
-                    errors.append(f"segment {segment_index} must be an object for {address[0]}:{address[2]}")
-                    invalid_segment = True
-                    continue
-                excerpt = str(segment.get("text") or "")
-                segment_role = str(segment.get("role") or "").strip()
-                if not excerpt or segment_role not in DECISION_ROLES - {"review_required"}:
-                    errors.append(f"segment {segment_index} needs exact text and a resolved role for {address[0]}:{address[2]}")
-                    invalid_segment = True
-                    continue
-                first = candidate_text.find(excerpt)
-                if first < 0 or candidate_text.find(excerpt, first + 1) >= 0:
-                    errors.append(f"segment {segment_index} text must occur exactly once in its OCR candidate for {address[0]}:{address[2]}")
-                    invalid_segment = True
-                    continue
-                span = (first, first + len(excerpt))
-                if any(span[0] < end and start < span[1] for start, end in segment_spans):
-                    errors.append(f"segmented decision has overlapping excerpts for {address[0]}:{address[2]}")
-                    invalid_segment = True
-                    continue
-                segment_spans.append(span)
-                segment_key = segment.get("key")
-                if segment_role in MOVED_ROLES and not str(segment_key or item.get("key") or "").strip():
-                    errors.append(f"moved segment {segment_index} is missing a key for {address[0]}:{address[2]}")
-                    invalid_segment = True
-                    continue
-                segment_copy = dict(segment)
-                if segment_role in MOVED_ROLES:
-                    normalized_key = str(segment_key or item.get("key") or "").strip()
-                    if not re.fullmatch(r"[A-Za-z0-9_-]+", normalized_key):
-                        canonical = canonical_numeric_label(normalized_key)
-                        if canonical is not None:
-                            normalized_key = canonical
-                    if not re.fullmatch(r"[A-Za-z0-9_-]+", normalized_key):
-                        errors.append(f"segment {segment_index} has an invalid footnote key for {address[0]}:{address[2]}")
-                        invalid_segment = True
-                        continue
-                    if segment_role in {"footnote_start", "footnote_definition"} and candidate.get("marker_label"):
-                        marker_identity = candidate.get("marker_identity")
-                        marker_kind = str(marker_identity.get("kind") or "") if isinstance(marker_identity, Mapping) else ""
-                        segment_label = str(segment.get("marker_label") or "")
-                        if marker_kind != "numeric" and segment_label != str(candidate.get("marker_label")):
-                            errors.append(f"segment {segment_index} must preserve the printed marker label for {address[0]}:{address[2]}")
-                            invalid_segment = True
-                            continue
-                    segment_copy["key"] = normalized_key
-                normalized_segments.append((first, segment_copy))
-            if invalid_segment:
+            location = f"{address[0]}:{address[2]}"
+            segments, segment_errors = _normalize_segments(item, candidate, location)
+            if segment_errors:
+                errors.extend(segment_errors)
                 continue
-            item = dict(item)
-            item["segments"] = [segment for _, segment in sorted(normalized_segments, key=lambda pair: pair[0])]
+            candidate_text = str(candidate.get("text") or "")
+            ordered, error = _match_segments(candidate_text, segments, location, variant=False)
+            if error:
+                for variant in candidate.get("text_variants") or []:
+                    if not isinstance(variant, str) or not variant or variant == candidate_text:
+                        continue
+                    ordered, variant_error = _match_segments(variant, segments, location, variant=True)
+                    if not variant_error:
+                        break
+                else:
+                    errors.append(error)
+                    continue
+            item = {**item, "segments": ordered}
         key = item.get("key")
         if key is not None:
             key = str(key).strip()
@@ -367,6 +408,12 @@ def validate_continuation_traceability(
         for item in normalized
         if item.get("role") in {"footnote_start", "footnote_definition"}
         and item.get("key")
+    )
+    key_sources.update(
+        str(segment["key"])
+        for item in normalized
+        for segment in item.get("segments") or []
+        if segment.get("role") in {"footnote_start", "footnote_definition"} and segment.get("key")
     )
     errors: list[str] = []
     for item in normalized:

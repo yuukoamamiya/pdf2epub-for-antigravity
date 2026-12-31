@@ -19,7 +19,7 @@ from .footnote_validation_audit import (
     normalize_decisions,
     required_review_addresses,
 )
-from .footnote_validation_evidence import load_candidate_full_texts, validate_candidate_evidence
+from .footnote_validation_evidence import hydrate_segment_candidates, validate_candidate_evidence
 
 _FIELDS = ("decisions", "region_audits", "continuation_reviews", "result_audit_reviews")
 
@@ -96,16 +96,9 @@ def _checked_response(root, scope, candidates, report):
             if ref not in regions[audit["region_id"]]:
                 raise ValueError(f"Decision outside its assigned region: {ref}")
     rows = [*response["decisions"], *nested]
-    segmented = {
-        (row.get("page"), row.get("source", "primary"), row.get("block"))
-        for row in rows if "segments" in row
-    }
-    if segmented:
-        texts, errors = load_candidate_full_texts(root, report, segmented & candidates.keys())
-        if errors:
-            raise ValueError("; ".join(errors))
-        for address, text in texts.items():
-            candidates[address] = {**candidates[address], "text": text}
+    candidates, errors = hydrate_segment_candidates(root, report, candidates, rows)
+    if errors:
+        raise ValueError("; ".join(errors))
     normalized, errors, _, seen = normalize_decisions(rows, candidates)
     if errors:
         raise ValueError("; ".join(errors))

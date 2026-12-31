@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from ..workflow_contracts import schema_major_matches, sha256_file
 from .footnote_options import EFFECTIVE_FOOTNOTE_MODES, resolve_effective_footnote_mode
@@ -14,6 +14,7 @@ from .pdf_evidence import (
 )
 from .footnote_contracts import FOOTNOTE_PREPARE_SCHEMA_VERSION
 from .footnote_page_evidence import page_sidecar_index
+from .footnote_effective_decisions import _address
 from .layout_evidence import text_from_block
 
 
@@ -154,13 +155,13 @@ def load_visual_audit_manifest(
         return {}, "footnote visual audit manifest is invalid"
 
 
-def load_candidate_full_texts(
+def _load_candidate_blocks(
     output_dir: Path,
     report: Mapping[str, Any],
     requested_addresses: set[tuple[int, str, int]],
-) -> tuple[dict[tuple[int, str, int], str], list[str]]:
-    """Read full candidate text from the current, hash-checked sidecars."""
-    result: dict[tuple[int, str, int], str] = {}
+) -> tuple[dict[tuple[int, str, int], Mapping[str, Any]], list[str]]:
+    """Read candidate blocks from the current, hash-checked sidecars."""
+    result: dict[tuple[int, str, int], Mapping[str, Any]] = {}
     errors: list[str] = []
     try:
         sidecar_index = page_sidecar_index(Path(output_dir), report)
@@ -189,5 +190,68 @@ def load_candidate_full_texts(
         if block < 0 or block >= len(blocks) or not isinstance(blocks[block], Mapping):
             errors.append(f"{source} sidecar has no exact block {block} for page {page}")
             continue
-        result[(page, source, block)] = text_from_block(blocks[block])
+        result[(page, source, block)] = blocks[block]
     return result, errors
+
+
+def load_candidate_full_texts(
+    output_dir: Path,
+    report: Mapping[str, Any],
+    requested_addresses: set[tuple[int, str, int]],
+) -> tuple[dict[tuple[int, str, int], str], list[str]]:
+    """Read full candidate text from the current, hash-checked sidecars."""
+    blocks, errors = _load_candidate_blocks(output_dir, report, requested_addresses)
+    return {address: text_from_block(block) for address, block in blocks.items()}, errors
+
+
+def load_candidate_text_variants(
+    output_dir: Path,
+    report: Mapping[str, Any],
+    requested_addresses: set[tuple[int, str, int]],
+) -> tuple[dict[tuple[int, str, int], list[str]], list[str]]:
+    """Read raw full text plus validated OCR-corrected variants for sidecar blocks."""
+    from .footnote_matching import block_text_variants
+
+    blocks, errors = _load_candidate_blocks(output_dir, report, requested_addresses)
+    result = {}
+    for address, block in blocks.items():
+        page, source, _ = address
+        variants = [text_from_block(block)]
+        if source == "primary":
+            for variant in block_text_variants(output_dir, page, block):
+                if variant and variant not in variants:
+                    variants.append(variant)
+        result[address] = variants
+    return result, errors
+
+
+def hydrate_segment_candidates(
+    output_dir: Path,
+    report: Mapping[str, Any],
+    candidates: dict[tuple[int, str, int], dict[str, Any]],
+    decisions: Sequence[Any],
+) -> tuple[dict[tuple[int, str, int], dict[str, Any]], list[str]]:
+    """Use the same isolated, full-block projection for shard and final checks."""
+    addresses = set()
+    errors = []
+    for row in decisions:
+        if not isinstance(row, Mapping) or row.get("segments") is None:
+            continue
+        address = _address(row)
+        if address is None or address not in candidates:
+            continue  # normalize_decisions diagnoses malformed and unknown addresses.
+        indices = candidates[address].get("block_indices")
+        if isinstance(indices, list) and len(indices) > 1:
+            errors.append(
+                "segmented excerpts are not supported for an aggregated multi-block OCR candidate: "
+                f"{address[0]}:{address[1]}:{address[2]}"
+            )
+            continue
+        addresses.add(address)
+    if not addresses:
+        return candidates, errors
+    variants, load_errors = load_candidate_text_variants(output_dir, report, addresses)
+    projected = dict(candidates)
+    for address, texts in variants.items():
+        projected[address] = {**candidates[address], "text": texts[0], "text_variants": texts}
+    return projected, errors + load_errors
